@@ -33,7 +33,7 @@ impl Document {
 
     /// Convenience function
     pub fn file_name(&self) -> String {
-        self.path.file_name().unwrap().to_str().unwrap().to_string()
+        self.path.display().to_string()
     }
 
     pub fn read(&self) -> String {

@@ -23,7 +23,7 @@ impl Default for BartProject {
         BartProject {
             name: "A New Project".to_string(),
             byline: "Your Name".to_string(),
-            markup_language: SupportedMarkup::Markdown,
+            markup_language: SupportedMarkup::Asciidoc,
             break_between_documents: false,
             documents: Vec::new(),
         }
@@ -42,14 +42,7 @@ impl BartProject {
             None => current_dir().unwrap(),
         };
         let project = BartProject {
-            name: name.unwrap_or(
-                project_dir // There must be a simpler way to do this
-                    .file_name()
-                    .unwrap()
-                    .to_str()
-                    .unwrap()
-                    .to_string(),
-            ),
+            name: name.unwrap_or(format!("{}", project_dir.display())),
             byline: byline.unwrap_or("".to_string()),
             ..Default::default()
         };
