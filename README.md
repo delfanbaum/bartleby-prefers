@@ -1,4 +1,4 @@
-= Bart
+# Bart
 
 A tool for terminal people who want to manage their writing projects. The name
 comes from a certain Bartleby, after whom a different writing app is named.
