@@ -5,27 +5,31 @@ use std::{
     fs,
     io::Write,
     path::{Path, PathBuf},
-    usize,
 };
 use tabled::{builder::Builder, settings::Style as TabledStyle};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct BartProject {
+    root: PathBuf,
     pub name: String,
-    pub byline: String,
+    pub byline: Option<String>,
     pub markup_language: SupportedMarkup,
     pub break_between_documents: bool,
     pub documents: Vec<Document>,
+    pub word_count: usize,
+    //pub last_updated:  look at time crate
 }
 
 impl Default for BartProject {
     fn default() -> Self {
         BartProject {
+            root: current_dir().unwrap(),
             name: "A New Project".to_string(),
-            byline: "Your Name".to_string(),
+            byline: None,
             markup_language: SupportedMarkup::Asciidoc,
             break_between_documents: false,
-            documents: Vec::new(),
+            documents: vec![],
+            word_count: 0,
         }
     }
 }
@@ -42,12 +46,13 @@ impl BartProject {
             None => current_dir().unwrap(),
         };
         let project = BartProject {
+            root: project_dir.clone(),
             name: name.unwrap_or(format!("{}", project_dir.display())),
-            byline: byline.unwrap_or("".to_string()),
+            byline,
             ..Default::default()
         };
 
-        project.save_with_create(project_dir);
+        project.save();
     }
 
     pub fn read_in_project() -> BartProject {
@@ -112,19 +117,9 @@ impl BartProject {
         let project_toml = toml::to_string(&self).unwrap();
         let toml_file = get_project_toml();
         if !toml_file.is_file() {
-            self.save_with_create(current_dir().unwrap());
-        } else {
-            fs::write(toml_file, project_toml)
-                .expect("Unable to write configuration to {project_dir}");
+            println!("Creating project manifest...")
         }
-    }
-
-    fn save_with_create(&self, mut project_dir: PathBuf) {
-        let project_toml = toml::to_string(&self).unwrap();
-        project_dir.push(".bart");
-        project_dir.set_extension("toml");
-        fs::write(project_dir, project_toml)
-            .expect("Unable to write configuration to {project_dir}");
+        fs::write(toml_file, project_toml).expect("Unable to write project manifest.");
     }
 
     pub fn print_list(self) -> String {
