@@ -111,11 +111,15 @@ impl BartProject {
     fn save(&self) {
         let project_toml = toml::to_string(&self).unwrap();
         let toml_file = get_project_toml();
-        assert!(toml_file.is_file()); // only save inside a project directory
-        fs::write(toml_file, project_toml).expect("Unable to write configuration to {project_dir}");
+        if !toml_file.is_file() {
+            self.save_with_create(current_dir().unwrap());
+        } else {
+            fs::write(toml_file, project_toml)
+                .expect("Unable to write configuration to {project_dir}");
+        }
     }
 
-    fn save_with_create(self, mut project_dir: PathBuf) {
+    fn save_with_create(&self, mut project_dir: PathBuf) {
         let project_toml = toml::to_string(&self).unwrap();
         project_dir.push(".bart");
         project_dir.set_extension("toml");
@@ -125,19 +129,9 @@ impl BartProject {
 
     pub fn print_list(self) -> String {
         let mut builder = Builder::new();
-        builder.push_record([
-            "Pos.".to_string(),
-            "Document".to_string(),
-            "Description".to_string(),
-        ]);
+        builder.push_record(["Pos.".to_string(), "Document".to_string()]);
         for (pos, doc) in self.documents.iter().enumerate() {
-            let mut display_desc = doc.description.clone();
-            if doc.description.len() > 25 {
-                display_desc.truncate(20);
-                display_desc.push_str("...");
-            }
-
-            builder.push_record([pos.to_string(), doc.file_name(), display_desc])
+            builder.push_record([pos.to_string(), doc.file_name()])
         }
         println!(); // blank line for beauty reasons
         builder.build().with(TabledStyle::psql()).to_string()

@@ -11,15 +11,10 @@ pub fn parse() {
             byline,
             directory,
         } => BartProject::init(name, byline, directory),
-        Commands::Add {
-            file,
-            position,
-            description,
-        } => {
+        Commands::Add { file, position } => {
             let mut project = BartProject::read_in_project();
             let doc = Document {
                 path: [file].iter().collect(),
-                description: description.unwrap_or("".to_string()),
                 ..Default::default()
             };
             project.add_document(doc, position)

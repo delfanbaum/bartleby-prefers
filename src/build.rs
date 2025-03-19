@@ -2,11 +2,12 @@ use core::fmt;
 use std::{fs, path::Path};
 
 use clap::ValueEnum;
+#[cfg(feature = "markdown")]
 use markdown;
 use regex::Regex;
 use scraper::{Html, Selector};
 
-use crate::{project::BartProject, markup::SupportedMarkup};
+use crate::{markup::SupportedMarkup, project::BartProject};
 
 #[derive(Debug, ValueEnum, Clone, Copy, PartialEq, Eq)]
 pub enum BuildTargets {
@@ -61,22 +62,12 @@ impl Builder {
 }
 
 /// Generic converter function
-pub fn to_html(text: &str, markup: &SupportedMarkup) -> String {
+pub fn to_html(_text: &str, markup: &SupportedMarkup) -> String {
     match markup {
         SupportedMarkup::Asciidoc => todo!(),
+        #[cfg(feature = "markdown")]
         SupportedMarkup::Markdown => markdown::to_html(text),
-        SupportedMarkup::Text => text_to_html(text),
     }
-}
-
-// A very "dumb" implementation, but really folks should use a markup language anyway.
-pub fn text_to_html(value: &str) -> String {
-    println!("{}", value);
-    let paras: Vec<_> = value.split("\n\n").collect();
-    let html: String = paras
-        .into_iter()
-        .fold(String::new(), |acc, p| acc + &format!("<p>{p}</p>"));
-    html
 }
 
 pub fn count_words(html: &str) -> usize {
@@ -97,22 +88,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn text_to_html_makes_ps() {
-        let text = "This should be one paragraph
-
-This, another.";
-        assert_eq!(
-            text_to_html(text),
-            "<p>This should be one paragraph</p><p>This, another.</p>"
-        )
-    }
-
-    #[test]
     fn test_count_words() {
         // Note, it must be a markdown file so we can ensure we're not counting markup, etc.
         // so the issue is that ", Three" counts as two. So we need to only count words
 
-        let html = to_html("--- \n One, _Two_, Three", &SupportedMarkup::Markdown);
+        let html = to_html("''' \n One, _Two_, Three", &SupportedMarkup::Asciidoc);
         assert_eq!(count_words(&html), 3)
     }
 }

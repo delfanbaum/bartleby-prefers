@@ -5,13 +5,17 @@ edition = "2021"
 
 [dependencies]
 anyhow = "1.0.86"
+asciidocr = { version = "0.1.7", features = ["docx"] }
 clap = { version = "4.5.17", features = ["derive"] }
-markdown = "1.0.0-alpha.20"
+markdown = { version= "1.0.0-alpha.23", optional=true}
 regex = "1.10.6"
-scraper = "0.20.0"
+scraper = "0.23.1"
 serde = {version="1.0.209", features=["derive"]}
-tabled = "0.16.0"
+tabled = "0.18.0"
 toml = "0.8.19"
 
 [dev-dependencies]
 tempfile = "3.12.0"
+
+[features]
+markdown = ["dep:markdown"]

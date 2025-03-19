@@ -7,16 +7,18 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Document {
     pub path: PathBuf,
-    pub description: String,
     pub word_count: usize,
+    pub status: Option<String>,
+    pub tags: Option<Vec<String>>,
 }
 
 impl Default for Document {
     fn default() -> Self {
         Document {
             path: PathBuf::new(),
-            description: String::new(),
             word_count: 0,
+            status: None,
+            tags: None,
         }
     }
 }
@@ -25,8 +27,8 @@ impl Document {
     pub fn get_markup_language(&self) -> SupportedMarkup {
         match self.path.extension().unwrap().to_str().unwrap() {
             "adoc" | "asciidoc" => SupportedMarkup::Asciidoc,
+            #[cfg(feature = "markdown")]
             "md" | "markdown" => SupportedMarkup::Markdown,
-            "txt" => SupportedMarkup::Text,
             _ => panic!("Filetype not supported"),
         }
     }

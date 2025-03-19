@@ -3,8 +3,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Serialize, Deserialize)]
 pub enum SupportedMarkup {
     Asciidoc,
+    #[cfg(feature = "markdown")]
     Markdown,
-    Text,
 }
 
 impl SupportedMarkup {
@@ -12,8 +12,8 @@ impl SupportedMarkup {
     fn _seperator(&self) -> String {
         match self {
             SupportedMarkup::Asciidoc => "\n\n'''\n\n".to_string(),
+            #[cfg(feature = "markdown")]
             SupportedMarkup::Markdown => "\n\n---\n\n".to_string(),
-            SupportedMarkup::Text => "\n\n#\n\n".to_string(),
         }
     }
 }
