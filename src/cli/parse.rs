@@ -2,6 +2,7 @@ use super::args::{Cli, Commands};
 use crate::{build::Builder, document::Document, project::BartProject};
 use clap::Parser;
 use std::fs;
+use tabled::{builder::Builder, settings::Style as TabledStyle};
 
 pub fn parse() {
     let args = Cli::parse();
@@ -20,19 +21,17 @@ pub fn parse() {
             project.add_document(doc, position)
         }
         Commands::Build { format, file } => {
-            let project = match file {
-                Some(file) => BartProject::from_file(file),
-                None => BartProject::read_in_project(),
-            };
-            let builder = Builder {
-                project,
-                target: format,
-            };
-            builder.build()
+            todo!()
         }
         Commands::Ls => {
             let project = BartProject::read_in_project();
-            println!("{}", project.print_list())
+            let mut builder = Builder::new();
+            builder.push_record(["Pos.".to_string(), "Document".to_string()]);
+            for (pos, doc) in project.documents.iter().enumerate() {
+                builder.push_record([pos.to_string(), doc.file_name()])
+            }
+            println!(); // blank line for beauty reasons
+            builder.build().with(TabledStyle::psql()).to_string()
         }
         Commands::Move {
             document_position,

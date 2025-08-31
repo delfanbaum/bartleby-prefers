@@ -5,7 +5,7 @@ edition = "2021"
 
 [dependencies]
 anyhow = "1.0.86"
-asciidocr = { version = "0.1.7", features = ["docx"] }
+asciidocr = { version = "0.1.9", features = ["docx"] }
 clap = { version = "4.5.17", features = ["derive"] }
 markdown = { version= "1.0.0-alpha.23", optional=true}
 regex = "1.10.6"

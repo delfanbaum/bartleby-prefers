@@ -1,4 +1,4 @@
-use crate::{document::Document, markup::SupportedMarkup};
+use crate::{document::Document, goals::Goal, markup::SupportedMarkup};
 use serde::{Deserialize, Serialize};
 use std::{
     env::current_dir,
@@ -6,36 +6,25 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
 };
-use tabled::{builder::Builder, settings::Style as TabledStyle};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct BartProject {
-    root: PathBuf,
+    root: PathBuf, // can get rid of this
     pub name: String,
     pub byline: Option<String>,
     pub markup_language: SupportedMarkup,
     pub break_between_documents: bool,
-    pub documents: Vec<Document>,
+    pub documents: Vec<impl Document>,
+    pub notes: Vec<impl Document>,
+    pub resources: Vec<impl Document>,
     pub word_count: usize,
-    //pub last_updated:  look at time crate
-}
-
-impl Default for BartProject {
-    fn default() -> Self {
-        BartProject {
-            root: current_dir().unwrap(),
-            name: "A New Project".to_string(),
-            byline: None,
-            markup_language: SupportedMarkup::Asciidoc,
-            break_between_documents: false,
-            documents: vec![],
-            word_count: 0,
-        }
-    }
+    pub goal: Option<Goal>, //pub last_updated:  look at time crate
 }
 
 impl BartProject {
     pub fn init(name: Option<String>, byline: Option<String>, directory: Option<String>) {
+        // the directory is only used to create it, and then save the data file the first time;
+        // otherwise it should always assume you're in the working dir
         let project_dir = match directory {
             Some(dir) => {
                 let mut current = current_dir().unwrap();
@@ -52,7 +41,7 @@ impl BartProject {
             ..Default::default()
         };
 
-        project.save();
+        project.sync();
     }
 
     pub fn read_in_project() -> BartProject {
@@ -75,6 +64,7 @@ impl BartProject {
     /// markdown file).
     ///
     /// TODO: pull in any config from the project TOML if present, e.g., custom styling
+    // Do we actually are about this? Or do we just say "use asciidocr -b docx"? I think so.
     pub fn from_file(file: String) -> BartProject {
         let fp: PathBuf = [file].iter().collect();
         assert!(fp.is_file());
@@ -99,9 +89,10 @@ impl BartProject {
         } else {
             self.documents.push(doc);
         }
-        self.save()
+        self.sync()
     }
 
+    // move or swap?
     pub fn move_document(&mut self, doc_pos: usize, new_pos: usize) {
         let doc = self.documents.remove(doc_pos);
         // if it's the last, put it last without worrying about the index
@@ -110,10 +101,12 @@ impl BartProject {
         } else {
             self.documents.insert(new_pos, doc);
         }
-        self.save()
+        self.sync()
     }
 
-    fn save(&self) {
+    pub fn delete_document(&self) {}
+
+    pub fn sync(&self) {
         let project_toml = toml::to_string(&self).unwrap();
         let toml_file = get_project_toml();
         if !toml_file.is_file() {
@@ -122,14 +115,7 @@ impl BartProject {
         fs::write(toml_file, project_toml).expect("Unable to write project manifest.");
     }
 
-    pub fn print_list(self) -> String {
-        let mut builder = Builder::new();
-        builder.push_record(["Pos.".to_string(), "Document".to_string()]);
-        for (pos, doc) in self.documents.iter().enumerate() {
-            builder.push_record([pos.to_string(), doc.file_name()])
-        }
-        println!(); // blank line for beauty reasons
-        builder.build().with(TabledStyle::psql()).to_string()
+    pub fn list_documents(self) -> String {
     }
 }
 
