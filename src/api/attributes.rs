@@ -1,13 +1,13 @@
+use serde::{Deserialize, Serialize};
+use time::Date;
+
+#[derive(Debug, Serialize, Deserialize)]
 pub enum GoalType {
     WordCount,
-}
-// this should really be a trait but for now just do it like a word count
-pub struct Goal {
-    type_: GoalType,
-    target_date: Option<String>,   // time
-    word_count: Option<usize>, // should goal be an IMPL? Or is a goal always a word count?
+    StatusByDate,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
 pub enum Status {
     Planning,
     Drafting,
@@ -15,7 +15,19 @@ pub enum Status {
     Complete,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
 pub struct WordCount {
-    pub date: String,
-    pub count: usize,
+    pub date: Date,
+    pub count: u32,
+    pub document_id: Option<usize>,
+}
+
+// this should really be a trait but for now just do it like a word count
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Goal {
+    pub goal_type: GoalType,
+    pub document_id: Option<usize>,
+    pub target_date: Option<Date>, // time
+    pub word_count: Option<u32>,
+    pub status: Option<Status>,
 }

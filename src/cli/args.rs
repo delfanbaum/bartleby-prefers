@@ -1,6 +1,6 @@
 use clap::{Parser, Subcommand};
 
-use crate::build::BuildTargets;
+use crate::api::builder::BuildTargets;
 
 #[derive(Debug, Parser)]
 #[command(name = "bart")]
