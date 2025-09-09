@@ -14,7 +14,8 @@ pub struct Project {
 
     // project-specific options
     pub word_counts_per_file: bool,
-    pub break_between_documents: bool,
+    pub page_break_between_documents: bool,
+    pub thematic_break_between_documents: bool,
 
     // word counts and goals
     pub current_word_count: Option<WordCount>,

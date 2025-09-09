@@ -10,6 +10,9 @@ use super::attributes::WordCount;
 use super::documents::Documents;
 use super::project::Project;
 
+// for future reference, i.e., eventually we're doing to need to handle "migrations"...
+// const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 #[derive(thiserror::Error, Debug)]
 pub enum DatabaseError {
     #[error(transparent)]
