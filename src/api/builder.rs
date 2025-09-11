@@ -8,7 +8,7 @@ use asciidocr::backends::docx::render_docx;
 use asciidocr::backends::htmls::render_htmlbook;
 use asciidocr::parser::Parser as AdocParser;
 use asciidocr::scanner::Scanner;
-use clap::{Parser, ValueEnum};
+use clap::{ArgAction, Parser, ValueEnum};
 
 use crate::api::markup::SupportedMarkup;
 
@@ -51,6 +51,7 @@ pub struct Builder {
 
     /// Whether or not to include any note files in the build (Note: notes associated with
     /// documents will be printed after the document they're associated with)
+    #[arg(short, long, action=ArgAction::SetFalse)]
     include_notes: bool,
 }
 

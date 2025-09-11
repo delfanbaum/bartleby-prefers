@@ -5,6 +5,16 @@ use serde_json::Error as SerdeError;
 use std::io::Error;
 
 #[derive(thiserror::Error, Debug)]
+pub enum ApiError {
+    #[error(transparent)]
+    Database(#[from] DatabaseError),
+    #[error(transparent)]
+    Project(#[from] ProjectError),
+    #[error(transparent)]
+    Build(#[from] BuildError),
+}
+
+#[derive(thiserror::Error, Debug)]
 pub enum DatabaseError {
     #[error(transparent)]
     FileError(#[from] Error),
