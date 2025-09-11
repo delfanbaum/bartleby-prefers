@@ -1,3 +1,6 @@
+use anyhow::Error as AnyhowError;
+use asciidocr::backends::ConversionError;
+use asciidocr::parser::ParserError;
 use serde_json::Error as SerdeError;
 use std::io::Error;
 
@@ -23,4 +26,11 @@ pub enum ProjectError {
 pub enum BuildError {
     #[error(transparent)]
     FileError(#[from] Error),
+    #[error(transparent)]
+    AsciidocParseError(#[from] ParserError),
+    #[error(transparent)]
+    AsciidocConversionError(#[from] ConversionError),
+    // This one will go away with asciidocr 0.1.11
+    #[error(transparent)]
+    AnyhowError(#[from] AnyhowError),
 }
