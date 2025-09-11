@@ -15,12 +15,15 @@ pub enum Commands {
     // Project-level
     /// Initializes a new bart project
     Init {
+        /// The directory in which to create the new project. To create a directory in the current
+        /// project, enter "."
+        directory: String,
         #[arg(short, long)]
         name: Option<String>,
         #[arg(short, long)]
-        byline: Option<String>,
+        title: Option<String>,
         #[arg(short, long)]
-        directory: Option<String>,
+        byline: Option<String>,
     },
 
     /// Lists the documents (in order) included in the project

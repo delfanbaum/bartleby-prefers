@@ -1,4 +1,3 @@
-use std::env::current_dir;
 use std::fs::{self, OpenOptions};
 use std::path::PathBuf;
 
@@ -31,34 +30,34 @@ pub struct Database {
 impl Database {
     /// Creates the .bart directory in the current or provided directory, scaffolds the expected
     /// db files, and returns the path of the database
-    pub fn init(target_directory: Option<PathBuf>) -> Result<PathBuf, DatabaseError> {
-        let mut bart_directory = current_dir()?;
-        if let Some(directory) = target_directory {
-            if directory.exists() && directory.is_dir() {
-                bart_directory = directory
-            }
-        }
-
+    pub fn init(target_directory: PathBuf) -> Result<Self, DatabaseError> {
         // set up directory if it doesn't exist
-        if !bart_directory.is_dir() {
-            fs::create_dir(&bart_directory)?;
+        if !target_directory.is_dir() {
+            fs::create_dir(&target_directory)?;
         }
 
         // scaffold project db files
-        for file in vec!["project", "history"] {
-            let mut file_path = bart_directory.clone();
-            file_path.push(format!(".bart-{}.json", file));
-            OpenOptions::new()
-                .create(true)
-                .write(true)
-                .open(file_path)?;
+        let mut project_file = target_directory.clone();
+        project_file.push(".bart-project");
+        project_file.set_extension("json");
+
+        let mut history_file = target_directory.clone();
+        history_file.push(".bart-history");
+        history_file.set_extension("json");
+
+        for path in vec![&project_file, &history_file] {
+            OpenOptions::new().create(true).write(true).open(path)?;
         }
         // set db version
-        let mut version_file = bart_directory.clone();
+        let mut version_file = target_directory.clone();
         version_file.push(".bart-version");
         fs::write(version_file, &format!("{}", DB_VERSION))?;
 
-        Ok(bart_directory)
+        Ok(Self {
+            _version: DB_VERSION,
+            project_file: project_file,
+            history_file: history_file,
+        })
     }
 
     /// Gets the database, assuming that we are inside a project directory; raises an error if not
@@ -101,7 +100,7 @@ impl Database {
     }
 
     // Saves data (wrapped inside a DatabaseValue) back to the database
-    fn save(&self, data: Vec<DatabaseValue>) -> Result<(), DatabaseError> {
+    pub fn save(&self, data: Vec<DatabaseValue>) -> Result<(), DatabaseError> {
         for value in data {
             match value {
                 DatabaseValue::Project(project) => {

@@ -1,9 +1,9 @@
 use core::fmt;
 use std::fmt::Display;
 
-use clap::ValueEnum;
+use clap::{Parser, ValueEnum};
 
-use super::documents::Documents;
+use super::errors::BuildError;
 use super::project::Project;
 
 #[derive(Debug, ValueEnum, Clone, Copy, PartialEq, Eq)]
@@ -21,11 +21,16 @@ impl Display for BuildTargets {
     }
 }
 
-/// struct used to build the files, eventually
+#[derive(Parser)]
+#[command(version, about, long_about = None)]
 pub struct Builder {
-    project: Project,
-    documents: Documents,
+    /// Desired output format
     target: BuildTargets,
-    /// Whether or not to print notes after the files they're about
-    notes_with_files: bool,
+    /// Whether or not to include any note files in the build (Note: notes associated with
+    /// documents will be printed after the document they're associated with)
+    include_notes: bool,
+}
+
+pub fn build(_args: Builder, _project: Project) -> Result<(), BuildError> {
+    todo!()
 }

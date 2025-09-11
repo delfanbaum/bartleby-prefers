@@ -14,16 +14,16 @@ pub struct Project {
     pub name: String,
     pub title: Option<String>,
     pub byline: Option<String>,
-    pub markup_language: SupportedMarkup,
-
-    // project options
-    pub word_counts_per_file: bool,
-    pub page_break_between_documents: bool,
-    pub thematic_break_between_documents: bool,
 
     // project files and notes
     pub files: Vec<ProjectFile>,
     pub notes: Vec<Note>,
+
+    // project options
+    pub markup_language: SupportedMarkup,
+    pub word_counts_per_file: bool,
+    pub page_break_between_documents: bool,
+    pub thematic_break_between_documents: bool,
 
     // word counts and goals
     pub current_word_count: Option<WordCount>,
@@ -31,6 +31,22 @@ pub struct Project {
 }
 
 impl Project {
+    pub fn new(name: String, title: Option<String>, byline: Option<String>) -> Self {
+        Self {
+            name,
+            title,
+            byline,
+            markup_language: SupportedMarkup::Asciidoc,
+            word_counts_per_file: false,
+            page_break_between_documents: false,
+            thematic_break_between_documents: false,
+            files: vec![],
+            notes: vec![],
+            current_word_count: None,
+            goal: None,
+        }
+    }
+
     //
     // Project file functions
     //

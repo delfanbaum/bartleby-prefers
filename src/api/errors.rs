@@ -18,3 +18,9 @@ pub enum ProjectError {
     #[error(transparent)]
     FileError(#[from] Error),
 }
+
+#[derive(thiserror::Error, Debug)]
+pub enum BuildError {
+    #[error(transparent)]
+    FileError(#[from] Error),
+}
