@@ -1,28 +1,15 @@
 use std::env::current_dir;
 use std::fs::{self, OpenOptions};
-use std::io::Error;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{from_str, Error as SerdeError};
+use serde_json::from_str;
 
 use super::attributes::WordCount;
-use super::documents::Documents;
+use super::errors::DatabaseError;
 use super::project::Project;
 
 const DB_VERSION: f64 = 1.0;
-
-#[derive(thiserror::Error, Debug)]
-pub enum DatabaseError {
-    #[error(transparent)]
-    FileError(#[from] Error),
-    #[error(transparent)]
-    JsonError(#[from] SerdeError),
-    #[error("Tried to get databse information outside a valid bart project directory")]
-    NotInProjectError,
-    #[error("Invalid database version")]
-    InvalidVersion,
-}
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct History {
@@ -31,15 +18,14 @@ pub struct History {
 
 pub enum DatabaseValue {
     Project(Project),
-    Documents(Documents),
     History(History),
 }
 
 pub struct Database {
     _version: f64, // placeholder for if/when we need to do a "migration"
-    project_db: PathBuf,
-    documents_db: PathBuf,
-    history_db: PathBuf,
+    // data locations
+    project_file: PathBuf,
+    history_file: PathBuf,
 }
 
 impl Database {
@@ -53,14 +39,15 @@ impl Database {
             }
         }
 
-        // set up directory
-        bart_directory.push(".bart/");
-        fs::create_dir(&bart_directory)?;
+        // set up directory if it doesn't exist
+        if !bart_directory.is_dir() {
+            fs::create_dir(&bart_directory)?;
+        }
 
-        // touch files
-        for file in vec!["project", "documents", "history"] {
+        // scaffold project db files
+        for file in vec!["project", "history"] {
             let mut file_path = bart_directory.clone();
-            file_path.push(format!("{}.json", file));
+            file_path.push(format!(".bart-{}.json", file));
             OpenOptions::new()
                 .create(true)
                 .write(true)
@@ -77,16 +64,11 @@ impl Database {
     /// Gets the database, assuming that we are inside a project directory; raises an error if not
     /// or if the database is malformed
     pub fn from_env() -> Result<Self, DatabaseError> {
-        let version_file = PathBuf::from(".bart/.bart-version");
-        let project_file = PathBuf::from(".bart/project.json");
-        let documents_file = PathBuf::from(".bart/documents.json");
-        let history_file = PathBuf::from(".bart/history.json");
+        let version_file = PathBuf::from("..bart-version");
+        let project_file = PathBuf::from(".bart-project.json");
+        let history_file = PathBuf::from(".bart-history.json");
 
-        if !project_file.exists()
-            || !documents_file.exists()
-            || !history_file.exists()
-            || !version_file.exists()
-        {
+        if !project_file.exists() || !history_file.exists() || !version_file.exists() {
             return Err(DatabaseError::NotInProjectError);
         }
 
@@ -102,25 +84,19 @@ impl Database {
 
         Ok(Database {
             _version: db_version,
-            project_db: project_file,
-            documents_db: documents_file,
-            history_db: history_file,
+            project_file,
+            history_file,
         })
     }
 
-    /// Returns the Project struct from the "database"
+    /// Returns the History struct from the "database"
     pub fn project(&self) -> Result<Project, DatabaseError> {
-        let v: Project = serde_json::from_str(&fs::read_to_string(&self.project_db)?)?;
-        Ok(v)
-    }
-    /// Returns the Documents struct from the "database"
-    pub fn documents(&self) -> Result<Documents, DatabaseError> {
-        let v: Documents = serde_json::from_str(&fs::read_to_string(&self.documents_db)?)?;
+        let v: Project = serde_json::from_str(&fs::read_to_string(&self.project_file)?)?;
         Ok(v)
     }
     /// Returns the History struct from the "database"
     pub fn history(&self) -> Result<History, DatabaseError> {
-        let v: History = serde_json::from_str(&fs::read_to_string(&self.history_db)?)?;
+        let v: History = serde_json::from_str(&fs::read_to_string(&self.history_file)?)?;
         Ok(v)
     }
 
@@ -129,13 +105,10 @@ impl Database {
         for value in data {
             match value {
                 DatabaseValue::Project(project) => {
-                    fs::write(&self.project_db, serde_json::to_string_pretty(&project)?)?
-                }
-                DatabaseValue::Documents(documents) => {
-                    fs::write(&self.documents_db, serde_json::to_string_pretty(&documents)?)?
+                    fs::write(&self.project_file, serde_json::to_string_pretty(&project)?)?
                 }
                 DatabaseValue::History(history) => {
-                    fs::write(&self.history_db, serde_json::to_string_pretty(&history)?)?
+                    fs::write(&self.history_file, serde_json::to_string_pretty(&history)?)?
                 }
             }
         }

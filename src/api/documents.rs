@@ -5,44 +5,18 @@ use serde::{Deserialize, Serialize};
 
 use super::attributes::WordCount;
 
-pub trait Document {
-    fn id(&self) -> usize; // but this will change
+pub trait RenderedDoc {
+    fn id(&self) -> usize;
     fn name(&self) -> String;
     fn read(&self) -> Result<String, std::io::Error>;
     // eventually becomes the "term" view
     fn display(&self) -> Result<String, std::io::Error>;
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-pub struct Documents {
-    working_files: Vec<WorkingFile>,
-    notes: Vec<Note>,
-    resources: Vec<Resource>,
-}
-
-impl Documents {
-    /// counts all the counted files and returns
-    pub fn next_id(&self) -> usize {
-        self.working_files.iter().count()
-            + self.notes.iter().count()
-            + self.resources.iter().count()
-            + 1
-    }
-
-    pub fn add_working_file(&mut self, f: WorkingFile) {
-        self.working_files.push(f)
-    }
-    pub fn add_note(&mut self, f: Note) {
-        self.notes.push(f)
-    }
-    pub fn add_resource(&mut self, f: Resource) {
-        self.resources.push(f)
-    }
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-pub struct WorkingFile {
-    pub id: usize,     // something else
+#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Files to be included in the final project, i.e., chapter, section, etc., files
+pub struct ProjectFile {
+    pub id: usize,
     pub path: PathBuf, // this can be the target of any "rename" operations
     pub description: Option<String>,
     pub current_word_count: Option<WordCount>,
@@ -52,7 +26,7 @@ pub struct WorkingFile {
     pub tags: Option<Vec<String>>,
 }
 
-impl Document for WorkingFile {
+impl RenderedDoc for ProjectFile {
     fn id(&self) -> usize {
         self.id
     }
@@ -69,44 +43,23 @@ impl Document for WorkingFile {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Documents pertaining to the project but not included in the final output; optionally can be
+/// associated with a specific ProjectFile
 pub struct Note {
     pub id: usize,
     pub path: PathBuf,
     /// Associated document's ID
-    pub document: Option<usize>,
+    pub project_file: Option<usize>,
 }
 
-impl Document for Note {
+impl RenderedDoc for Note {
     fn id(&self) -> usize {
         self.id
     }
     fn name(&self) -> String {
         self.path.display().to_string()
     }
-    fn read(&self) -> Result<String, std::io::Error> {
-        Ok(fs::read_to_string(&self.path)?)
-    }
-
-    fn display(&self) -> Result<String, std::io::Error> {
-        Ok(self.read()?)
-    }
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-pub struct Resource {
-    pub id: usize,
-    pub path: PathBuf,
-}
-
-impl Document for Resource {
-    fn id(&self) -> usize {
-        self.id
-    }
-    fn name(&self) -> String {
-        self.path.display().to_string()
-    }
-
     fn read(&self) -> Result<String, std::io::Error> {
         Ok(fs::read_to_string(&self.path)?)
     }

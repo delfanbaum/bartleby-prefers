@@ -1,13 +1,13 @@
 use serde::{Deserialize, Serialize};
 use time::Date;
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum GoalType {
     WordCount,
     StatusByDate,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Status {
     Planning,
     Drafting,
@@ -15,7 +15,7 @@ pub enum Status {
     Complete,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WordCount {
     pub date: Date,
     pub count: u32,
@@ -23,7 +23,7 @@ pub struct WordCount {
 }
 
 // this should really be a trait but for now just do it like a word count
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Goal {
     pub goal_type: GoalType,
     pub document_id: Option<usize>,
