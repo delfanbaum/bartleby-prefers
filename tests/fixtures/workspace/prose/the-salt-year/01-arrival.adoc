@@ -1,0 +1,7 @@
+= Arrival
+:status: drafting
+:description: The boat comes in.
+:target: 3000
+
+// TODO: who is on the dock?
+The boat came in at dawn and nobody met it.

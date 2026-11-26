@@ -1,0 +1,227 @@
+//! Projects, pieces and their rollups.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
+
+use crate::format::{self, Format};
+use crate::manifest::{MANIFEST_NAME, Manifest};
+use crate::status::Status;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Piece {
+    /// The manifest entry: the piece's path relative to the project root.
+    pub file: String,
+    #[serde(skip)]
+    pub path: PathBuf,
+    pub title: String,
+    pub description: Option<String>,
+    pub status: Status,
+    /// The status as written, when it isn't a known value (it then counts as drafting).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unknown_status: Option<String>,
+    pub target: Option<u64>,
+    /// `None` when the piece could not be read or parsed (see `problems`).
+    pub words: Option<usize>,
+    pub excluded: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub problems: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Project {
+    #[serde(skip)]
+    pub root: PathBuf,
+    pub title: String,
+    #[serde(rename = "type")]
+    pub kind: Option<String>,
+    pub target: Option<u64>,
+    pub pieces: Vec<Piece>,
+    #[serde(skip)]
+    pub manifest: Manifest,
+}
+
+/// Counts over a project's included pieces. Excluded pieces are never counted.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Rollup {
+    pub pieces: usize,
+    pub excluded: usize,
+    pub by_status: BTreeMap<Status, usize>,
+    pub words: usize,
+    /// Words by status.
+    pub words_by_status: BTreeMap<Status, usize>,
+    /// Included pieces whose count could not be computed.
+    pub uncounted: usize,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ProjectError {
+    #[error(transparent)]
+    Manifest(#[from] crate::manifest::ManifestError),
+    #[error("{0}")]
+    Format(String),
+}
+
+impl Project {
+    /// Loads the project rooted at `root` (the folder holding `_project.toml`).
+    pub fn load(root: &Path) -> Result<Project, ProjectError> {
+        let manifest = Manifest::load(&root.join(MANIFEST_NAME))?;
+        let fmt = format::by_name(manifest.format.as_deref()).map_err(ProjectError::Format)?;
+        let pieces = manifest
+            .pieces
+            .iter()
+            .map(|file| load_piece(root, file, manifest.is_excluded(file), fmt))
+            .collect();
+        let title = manifest.title.clone().unwrap_or_else(|| folder_name(root));
+        Ok(Project {
+            root: root.to_path_buf(),
+            title,
+            kind: manifest.kind.clone(),
+            target: manifest.target,
+            pieces,
+            manifest,
+        })
+    }
+
+    pub fn format(&self) -> &'static dyn Format {
+        format::by_name(self.manifest.format.as_deref()).expect("format checked at load")
+    }
+
+    pub fn rollup(&self) -> Rollup {
+        let mut r = Rollup::default();
+        for s in Status::ALL {
+            r.by_status.insert(s, 0);
+            r.words_by_status.insert(s, 0);
+        }
+        for p in &self.pieces {
+            if p.excluded {
+                r.excluded += 1;
+                continue;
+            }
+            r.pieces += 1;
+            *r.by_status.entry(p.status).or_default() += 1;
+            match p.words {
+                Some(w) => {
+                    r.words += w;
+                    *r.words_by_status.entry(p.status).or_default() += w;
+                }
+                None => r.uncounted += 1,
+            }
+        }
+        r
+    }
+
+    /// Finds a piece by manifest entry, by path (relative to `cwd` or absolute), or by unique
+    /// file name.
+    pub fn find_piece(&self, query: &str, cwd: &Path) -> Result<usize, String> {
+        if let Some(i) = self.pieces.iter().position(|p| p.file == query) {
+            return Ok(i);
+        }
+        let candidate = cwd.join(query);
+        if let Ok(canon) = candidate.canonicalize()
+            && let Some(i) = self
+                .pieces
+                .iter()
+                .position(|p| p.path.canonicalize().ok().as_ref() == Some(&canon))
+        {
+            return Ok(i);
+        }
+        let by_name: Vec<usize> = self
+            .pieces
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| {
+                Path::new(&p.file).file_name().and_then(|n| n.to_str()) == Some(query)
+            })
+            .map(|(i, _)| i)
+            .collect();
+        match by_name.as_slice() {
+            [i] => Ok(*i),
+            [] => Err(format!("`{query}` is not a piece in {}", self.title)),
+            _ => Err(format!("`{query}` matches more than one piece; use its full path")),
+        }
+    }
+
+    /// Re-reads a single piece from disk.
+    pub fn reload_piece(&mut self, index: usize) {
+        let fmt = self.format();
+        let old = &self.pieces[index];
+        self.pieces[index] = load_piece(&self.root, &old.file.clone(), old.excluded, fmt);
+    }
+}
+
+fn folder_name(root: &Path) -> String {
+    root.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| root.display().to_string())
+}
+
+fn file_stem(file: &str) -> String {
+    Path::new(file)
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| file.to_string())
+}
+
+pub fn load_piece(root: &Path, file: &str, excluded: bool, fmt: &dyn Format) -> Piece {
+    let path = root.join(file);
+    let mut piece = Piece {
+        file: file.to_string(),
+        path: path.clone(),
+        title: file_stem(file),
+        description: None,
+        status: Status::Drafting,
+        unknown_status: None,
+        target: None,
+        words: None,
+        excluded,
+        problems: vec![],
+    };
+
+    let source = match std::fs::read_to_string(&path) {
+        Ok(s) => s,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            piece.problems.push("file not found".to_string());
+            return piece;
+        }
+        Err(e) => {
+            piece.problems.push(format!("cannot read file: {e}"));
+            return piece;
+        }
+    };
+
+    let meta = fmt.read_metadata(&source);
+    piece.description = meta.description.filter(|d| !d.is_empty());
+    if let Some(raw) = meta.status.filter(|s| !s.is_empty()) {
+        match Status::parse(&raw) {
+            Some(s) => piece.status = s,
+            None => {
+                piece.problems.push(format!("unknown status `{raw}`"));
+                piece.unknown_status = Some(raw);
+            }
+        }
+    }
+    if let Some(raw) = meta.target.filter(|t| !t.is_empty()) {
+        match raw.replace([',', '_'], "").parse::<u64>() {
+            Ok(n) => piece.target = Some(n),
+            Err(_) => piece.problems.push(format!("target `{raw}` is not a whole number")),
+        }
+    }
+
+    match fmt.analyze(&path, &source) {
+        Ok(a) => {
+            if let Some(t) = a.title {
+                piece.title = t;
+            }
+            piece.words = Some(a.words);
+        }
+        Err(e) => {
+            if let Some(t) = fmt.quick_title(&source) {
+                piece.title = t;
+            }
+            piece.problems.push(e);
+        }
+    }
+    piece
+}

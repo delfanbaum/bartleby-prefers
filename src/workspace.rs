@@ -1,0 +1,107 @@
+//! Finding where we are, and which projects a workspace holds.
+//!
+//! A workspace has no file of its own: it is any directory without a manifest, and its view is
+//! computed by walking the tree.
+
+use std::path::{Path, PathBuf};
+
+use crate::manifest::MANIFEST_NAME;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Location {
+    /// Inside a project: the project root.
+    Project(PathBuf),
+    /// Not inside a project: the directory to treat as the workspace root.
+    Workspace(PathBuf),
+}
+
+pub fn is_project(dir: &Path) -> bool {
+    dir.join(MANIFEST_NAME).is_file()
+}
+
+/// Walks up from `start` to the nearest manifest. Without one, `start` is the workspace.
+pub fn locate(start: &Path) -> Location {
+    for dir in start.ancestors() {
+        if is_project(dir) {
+            return Location::Project(dir.to_path_buf());
+        }
+    }
+    Location::Workspace(start.to_path_buf())
+}
+
+/// Every project under `root`, in path order. Skips hidden folders, `build/` folders and
+/// symlinked folders, and never looks inside a project.
+pub fn discover(root: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    walk(root, &mut found);
+    found
+}
+
+fn walk(dir: &Path, found: &mut Vec<PathBuf>) {
+    if is_project(dir) {
+        found.push(dir.to_path_buf());
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut subdirs: Vec<PathBuf> = entries
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
+        .filter(|e| {
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            !name.starts_with('.') && name != "build"
+        })
+        .map(|e| e.path())
+        .collect();
+    subdirs.sort();
+    for sub in subdirs {
+        walk(&sub, found);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn touch_manifest(dir: &Path) {
+        fs::create_dir_all(dir).unwrap();
+        fs::write(dir.join(MANIFEST_NAME), "").unwrap();
+    }
+
+    #[test]
+    fn discovers_and_skips() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        touch_manifest(&root.join("prose/novel"));
+        touch_manifest(&root.join("poetry/chap"));
+        touch_manifest(&root.join("prose/novel/sketches/nested")); // inside a project: skipped
+        touch_manifest(&root.join(".hidden/proj"));
+        touch_manifest(&root.join("build/proj"));
+        touch_manifest(&root.join("deep/a/b/c"));
+        let found: Vec<_> = discover(root)
+            .into_iter()
+            .map(|p| p.strip_prefix(root).unwrap().to_path_buf())
+            .collect();
+        assert_eq!(
+            found,
+            vec![
+                PathBuf::from("deep/a/b/c"),
+                PathBuf::from("poetry/chap"),
+                PathBuf::from("prose/novel"),
+            ]
+        );
+    }
+
+    #[test]
+    fn locates_from_subfolder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let proj = tmp.path().join("novel");
+        touch_manifest(&proj);
+        fs::create_dir_all(proj.join("sketches")).unwrap();
+        assert_eq!(locate(&proj.join("sketches")), Location::Project(proj.clone()));
+        assert_eq!(locate(tmp.path()), Location::Workspace(tmp.path().to_path_buf()));
+    }
+}

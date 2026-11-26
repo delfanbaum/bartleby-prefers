@@ -3,4 +3,100 @@
 A tool for terminal people who want to manage their writing projects. The name
 comes from a certain Bartleby, after whom a different writing app is named.
 
-Very much in-development and not yet particularly capable.
+`bart` shows what a writing project contains and what state each piece is in.
+You keep writing in your own editor. Everything lives in plain files: a
+manifest per project, plus a few metadata lines in each piece.
+
+Still early: this is Milestone 1 (overview, status, counts).
+
+## Usage
+
+```
+bart                 # open the TUI (workspace overview, or the project you're in)
+bart status          # workspace tree, or a summary of the current project
+bart list            # the current project's pieces
+bart set <piece> --status revision --description "Mara finds the letters." --target 4000
+```
+
+`status` and `list` take `--json`. `-C <dir>` runs as if started in `<dir>`.
+
+In the TUI, `j`/`k` move, `enter` opens a project and `esc` goes back.
+In the project view, `s` cycles status (`1`/`2`/`3` set it directly),
+`d` edits the description, `t` edits the target, `r` reloads and `q` quits.
+
+## Conventions
+
+### Workspaces and projects
+
+A **project** is a folder with a `_project.toml` manifest. A **workspace** is any
+folder above projects, with no file of its own. Grouping folders such as
+`prose/` and `poetry/` are fine at any depth. `bart` skips hidden folders and
+`build/` folders, and never looks for projects inside a project. Running `bart`
+anywhere inside a project (for example in `sketches/`) acts on that project.
+
+```toml
+# _project.toml
+type = "novel"          # novel, story collection, essay collection, chapbook, generic
+target = 90000          # project word target
+
+pieces = [              # order matters; paths are relative to this file
+  "01-arrival.adoc",
+  "02-the-house.adoc",
+  "03-cut-dream.adoc",
+]
+
+exclude = ["03-cut-dream.adoc"]   # listed and shown, but not counted or built
+
+[front]
+title = "The Salt Year"
+author = "A. Writer"
+```
+
+Excluded pieces are never counted in project or workspace totals.
+
+### Piece metadata (AsciiDoc)
+
+Metadata goes in the document header as plain attribute entries:
+
+```asciidoc
+= The House
+:status: revision
+:description: Mara finds the letters.
+:target: 4000
+
+The body starts after the first blank line.
+```
+
+- `status` is `drafting`, `revision` or `done`. A piece with no status counts as
+  `drafting`.
+- `target` is a word count.
+- The title is the document title, then the first heading, then the filename.
+- All three entries are optional, and you can write them by hand.
+
+When `bart` sets a value, it changes only that one header line, or adds it.
+Nothing else in the file changes, byte for byte.
+
+### Word counts
+
+Counts come from [asciidocr](https://github.com/delfanbaum/asciidocr). They are
+made on the rendered text: `include::` directives are resolved, and comments
+and markup are left out.
+
+### Safe writes and open files
+
+- Every write is atomic: a temp file is written and then renamed into place.
+- Before changing a piece, `bart` checks whether it is open in an editor. If it
+  is, `bart` leaves the piece alone and writes its version next to it, as
+  `name.bart.swap.adoc`. It tells you both paths so you can reconcile them by
+  hand. From the CLI, this exits with code 3.
+- A hidden `.bart.lock` in the project root keeps two `bart` processes from
+  writing at once. You can safely ignore it in git.
+
+Editors detected so far:
+
+| Editor | Detected by | Needs |
+| --- | --- | --- |
+| Vim | `.name.swp` (`.swo`, …) beside the file | `swapfile` on, `directory` including `.` (the default) |
+| Neovim | its swap folder, `$XDG_STATE_HOME/nvim/swap/` (default `~/.local/state/nvim/swap/`), or a `.name.swp` beside the file | `swapfile` on (the default) |
+
+More editors are planned. Pull requests that add one are welcome.

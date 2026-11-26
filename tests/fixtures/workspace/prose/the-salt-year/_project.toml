@@ -1,0 +1,21 @@
+# The novel. Comments here must survive any rewrite.
+type = "novel"
+target = 90000
+
+pieces = [
+  "01-arrival.adoc",
+  "02-the-house.adoc",
+  "03-cut-dream.adoc",
+  "04-tide.adoc",
+  "99-acknowledgements.adoc",   # back matter: just a piece
+]
+
+exclude = ["03-cut-dream.adoc"]
+
+[front]
+title = "The Salt Year"
+author = "A. Writer"
+toc = true
+
+[front.attributes]
+doctype = "book"

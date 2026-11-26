@@ -1,0 +1,270 @@
+//! End-to-end tests against the fixture workspace in `tests/fixtures/workspace`.
+//!
+//! Each test copies the fixtures into a temp folder, so writes never touch the repo.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use assert_cmd::Command;
+use predicates::prelude::*;
+use serde_json::Value;
+
+struct Fixture {
+    _tmp: tempfile::TempDir,
+    root: PathBuf,
+    /// Isolated neovim state dir, so the user's real swap files never affect tests.
+    state: PathBuf,
+}
+
+impl Fixture {
+    fn new() -> Fixture {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("workspace");
+        copy_dir(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/workspace"),
+            &root,
+        );
+        let state = tmp.path().join("state");
+        fs::create_dir_all(state.join("nvim/swap")).unwrap();
+        Fixture {
+            _tmp: tmp,
+            root,
+            state,
+        }
+    }
+
+    fn novel(&self) -> PathBuf {
+        self.root.join("prose/the-salt-year")
+    }
+
+    fn bart(&self, dir: &Path) -> Command {
+        let mut cmd = Command::cargo_bin("bart").unwrap();
+        cmd.current_dir(dir).env("XDG_STATE_HOME", &self.state);
+        cmd
+    }
+
+    fn json(&self, dir: &Path, args: &[&str]) -> Value {
+        let out = self.bart(dir).args(args).arg("--json").output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        serde_json::from_slice(&out.stdout).unwrap()
+    }
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let dest = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &dest);
+        } else {
+            fs::copy(entry.path(), dest).unwrap();
+        }
+    }
+}
+
+#[test]
+fn workspace_status_finds_projects_and_skips_the_rest() {
+    let f = Fixture::new();
+    let v = f.json(&f.root, &["status"]);
+    let paths: Vec<&str> = v["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["path"].as_str().unwrap())
+        .collect();
+    // No build/, hidden folders, or projects nested inside projects.
+    assert_eq!(paths, ["poetry/small-hours", "prose/messy", "prose/the-salt-year"]);
+    assert_eq!(v["words"], 41);
+}
+
+#[test]
+fn workspace_status_text_is_a_tree() {
+    let f = Fixture::new();
+    f.bart(&f.root)
+        .arg("status")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("poetry/\n  small-hours"))
+        .stdout(predicate::str::contains("4 pieces (+1 excluded)"))
+        .stdout(predicate::str::contains("28 / 90,000 (0%)"));
+}
+
+#[test]
+fn project_status_excludes_excluded_pieces_from_counts() {
+    let f = Fixture::new();
+    let v = f.json(&f.novel(), &["status"]);
+    assert_eq!(v["title"], "The Salt Year");
+    assert_eq!(v["type"], "novel");
+    assert_eq!(v["target"], 90000);
+    assert_eq!(v["pieces"], 4);
+    assert_eq!(v["excluded"], 1);
+    assert_eq!(v["words"], 28); // 03-cut-dream's 6 words are not counted
+    assert_eq!(v["by_status"]["drafting"], 2);
+    assert_eq!(v["by_status"]["revision"], 1);
+    assert_eq!(v["by_status"]["done"], 1);
+}
+
+#[test]
+fn status_from_a_subfolder_finds_the_project() {
+    let f = Fixture::new();
+    let v = f.json(&f.novel().join("sketches"), &["status"]);
+    assert_eq!(v["title"], "The Salt Year");
+}
+
+#[test]
+fn list_reads_piece_metadata() {
+    let f = Fixture::new();
+    let v = f.json(&f.novel(), &["list"]);
+    let pieces = v["pieces"].as_array().unwrap();
+    assert_eq!(pieces.len(), 5);
+
+    let arrival = &pieces[0];
+    assert_eq!(arrival["file"], "01-arrival.adoc");
+    assert_eq!(arrival["title"], "Arrival");
+    assert_eq!(arrival["status"], "drafting");
+    assert_eq!(arrival["description"], "The boat comes in.");
+    assert_eq!(arrival["target"], 3000);
+    assert_eq!(arrival["words"], 10); // the TODO comment isn't counted
+
+    assert_eq!(pieces[1]["words"], 7); // counted through include::
+    assert_eq!(pieces[2]["excluded"], true);
+    // No header: title falls back to the filename, status to drafting.
+    assert_eq!(pieces[3]["title"], "04-tide");
+    assert_eq!(pieces[3]["status"], "drafting");
+    assert_eq!(v["rollup"]["words"], 28);
+}
+
+#[test]
+fn list_reports_problems_without_failing() {
+    let f = Fixture::new();
+    let v = f.json(&f.root.join("prose/messy"), &["list"]);
+    let pieces = v["pieces"].as_array().unwrap();
+    assert_eq!(pieces[0]["status"], "drafting");
+    assert_eq!(pieces[0]["unknown_status"], "idea");
+    assert!(pieces[1]["problems"][0].as_str().unwrap().contains("not found"));
+    assert_eq!(pieces[2]["title"], "Broken");
+    assert!(pieces[2]["words"].is_null());
+    assert_eq!(v["rollup"]["uncounted"], 2);
+}
+
+#[test]
+fn list_outside_a_project_fails() {
+    let f = Fixture::new();
+    f.bart(&f.root)
+        .arg("list")
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("not inside a project"));
+}
+
+#[test]
+fn set_changes_only_the_metadata_lines() {
+    let f = Fixture::new();
+    let path = f.novel().join("01-arrival.adoc");
+    let before = fs::read_to_string(&path).unwrap();
+    f.bart(&f.novel())
+        .args(["set", "01-arrival.adoc", "--status", "revision", "--target", "3,500"])
+        .assert()
+        .success();
+    let after = fs::read_to_string(&path).unwrap();
+    assert_eq!(
+        after,
+        before
+            .replace(":status: drafting", ":status: revision")
+            .replace(":target: 3000", ":target: 3500")
+    );
+    let v = f.json(&f.novel(), &["list"]);
+    assert_eq!(v["pieces"][0]["status"], "revision");
+    assert_eq!(v["pieces"][0]["target"], 3500);
+}
+
+#[test]
+fn set_adds_a_header_to_a_headerless_piece() {
+    let f = Fixture::new();
+    f.bart(&f.novel())
+        .args(["set", "04-tide.adoc", "-d", "The flood."])
+        .assert()
+        .success();
+    assert_eq!(
+        fs::read_to_string(f.novel().join("04-tide.adoc")).unwrap(),
+        ":description: The flood.\n\nThe water rose all night.\n"
+    );
+}
+
+#[test]
+fn set_accepts_a_relative_path_from_a_subfolder() {
+    let f = Fixture::new();
+    f.bart(&f.novel().join("sketches"))
+        .args(["set", "../02-the-house.adoc", "--status", "done"])
+        .assert()
+        .success();
+    assert!(
+        fs::read_to_string(f.novel().join("02-the-house.adoc"))
+            .unwrap()
+            .contains(":status: done\n")
+    );
+}
+
+#[test]
+fn set_rejects_bad_values_and_writes_nothing() {
+    let f = Fixture::new();
+    let path = f.novel().join("01-arrival.adoc");
+    let before = fs::read_to_string(&path).unwrap();
+    f.bart(&f.novel())
+        .args(["set", "01-arrival.adoc", "--status", "finished", "--description", "x"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("not a status"));
+    f.bart(&f.novel())
+        .args(["set", "01-arrival.adoc", "--target", "many"])
+        .assert()
+        .failure();
+    f.bart(&f.novel())
+        .args(["set", "nope.adoc", "--status", "done"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("not a piece"));
+    assert_eq!(fs::read_to_string(&path).unwrap(), before);
+}
+
+#[test]
+fn set_writes_a_side_file_when_the_piece_is_open_in_vim() {
+    let f = Fixture::new();
+    let path = f.novel().join("01-arrival.adoc");
+    let before = fs::read_to_string(&path).unwrap();
+    fs::write(f.novel().join(".01-arrival.adoc.swp"), "").unwrap();
+    f.bart(&f.novel())
+        .args(["set", "01-arrival.adoc", "--status", "done"])
+        .assert()
+        .code(3)
+        .stderr(predicate::str::contains("01-arrival.bart.swap.adoc"));
+    assert_eq!(fs::read_to_string(&path).unwrap(), before);
+    let side = fs::read_to_string(f.novel().join("01-arrival.bart.swap.adoc")).unwrap();
+    assert_eq!(side, before.replace(":status: drafting", ":status: done"));
+}
+
+#[test]
+fn set_writes_a_side_file_when_the_piece_is_open_in_neovim() {
+    let f = Fixture::new();
+    let path = f.novel().join("01-arrival.adoc");
+    let encoded = path.canonicalize().unwrap().to_string_lossy().replace('/', "%");
+    fs::write(f.state.join("nvim/swap").join(format!("{encoded}.swp")), "").unwrap();
+    f.bart(&f.novel())
+        .args(["set", "01-arrival.adoc", "--status", "done"])
+        .assert()
+        .code(3);
+    assert!(f.novel().join("01-arrival.bart.swap.adoc").exists());
+}
+
+#[test]
+fn manifest_is_never_modified() {
+    let f = Fixture::new();
+    let manifest = f.novel().join("_project.toml");
+    let before = fs::read(&manifest).unwrap();
+    f.bart(&f.novel())
+        .args(["set", "01-arrival.adoc", "--status", "done"])
+        .assert()
+        .success();
+    assert_eq!(fs::read(&manifest).unwrap(), before);
+}

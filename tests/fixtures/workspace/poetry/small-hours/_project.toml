@@ -1,0 +1,5 @@
+type = "chapbook"
+pieces = ["01-first-light.adoc", "02-vespers.adoc"]
+
+[front]
+title = "Small Hours"

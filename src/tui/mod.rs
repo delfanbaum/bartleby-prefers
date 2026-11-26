@@ -1,0 +1,332 @@
+//! The TUI: a workspace overview and a project view.
+
+mod ui;
+
+use std::path::PathBuf;
+
+use anyhow::Result;
+use ratatui::DefaultTerminal;
+use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use ratatui::widgets::TableState;
+
+use crate::edit;
+use crate::format::MetaKey;
+use crate::project::Project;
+use crate::report::{self, TreeRow, WorkspaceReport};
+use crate::status::Status;
+use crate::workspace::Location;
+
+pub fn run(location: Location) -> Result<()> {
+    let mut app = App::new(location)?;
+    ratatui::run(|terminal| app.run(terminal))
+}
+
+pub(crate) struct WorkspaceView {
+    pub root: PathBuf,
+    pub report: WorkspaceReport,
+    pub rows: Vec<TreeRow>,
+    pub state: TableState,
+}
+
+pub(crate) struct ProjectView {
+    pub project: Project,
+    pub state: TableState,
+}
+
+pub(crate) struct Input {
+    pub key: MetaKey,
+    pub piece: usize,
+    pub buffer: String,
+}
+
+pub(crate) struct Message {
+    pub text: String,
+    pub warn: bool,
+}
+
+pub(crate) struct App {
+    /// `None` when bart was started inside a project.
+    pub workspace: Option<WorkspaceView>,
+    pub project: Option<ProjectView>,
+    pub input: Option<Input>,
+    pub message: Option<Message>,
+    quit: bool,
+}
+
+impl App {
+    fn new(location: Location) -> Result<App> {
+        let mut app = App {
+            workspace: None,
+            project: None,
+            input: None,
+            message: None,
+            quit: false,
+        };
+        match location {
+            Location::Workspace(root) => app.workspace = Some(WorkspaceView::load(root)),
+            Location::Project(root) => {
+                app.project = Some(ProjectView::new(Project::load(&root)?));
+            }
+        }
+        Ok(app)
+    }
+
+    fn run(&mut self, terminal: &mut DefaultTerminal) -> Result<()> {
+        while !self.quit {
+            terminal.draw(|frame| ui::draw(frame, self))?;
+            if let Event::Key(key) = event::read()?
+                && key.kind == KeyEventKind::Press
+            {
+                self.handle_key(key);
+            }
+        }
+        Ok(())
+    }
+
+    fn info(&mut self, text: impl Into<String>) {
+        self.message = Some(Message {
+            text: text.into(),
+            warn: false,
+        });
+    }
+
+    fn warn(&mut self, text: impl Into<String>) {
+        self.message = Some(Message {
+            text: text.into(),
+            warn: true,
+        });
+    }
+
+    fn handle_key(&mut self, key: KeyEvent) {
+        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+            self.quit = true;
+            return;
+        }
+        if self.input.is_some() {
+            self.handle_input_key(key);
+            return;
+        }
+        self.message = None;
+        if self.project.is_some() {
+            self.handle_project_key(key);
+        } else {
+            self.handle_workspace_key(key);
+        }
+    }
+
+    fn handle_workspace_key(&mut self, key: KeyEvent) {
+        let Some(ws) = self.workspace.as_mut() else {
+            return;
+        };
+        match key.code {
+            KeyCode::Char('q') | KeyCode::Esc => self.quit = true,
+            KeyCode::Down | KeyCode::Char('j') => ws.step(1),
+            KeyCode::Up | KeyCode::Char('k') => ws.step(-1),
+            KeyCode::Home | KeyCode::Char('g') => ws.select_first(),
+            KeyCode::End | KeyCode::Char('G') => ws.select_last(),
+            KeyCode::Char('r') => {
+                ws.reload();
+                self.info("Reloaded.");
+            }
+            KeyCode::Enter | KeyCode::Right | KeyCode::Char('l') => {
+                let Some(root) = ws.selected_root() else {
+                    return;
+                };
+                match Project::load(&root) {
+                    Ok(p) => self.project = Some(ProjectView::new(p)),
+                    Err(e) => self.warn(e.to_string()),
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn handle_project_key(&mut self, key: KeyEvent) {
+        let Some(pv) = self.project.as_mut() else {
+            return;
+        };
+        match key.code {
+            KeyCode::Char('q') => self.quit = true,
+            KeyCode::Esc | KeyCode::Left | KeyCode::Char('h') | KeyCode::Backspace => {
+                if let Some(ws) = self.workspace.as_mut() {
+                    self.project = None;
+                    // Counts may have changed while we were in the project.
+                    ws.reload();
+                } else if key.code == KeyCode::Esc {
+                    self.quit = true;
+                }
+            }
+            KeyCode::Down | KeyCode::Char('j') => pv.step(1),
+            KeyCode::Up | KeyCode::Char('k') => pv.step(-1),
+            KeyCode::Home | KeyCode::Char('g') => pv.state.select(Some(0)),
+            KeyCode::End | KeyCode::Char('G') => {
+                pv.state.select(pv.project.pieces.len().checked_sub(1))
+            }
+            KeyCode::Char('r') => match Project::load(&pv.project.root) {
+                Ok(p) => {
+                    let sel = pv.state.selected();
+                    *pv = ProjectView::new(p);
+                    pv.state.select(sel.filter(|&i| i < pv.project.pieces.len()));
+                    self.info("Reloaded.");
+                }
+                Err(e) => self.warn(e.to_string()),
+            },
+            KeyCode::Char('s') => {
+                if let Some(i) = pv.state.selected() {
+                    let next = pv.project.pieces[i].status.next();
+                    self.set(i, MetaKey::Status, next.as_str());
+                }
+            }
+            KeyCode::Char(c @ '1'..='3') => {
+                if let Some(i) = pv.state.selected() {
+                    let status = Status::ALL[(c as u8 - b'1') as usize];
+                    self.set(i, MetaKey::Status, status.as_str());
+                }
+            }
+            KeyCode::Char('d') => self.start_input(MetaKey::Description),
+            KeyCode::Char('t') => self.start_input(MetaKey::Target),
+            _ => {}
+        }
+    }
+
+    fn start_input(&mut self, key: MetaKey) {
+        let Some(pv) = self.project.as_ref() else {
+            return;
+        };
+        let Some(i) = pv.state.selected() else {
+            return;
+        };
+        let piece = &pv.project.pieces[i];
+        let buffer = match key {
+            MetaKey::Description => piece.description.clone().unwrap_or_default(),
+            MetaKey::Target => piece.target.map(|t| t.to_string()).unwrap_or_default(),
+            MetaKey::Status => piece.status.to_string(),
+        };
+        self.input = Some(Input {
+            key,
+            piece: i,
+            buffer,
+        });
+    }
+
+    fn handle_input_key(&mut self, key: KeyEvent) {
+        let Some(input) = self.input.as_mut() else {
+            return;
+        };
+        match key.code {
+            KeyCode::Esc => self.input = None,
+            KeyCode::Enter => {
+                let input = self.input.take().expect("checked above");
+                self.set(input.piece, input.key, &input.buffer);
+            }
+            KeyCode::Backspace => {
+                input.buffer.pop();
+            }
+            KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                input.buffer.clear();
+            }
+            KeyCode::Char(c) => input.buffer.push(c),
+            _ => {}
+        }
+    }
+
+    fn set(&mut self, index: usize, key: MetaKey, value: &str) {
+        let Some(pv) = self.project.as_mut() else {
+            return;
+        };
+        match edit::set_meta(&mut pv.project, index, &[(key, value)]) {
+            Ok(outcome @ crate::write::WriteOutcome::SideFile { .. }) => {
+                self.warn(edit::describe_short(&outcome, key.name()))
+            }
+            Ok(_) => {
+                let title = pv.project.pieces[index].title.clone();
+                self.info(format!("{title}: {} set.", key.name()));
+            }
+            Err(e) => self.warn(e.to_string()),
+        }
+    }
+}
+
+impl WorkspaceView {
+    fn load(root: PathBuf) -> WorkspaceView {
+        let report = report::workspace_report(&root);
+        let rows = report::tree_rows(&report.projects);
+        let mut ws = WorkspaceView {
+            root,
+            report,
+            rows,
+            state: TableState::default(),
+        };
+        ws.select_first();
+        ws
+    }
+
+    fn reload(&mut self) {
+        let selected = self.selected_root();
+        *self = WorkspaceView::load(std::mem::take(&mut self.root));
+        if let Some(root) = selected
+            && let Some(row) = self.rows.iter().position(|r| {
+                matches!(r, TreeRow::Project { index, .. } if self.report.projects[*index].root == root)
+            })
+        {
+            self.state.select(Some(row));
+        }
+    }
+
+    fn is_project_row(&self, row: usize) -> bool {
+        matches!(self.rows.get(row), Some(TreeRow::Project { .. }))
+    }
+
+    fn select_first(&mut self) {
+        self.state.select((0..self.rows.len()).find(|&r| self.is_project_row(r)));
+    }
+
+    fn select_last(&mut self) {
+        self.state.select((0..self.rows.len()).rev().find(|&r| self.is_project_row(r)));
+    }
+
+    /// Moves to the next project row in `dir`, skipping folder rows.
+    fn step(&mut self, dir: isize) {
+        let Some(cur) = self.state.selected() else {
+            return;
+        };
+        let mut r = cur as isize;
+        loop {
+            r += dir;
+            if r < 0 || r as usize >= self.rows.len() {
+                return;
+            }
+            if self.is_project_row(r as usize) {
+                self.state.select(Some(r as usize));
+                return;
+            }
+        }
+    }
+
+    fn selected_root(&self) -> Option<PathBuf> {
+        match self.rows.get(self.state.selected()?)? {
+            TreeRow::Project { index, .. } => Some(self.report.projects[*index].root.clone()),
+            TreeRow::Folder { .. } => None,
+        }
+    }
+}
+
+impl ProjectView {
+    fn new(project: Project) -> ProjectView {
+        let mut state = TableState::default();
+        if !project.pieces.is_empty() {
+            state.select(Some(0));
+        }
+        ProjectView { project, state }
+    }
+
+    fn step(&mut self, dir: isize) {
+        let len = self.project.pieces.len();
+        if len == 0 {
+            return;
+        }
+        let cur = self.state.selected().unwrap_or(0) as isize;
+        let next = (cur + dir).clamp(0, len as isize - 1);
+        self.state.select(Some(next as usize));
+    }
+}

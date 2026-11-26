@@ -1,0 +1,2 @@
+type = "generic"
+pieces = ["a.adoc", "missing.adoc", "broken.adoc"]

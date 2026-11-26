@@ -1,0 +1,4 @@
+= First Light
+:status: done
+
+Light on the sill, then nothing.
