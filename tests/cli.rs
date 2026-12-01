@@ -75,7 +75,7 @@ fn workspace_status_finds_projects_and_skips_the_rest() {
         .collect();
     // No build/, hidden folders, or projects nested inside projects.
     assert_eq!(paths, ["poetry/small-hours", "prose/messy", "prose/the-salt-year"]);
-    assert_eq!(v["words"], 41);
+    assert_eq!(v["words"], 50);
 }
 
 #[test]
@@ -87,7 +87,7 @@ fn workspace_status_text_is_a_tree() {
         .success()
         .stdout(predicate::str::contains("poetry/\n  small-hours"))
         .stdout(predicate::str::contains("4 pieces (+1 excluded)"))
-        .stdout(predicate::str::contains("28 / 90,000 (0%)"));
+        .stdout(predicate::str::contains("32 / 90,000 (0%)"));
 }
 
 #[test]
@@ -99,7 +99,7 @@ fn project_status_excludes_excluded_pieces_from_counts() {
     assert_eq!(v["target"], 90000);
     assert_eq!(v["pieces"], 4);
     assert_eq!(v["excluded"], 1);
-    assert_eq!(v["words"], 28); // 03-cut-dream's 6 words are not counted
+    assert_eq!(v["words"], 32); // 03-cut-dream's 8 words are not counted
     assert_eq!(v["by_status"]["drafting"], 2);
     assert_eq!(v["by_status"]["revision"], 1);
     assert_eq!(v["by_status"]["done"], 1);
@@ -125,14 +125,14 @@ fn list_reads_piece_metadata() {
     assert_eq!(arrival["status"], "drafting");
     assert_eq!(arrival["description"], "The boat comes in.");
     assert_eq!(arrival["target"], 3000);
-    assert_eq!(arrival["words"], 10); // the TODO comment isn't counted
+    assert_eq!(arrival["words"], 11); // title included, TODO comment not
 
-    assert_eq!(pieces[1]["words"], 7); // counted through include::
+    assert_eq!(pieces[1]["words"], 9); // counted through include::
     assert_eq!(pieces[2]["excluded"], true);
     // No header: title falls back to the filename, status to drafting.
     assert_eq!(pieces[3]["title"], "04-tide");
     assert_eq!(pieces[3]["status"], "drafting");
-    assert_eq!(v["rollup"]["words"], 28);
+    assert_eq!(v["rollup"]["words"], 32);
 }
 
 #[test]
@@ -144,8 +144,14 @@ fn list_reports_problems_without_failing() {
     assert_eq!(pieces[0]["unknown_status"], "idea");
     assert!(pieces[1]["problems"][0].as_str().unwrap().contains("not found"));
     assert_eq!(pieces[2]["title"], "Broken");
-    assert!(pieces[2]["words"].is_null());
-    assert_eq!(v["rollup"]["uncounted"], 2);
+    // A missing include is reported, and the rest of the piece is still counted.
+    assert_eq!(pieces[2]["words"], 1);
+    assert_eq!(
+        pieces[2]["problems"][0],
+        "include not found: nowhere.adoc (line 3)"
+    );
+    assert!(pieces[1]["words"].is_null());
+    assert_eq!(v["rollup"]["uncounted"], 1);
 }
 
 #[test]

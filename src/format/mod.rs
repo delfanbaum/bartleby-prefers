@@ -38,7 +38,11 @@ pub struct Analysis {
     /// Document title, or the first heading if there is no document title.
     pub title: Option<String>,
     /// Words in the rendered text: includes resolved, comments and markup left out.
+    /// Titles and headings are included.
     pub words: usize,
+    /// Things that went wrong without stopping the parse, such as an include whose file is
+    /// missing. `words` leaves out whatever they cover.
+    pub problems: Vec<String>,
 }
 
 pub trait Format: Send + Sync {

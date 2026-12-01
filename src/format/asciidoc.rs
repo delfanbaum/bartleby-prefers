@@ -15,6 +15,11 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
+use asciidocr::graph::blocks::Block;
+use asciidocr::graph::inlines::Inline;
+use asciidocr::parser::{Parser, UnresolvedInclude};
+use asciidocr::scanner::Scanner;
+
 use super::{Analysis, Format, MetaKey, Metadata};
 
 pub struct AsciiDoc;
@@ -55,34 +60,52 @@ impl Format for AsciiDoc {
         let src = source.to_string();
         // asciidocr is young; a panic on one piece must not take down the whole view.
         let parsed = catch_unwind(AssertUnwindSafe(move || {
-            asciidocr::parser::Parser::new(origin).parse(asciidocr::scanner::Scanner::new(&src))
+            let mut parser = Parser::new(origin);
+            // Count what's there; missing includes are reported below.
+            parser.skip_unresolved_includes = true;
+            let graph = parser.parse(Scanner::new(&src));
+            graph.map(|g| (g, parser.unresolved_includes().to_vec()))
         }));
-        let graph = match parsed {
-            Ok(Ok(graph)) => graph,
+        let (graph, unresolved) = match parsed {
+            Ok(Ok(result)) => result,
             Ok(Err(e)) => return Err(e.to_string()),
             Err(_) => return Err("the AsciiDoc parser crashed on this file".to_string()),
         };
-        let doc_title = graph
+        let title = graph
             .header
             .as_ref()
-            .map(|h| {
-                h.title
-                    .iter()
-                    .map(|i| i.extract_values_to_string())
-                    .collect::<String>()
-                    .trim()
-                    .to_string()
-            })
-            .filter(|t| !t.is_empty());
+            .and_then(|h| plain_text(&h.title()))
+            .or_else(|| {
+                graph.blocks.iter().find_map(|b| match b {
+                    Block::Section(section) => plain_text(&section.title()),
+                    _ => None,
+                })
+            });
         Ok(Analysis {
-            title: doc_title.or_else(|| first_heading(source)),
+            title,
             words: graph.word_count(),
+            problems: unresolved.iter().map(describe_unresolved).collect(),
         })
     }
 
     fn quick_title(&self, source: &str) -> Option<String> {
         first_heading(source)
     }
+}
+
+/// The text of a title, or `None` if it is empty.
+fn plain_text(inlines: &[Inline]) -> Option<String> {
+    let text: String = inlines.iter().map(|i| i.extract_values_to_string()).collect();
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_string())
+}
+
+fn describe_unresolved(include: &UnresolvedInclude) -> String {
+    let place = match include.files.last() {
+        Some(file) => format!("line {} of {file}", include.line),
+        None => format!("line {}", include.line),
+    };
+    format!("include not found: {} ({place})", include.target)
 }
 
 /// Splits into lines, each keeping its own terminator, so joining them returns the input exactly.
@@ -260,7 +283,7 @@ fn set_attribute(source: &str, name: &str, value: &str) -> String {
     out
 }
 
-/// The first section heading outside delimited blocks, for pieces with no document title.
+/// The first title or heading outside delimited blocks, for pieces the parser rejects.
 fn first_heading(source: &str) -> Option<String> {
     let mut open: Option<&str> = None;
     for line in source.lines() {
@@ -435,7 +458,7 @@ mod tests {
         std::fs::write(&path, src).unwrap();
         let a = AsciiDoc.analyze(&path, src).unwrap();
         assert_eq!(a.title.as_deref(), Some("The House"));
-        assert_eq!(a.words, 4);
+        assert_eq!(a.words, 6); // the title's two words count
     }
 
     #[test]
@@ -447,12 +470,10 @@ mod tests {
         std::fs::write(&path, src).unwrap();
         let a = AsciiDoc.analyze(&path, src).unwrap();
         assert_eq!(a.title.as_deref(), Some("Heading"));
-        // Once asciidocr#44 lands this is exact (6); until then block joins can merge words.
-        assert!(a.words >= 4 && a.words <= 6, "got {}", a.words);
+        assert_eq!(a.words, 6);
     }
 
     #[test]
-    #[ignore = "blocked on asciidocr#44 (block text joined without whitespace)"]
     fn analyze_counts_across_blocks_exactly() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("p.adoc");
@@ -465,7 +486,16 @@ mod tests {
     fn analyze_reports_missing_include() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("p.adoc");
-        let src = "include::missing.adoc[]\n";
-        assert!(AsciiDoc.analyze(&path, src).is_err());
+        std::fs::write(dir.path().join("inc.adoc"), "\ninclude::nested.adoc[]\n").unwrap();
+        let src = "= T\n\ninclude::missing.adoc[]\n\nHello there.\n\ninclude::inc.adoc[]\n";
+        let a = AsciiDoc.analyze(&path, src).unwrap();
+        assert_eq!(a.words, 3); // everything that could be read
+        assert_eq!(
+            a.problems,
+            [
+                "include not found: missing.adoc (line 3)",
+                "include not found: nested.adoc (line 2 of inc.adoc)",
+            ]
+        );
     }
 }

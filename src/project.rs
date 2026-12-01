@@ -215,6 +215,7 @@ pub fn load_piece(root: &Path, file: &str, excluded: bool, fmt: &dyn Format) -> 
                 piece.title = t;
             }
             piece.words = Some(a.words);
+            piece.problems.extend(a.problems);
         }
         Err(e) => {
             if let Some(t) = fmt.quick_title(&source) {

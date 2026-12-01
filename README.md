@@ -79,8 +79,9 @@ Nothing else in the file changes, byte for byte.
 ### Word counts
 
 Counts come from [asciidocr](https://github.com/delfanbaum/asciidocr). They are
-made on the rendered text: `include::` directives are resolved, and comments
-and markup are left out.
+made on the rendered text: titles and headings count, `include::` directives are
+resolved, and comments and markup are left out. If an included file is missing,
+the rest of the piece is still counted and the missing include is reported.
 
 ### Safe writes and open files
 
