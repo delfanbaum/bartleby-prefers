@@ -2,6 +2,7 @@
 
 pub mod edit;
 pub mod format;
+pub mod init;
 pub mod manifest;
 pub mod project;
 pub mod report;

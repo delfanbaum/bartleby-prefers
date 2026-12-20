@@ -12,11 +12,17 @@ Still early: this is Milestone 1 (overview, status, counts).
 ## Usage
 
 ```
+bart init            # make the current folder a project
 bart                 # open the TUI (workspace overview, or the project you're in)
 bart status          # workspace tree, or a summary of the current project
 bart list            # the current project's pieces
 bart set <piece> --status revision --description "Mara finds the letters." --target 4000
 ```
+
+`init` writes a `_project.toml` listing the `.adoc` and `.asciidoc` files in the
+folder, in filename order, skipping names that start with `_` or `.`. It also
+creates `_notes.adoc` for project notes and to-dos, if there isn't one. It never
+overwrites a file.
 
 `status` and `list` take `--json`. `-C <dir>` runs as if started in `<dir>`.
 

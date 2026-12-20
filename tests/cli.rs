@@ -264,6 +264,71 @@ fn set_writes_a_side_file_when_the_piece_is_open_in_neovim() {
 }
 
 #[test]
+fn init_adopts_a_folder() {
+    let f = Fixture::new();
+    let dir = f.root.join("fresh");
+    fs::create_dir_all(dir.join("sketches")).unwrap();
+    for name in [
+        "02-b.adoc",
+        "01-a \"quoted\".adoc",
+        "_draft.adoc",
+        ".hidden.adoc",
+        "02-b.bart.swap.adoc",
+        "readme.txt",
+        "sketches/idea.adoc",
+    ] {
+        fs::write(dir.join(name), "Some words.\n").unwrap();
+    }
+    f.bart(&dir).arg("init").assert().success();
+    let v = f.json(&dir, &["list"]);
+    let files: Vec<&str> = v["pieces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["file"].as_str().unwrap())
+        .collect();
+    assert_eq!(files, ["01-a \"quoted\".adoc", "02-b.adoc"]);
+    assert!(
+        fs::read_to_string(dir.join("_notes.adoc"))
+            .unwrap()
+            .contains("== To-dos")
+    );
+}
+
+#[test]
+fn init_works_on_an_empty_folder_and_keeps_existing_notes() {
+    let f = Fixture::new();
+    let dir = f.root.join("empty");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("_notes.adoc"), "mine\n").unwrap();
+    f.bart(&dir).arg("init").assert().success();
+    assert_eq!(fs::read_to_string(dir.join("_notes.adoc")).unwrap(), "mine\n");
+    assert_eq!(f.json(&dir, &["list"])["pieces"].as_array().unwrap().len(), 0);
+}
+
+#[test]
+fn init_refuses_existing_and_nested_projects() {
+    let f = Fixture::new();
+    let manifest = f.novel().join("_project.toml");
+    let before = fs::read(&manifest).unwrap();
+    for dir in [f.novel(), f.novel().join("scenes")] {
+        f.bart(&dir)
+            .arg("init")
+            .assert()
+            .failure()
+            .stderr(predicate::str::contains("already in a project"));
+    }
+    f.bart(&f.root)
+        .arg("init")
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("can't be nested"));
+    assert_eq!(fs::read(&manifest).unwrap(), before);
+    assert!(!f.root.join("_project.toml").exists());
+    assert!(!f.root.join("_notes.adoc").exists());
+}
+
+#[test]
 fn manifest_is_never_modified() {
     let f = Fixture::new();
     let manifest = f.novel().join("_project.toml");

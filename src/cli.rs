@@ -9,6 +9,8 @@ use serde::Serialize;
 
 use crate::edit;
 use crate::format::MetaKey;
+use crate::init;
+use crate::manifest::MANIFEST_NAME;
 use crate::project::{Project, Rollup};
 use crate::report::{self, ProjectSummary, TreeRow};
 use crate::workspace::{self, Location};
@@ -28,6 +30,8 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
+    /// Make the current folder a project, listing its AsciiDoc files
+    Init,
     /// Show the workspace overview, or a summary of the current project
     Status {
         /// Print machine-readable JSON
@@ -75,6 +79,7 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
     let location = workspace::locate(&start);
     let mut out = std::io::stdout().lock();
     match command {
+        Command::Init => initialize(&mut out, &start),
         Command::Status { json } => match &location {
             Location::Workspace(root) => workspace_status(&mut out, root, *json),
             Location::Project(root) => project_status(&mut out, &load(root)?, *json),
@@ -90,6 +95,23 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
             set(&mut out, &mut project, &start, piece, status, description, target)
         }
     }
+}
+
+fn initialize(out: &mut impl Write, dir: &Path) -> Result<()> {
+    let done = init::init(dir)?;
+    let n = done.pieces.len();
+    writeln!(
+        out,
+        "Created {MANIFEST_NAME} with {n} piece{}.",
+        if n == 1 { "" } else { "s" }
+    )?;
+    for piece in &done.pieces {
+        writeln!(out, "  {piece}")?;
+    }
+    if done.created_notes {
+        writeln!(out, "Created {}.", init::NOTES_NAME)?;
+    }
+    Ok(())
 }
 
 fn project_root(location: &Location) -> Result<PathBuf> {
