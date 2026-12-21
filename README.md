@@ -17,6 +17,8 @@ bart                 # open the TUI (workspace overview, or the project you're i
 bart check           # what is wrong with a project (or every project below)
 bart status          # workspace tree, or a summary of the current project
 bart list            # the current project's pieces
+bart build           # build the project into build/ (html by default)
+bart outline         # a document listing each piece's title, description, status and count
 bart set <piece> --status revision --description "Mara finds the letters." --target 4000
 ```
 
@@ -54,6 +56,32 @@ excluded piece is a missing file. A note doesn't fail the check. In a terminal, 
 whether to remove that piece from the manifest, which is the only change it ever makes
 (`--no-input` skips the question). Empty `:status:` and `:target:` entries are fine. `check`
 takes `--json`.
+
+`bart build` combines the pieces, in manifest order and without the excluded ones, into one
+document under `build/`, named after the project title. The header comes from the manifest's
+`[front]` table, and each piece's title becomes a chapter heading. Pieces' `:status:`,
+`:description:` and `:target:` lines never reach the output. The combined document is made in a
+temp folder, so nothing is written among your pieces.
+
+```
+bart build                                  # the whole project
+bart build 01-arrival.adoc 04-tide.adoc     # chosen pieces (output keeps manifest order)
+bart build --format docx --output dist      # another format and folder
+bart build --no-front                       # leave out the title and author header
+bart build --include-excluded               # build excluded pieces too
+```
+
+Naming an excluded piece is an error unless `--include-excluded` is given. Formats are `html`
+and `docx`. `bart outline` takes `--format` and `--output` as well, and writes
+`<title>-outline.<ext>` with the included pieces in a table.
+
+Format and folder can be set once per project, and the command line wins:
+
+```toml
+[build]
+format = "docx"
+output = "dist"
+```
 
 `status` and `list` take `--json`. `-C <dir>` runs as if started in `<dir>`.
 

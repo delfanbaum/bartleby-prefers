@@ -795,3 +795,147 @@ fn manifest_is_never_modified() {
         .success();
     assert_eq!(fs::read(&manifest).unwrap(), before);
 }
+
+// --- build and outline ---
+
+fn read_zip_text(path: &Path) -> String {
+    let out = std::process::Command::new("unzip")
+        .args(["-p"])
+        .arg(path)
+        .arg("word/document.xml")
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+#[test]
+fn build_makes_html_in_manifest_order_without_excluded_pieces() {
+    let fx = Fixture::new();
+    let dir = fx.novel();
+    fx.bart(&dir)
+        .arg("build")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("build/the-salt-year.html (4 pieces)"));
+    let html = fs::read_to_string(dir.join("build/the-salt-year.html")).unwrap();
+    let arrival = html.find("Arrival").unwrap();
+    let house = html.find("The House").unwrap();
+    let thanks = html.find("Acknowledgements").unwrap();
+    assert!(arrival < house && house < thanks);
+    // The excluded piece and the pieces' metadata stay out; an include inside a piece resolves.
+    assert!(!html.contains("Cut Dream") && !html.contains("cut-dream"));
+    assert!(!html.contains("drafting") && !html.contains("Mara finds the letters."));
+    assert!(html.contains("She found the letters under the floor."));
+    assert!(html.contains("A. Writer"));
+}
+
+#[test]
+fn build_selects_pieces_in_manifest_order_and_can_skip_the_front() {
+    let fx = Fixture::new();
+    let dir = fx.novel();
+    fx.bart(&dir)
+        .args(["build", "04-tide.adoc", "01-arrival.adoc", "--no-front", "-o", "out"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("out/the-salt-year.html (2 pieces)"));
+    let html = fs::read_to_string(dir.join("out/the-salt-year.html")).unwrap();
+    assert!(html.find("boat came in").unwrap() < html.find("water rose").unwrap());
+    assert!(!html.contains("A. Writer") && !html.contains("The Salt Year"));
+    assert!(!html.contains("The House"));
+}
+
+#[test]
+fn build_refuses_an_excluded_piece_unless_asked() {
+    let fx = Fixture::new();
+    let dir = fx.novel();
+    fx.bart(&dir)
+        .args(["build", "03-cut-dream.adoc"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("--include-excluded"));
+    fx.bart(&dir)
+        .args(["build", "--include-excluded"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("(5 pieces)"));
+}
+
+#[test]
+fn build_does_not_touch_the_pieces_or_leave_files_among_them() {
+    let fx = Fixture::new();
+    let dir = fx.novel();
+    let before: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+    fx.bart(&dir).arg("build").assert().success();
+    let mut after: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+    after.retain(|n| n != "build");
+    let mut before = before;
+    before.sort();
+    after.sort();
+    assert_eq!(before, after);
+}
+
+#[test]
+fn build_makes_docx() {
+    let fx = Fixture::new();
+    let dir = fx.novel();
+    fx.bart(&dir).args(["build", "--format", "docx"]).assert().success();
+    let xml = read_zip_text(&dir.join("build/the-salt-year.docx"));
+    assert!(xml.contains("The Salt Year") && xml.contains("She found the letters"));
+    assert!(!xml.contains("drafting"));
+}
+
+#[test]
+fn build_defaults_come_from_the_manifest_and_the_command_line_wins() {
+    let fx = Fixture::new();
+    let dir = fx.novel();
+    let manifest = dir.join("_book.toml");
+    let text = fs::read_to_string(&manifest).unwrap();
+    fs::write(
+        &manifest,
+        format!("{text}\n[build]\nformat = \"docx\"\noutput = \"dist\"\n"),
+    )
+    .unwrap();
+    fx.bart(&dir).arg("build").assert().success();
+    assert!(dir.join("dist/the-salt-year.docx").is_file());
+    fx.bart(&dir).args(["build", "-f", "html", "-o", "other"]).assert().success();
+    assert!(dir.join("other/the-salt-year.html").is_file());
+}
+
+#[test]
+fn a_bad_build_format_in_the_manifest_is_reported() {
+    let fx = Fixture::new();
+    let dir = fx.novel();
+    let manifest = dir.join("_book.toml");
+    let text = fs::read_to_string(&manifest).unwrap();
+    fs::write(&manifest, format!("{text}\n[build]\nformat = \"pdf\"\n")).unwrap();
+    fx.bart(&dir)
+        .arg("build")
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("build.format"));
+}
+
+#[test]
+fn build_outside_a_project_is_an_error() {
+    let fx = Fixture::new();
+    fx.bart(&fx.root)
+        .arg("build")
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("not inside a project"));
+}
+
+#[test]
+fn outline_lists_included_pieces() {
+    let fx = Fixture::new();
+    let dir = fx.novel();
+    fx.bart(&dir)
+        .arg("outline")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("build/the-salt-year-outline.html"));
+    let html = fs::read_to_string(dir.join("build/the-salt-year-outline.html")).unwrap();
+    assert!(html.contains("The boat comes in."));
+    assert!(html.contains("revision"));
+    assert!(!html.contains("Cut Dream"));
+}

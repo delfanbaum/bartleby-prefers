@@ -15,12 +15,15 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
+use asciidocr::backends::asciidoctor::render_asciidoctor_html;
+use asciidocr::backends::docx::{DocxOptions, render_docx_to_bytes};
 use asciidocr::graph::blocks::Block;
 use asciidocr::graph::inlines::Inline;
 use asciidocr::parser::{Parser, UnresolvedInclude};
 use asciidocr::scanner::Scanner;
 
-use super::{Analysis, Format, MetaKey, Metadata};
+use super::{Analysis, BuildFront, Format, MetaKey, Metadata, Rendered};
+use crate::config::OutputFormat;
 
 pub struct AsciiDoc;
 
@@ -105,6 +108,71 @@ impl Format for AsciiDoc {
 
     fn quick_title(&self, source: &str) -> Option<String> {
         first_heading(source)
+    }
+
+    fn assemble(&self, front: Option<&BuildFront>, pieces: &[&Path]) -> String {
+        let mut out = String::new();
+        if let Some(front) = front
+            && let Some(title) = front.title.as_deref().filter(|t| !t.is_empty())
+        {
+            out.push_str(&format!("= {title}\n"));
+            if let Some(author) = front.author.as_deref().filter(|a| !a.is_empty()) {
+                out.push_str(&format!("{author}\n"));
+            }
+            for (name, value) in &front.attributes {
+                if let Some(unset) = name.strip_suffix('!') {
+                    out.push_str(&format!(":{unset}!:\n"));
+                } else if value.is_empty() {
+                    out.push_str(&format!(":{name}:\n"));
+                } else {
+                    out.push_str(&format!(":{name}: {value}\n"));
+                }
+            }
+            out.push('\n');
+        }
+        for piece in pieces {
+            out.push_str(&format!(
+                "include::{}[leveloffset=+1]\n\n",
+                piece.display()
+            ));
+        }
+        out
+    }
+
+    fn render(
+        &self,
+        origin: &Path,
+        text: &str,
+        output: OutputFormat,
+        title_page: bool,
+    ) -> Result<Rendered, String> {
+        let origin = PathBuf::from(origin);
+        let text = text.to_string();
+        let result = catch_unwind(AssertUnwindSafe(move || {
+            let mut parser = Parser::new(origin);
+            parser.skip_unresolved_includes = true;
+            let graph = parser.parse(Scanner::new(&text)).map_err(|e| e.to_string())?;
+            let warnings: Vec<String> = parser
+                .unresolved_includes()
+                .iter()
+                .map(describe_unresolved)
+                .collect();
+            let bytes = match output {
+                OutputFormat::Html => render_asciidoctor_html(&graph)
+                    .map_err(|e| e.to_string())?
+                    .into_bytes(),
+                OutputFormat::Docx => {
+                    let mut options = DocxOptions::default();
+                    options.title_page = title_page && graph.header.is_some();
+                    render_docx_to_bytes(&graph, &options).map_err(|e| e.to_string())?
+                }
+            };
+            Ok::<_, String>(Rendered { bytes, warnings })
+        }));
+        match result {
+            Ok(r) => r,
+            Err(_) => Err("the AsciiDoc renderer crashed on this document".to_string()),
+        }
     }
 }
 

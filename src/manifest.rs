@@ -7,6 +7,8 @@ use std::path::Path;
 
 use toml_edit::{Array, DocumentMut, Item, Value, value};
 
+use crate::config::{BuildConfig, OutputFormat};
+
 pub const MANIFEST_NAME: &str = "_book.toml";
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -23,6 +25,10 @@ pub struct Manifest {
     pub exclude: Vec<String>,
     pub title: Option<String>,
     pub author: Option<String>,
+    /// Extra document attributes for builds (`[front.attributes]`), in file order.
+    pub attributes: Vec<(String, String)>,
+    /// Build defaults (`[build]`).
+    pub build: BuildConfig,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -110,6 +116,46 @@ impl Manifest {
                 .and_then(|t| t.get(key))
         };
 
+        let attributes = match front_get("attributes") {
+            None => vec![],
+            Some(item) => {
+                let table = item
+                    .as_table_like()
+                    .ok_or_else(|| field_err("front.attributes", "must be a table"))?;
+                table
+                    .iter()
+                    .map(|(name, v)| match v.as_value() {
+                        Some(Value::String(s)) => Ok((name.to_string(), s.value().to_string())),
+                        Some(Value::Integer(n)) => Ok((name.to_string(), n.value().to_string())),
+                        Some(Value::Boolean(b)) => Ok((
+                            name.to_string(),
+                            if *b.value() { "" } else { "!" }.to_string(),
+                        )),
+                        _ => Err(field_err(
+                            "front.attributes",
+                            "values must be strings, numbers or true/false",
+                        )),
+                    })
+                    .collect::<Result<_, _>>()?
+            }
+        };
+
+        let build = match doc.get("build") {
+            None => BuildConfig::default(),
+            Some(item) => {
+                let table = item
+                    .as_table_like()
+                    .ok_or_else(|| field_err("build", "must be a table"))?;
+                BuildConfig {
+                    format: get_str(table.get("format"), "build.format")?
+                        .map(|f| OutputFormat::parse(&f))
+                        .transpose()
+                        .map_err(|m| field_err("build.format", &m))?,
+                    output: get_str(table.get("output"), "build.output")?.map(Into::into),
+                }
+            }
+        };
+
         Ok(Manifest {
             kind: get_str(doc.get("type"), "type")?,
             format: get_str(doc.get("format"), "format")?,
@@ -118,6 +164,8 @@ impl Manifest {
             exclude: get_list("exclude")?,
             title: get_str(front_get("title"), "front.title")?,
             author: get_str(front_get("author"), "front.author")?,
+            attributes,
+            build,
         })
     }
 

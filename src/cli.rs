@@ -7,7 +7,9 @@ use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use serde::Serialize;
 
+use crate::build;
 use crate::check::{self, ProjectCheck, Severity};
+use crate::config::{self, BuildConfig, OutputFormat, ResolvedBuild};
 use crate::edit;
 use crate::format::MetaKey;
 use crate::init;
@@ -87,6 +89,32 @@ pub enum Command {
         /// The piece: its manifest entry, a path to it, or its file name
         piece: String,
     },
+    /// Build the project (or chosen pieces) into one document
+    Build {
+        /// Pieces to build (default: every piece that isn't excluded). Output keeps manifest order
+        pieces: Vec<String>,
+        /// Output format (default: the manifest's [build] format, else html)
+        #[arg(short, long, value_enum)]
+        format: Option<OutputFormat>,
+        /// Output folder (default: the manifest's [build] output, else build/)
+        #[arg(short, long, value_name = "DIR")]
+        output: Option<PathBuf>,
+        /// Leave out the title and author header
+        #[arg(long)]
+        no_front: bool,
+        /// Build excluded pieces too
+        #[arg(long)]
+        include_excluded: bool,
+    },
+    /// Write a document listing each piece's title, description, status and word count
+    Outline {
+        /// Output format (default: the manifest's [build] format, else html)
+        #[arg(short, long, value_enum)]
+        format: Option<OutputFormat>,
+        /// Output folder (default: the manifest's [build] output, else build/)
+        #[arg(short, long, value_name = "DIR")]
+        output: Option<PathBuf>,
+    },
     /// Set a piece's status, description or target
     Set {
         /// The piece: its manifest entry, a path to it, or its file name
@@ -163,6 +191,29 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
             let mut project = load(&project_root(&location)?)?;
             exclude(&mut out, &mut project, &start, piece, excluded)
         }
+        Command::Build {
+            pieces,
+            format,
+            output,
+            no_front,
+            include_excluded,
+        } => {
+            let project = load(&project_root(&location)?)?;
+            let config = resolve_config(&project, *format, output);
+            let request = build::BuildRequest {
+                pieces,
+                cwd: &start,
+                no_front: *no_front,
+                include_excluded: *include_excluded,
+                config,
+            };
+            report_build(&mut out, &project, build::build(&project, &request)?)
+        }
+        Command::Outline { format, output } => {
+            let project = load(&project_root(&location)?)?;
+            let config = resolve_config(&project, *format, output);
+            report_build(&mut out, &project, build::outline(&project, &config)?)
+        }
         Command::Set {
             piece,
             status,
@@ -183,6 +234,28 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
             )
         }
     }
+}
+
+/// The command line over the project's `[build]` table over the (future) global config.
+fn resolve_config(
+    project: &Project,
+    format: Option<OutputFormat>,
+    output: &Option<PathBuf>,
+) -> ResolvedBuild {
+    let cli = BuildConfig {
+        format,
+        output: output.clone(),
+    };
+    config::resolve(cli, project.manifest.build.clone(), BuildConfig::default())
+}
+
+fn report_build(out: &mut impl Write, project: &Project, done: build::BuildOutput) -> Result<()> {
+    for warning in &done.warnings {
+        eprintln!("warning: {warning}");
+    }
+    let shown = done.path.strip_prefix(&project.root).unwrap_or(&done.path);
+    writeln!(out, "Wrote {} ({}).", shown.display(), plural(done.pieces, "piece"))?;
+    Ok(())
 }
 
 /// Asks a question on the terminal until the answer parses. An empty answer (or the end of

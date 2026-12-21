@@ -5,6 +5,8 @@ pub mod asciidoc;
 
 use std::path::Path;
 
+use crate::config::OutputFormat;
+
 /// The metadata keys `bart` owns inside a piece.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MetaKey {
@@ -48,6 +50,23 @@ pub struct Analysis {
     pub problems: Vec<String>,
 }
 
+/// The front matter of a built document, from the manifest's `[front]` table.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BuildFront {
+    pub title: Option<String>,
+    pub author: Option<String>,
+    /// Extra document attributes, as `(name, value)`. A name ending in `!` unsets it.
+    pub attributes: Vec<(String, String)>,
+}
+
+/// A rendered output, ready to write.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Rendered {
+    pub bytes: Vec<u8>,
+    /// Things that went wrong without stopping the build, such as a missing include.
+    pub warnings: Vec<String>,
+}
+
 pub trait Format: Send + Sync {
     fn name(&self) -> &'static str;
 
@@ -67,6 +86,21 @@ pub trait Format: Send + Sync {
 
     /// Parses the piece for its title and word count. `path` is used to resolve includes.
     fn analyze(&self, path: &Path, source: &str) -> Result<Analysis, String>;
+
+    /// The text of a throwaway document that combines `pieces` (absolute paths, in order) under
+    /// `front`. Each piece's headings move down one level, so its title becomes a chapter
+    /// heading. With no `front`, the document has no header.
+    fn assemble(&self, front: Option<&BuildFront>, pieces: &[&Path]) -> String;
+
+    /// Renders the combined document `text` as `output`. `origin` is where the document would
+    /// live, so relative includes resolve from there.
+    fn render(
+        &self,
+        origin: &Path,
+        text: &str,
+        output: OutputFormat,
+        title_page: bool,
+    ) -> Result<Rendered, String>;
 
     /// A title found without a full parse, for when `analyze` fails.
     fn quick_title(&self, source: &str) -> Option<String>;

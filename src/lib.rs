@@ -1,7 +1,9 @@
 //! `bart`: a terminal project manager for long-form writing kept as plain text.
 
+pub mod build;
 pub mod check;
 pub mod cli;
+pub mod config;
 pub mod edit;
 pub mod format;
 pub mod init;
