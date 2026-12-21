@@ -20,12 +20,15 @@ bart set <piece> --status revision --description "Mara finds the letters." --tar
 ```
 
 `init` writes a `_book.toml` listing the `.adoc` and `.asciidoc` files in the
-folder, in filename order, skipping names that start with `_` or `.`. It also
-asks for a title and author (for the `[front]` table), a project type (from a list) and a
-word target when run in a terminal. Enter skips a question. `--title`, `--author`, `--type`
-and `--target` answer them ahead of time, and `-y` asks nothing. It also
-creates `_notes.adoc` for project notes and to-dos, if there isn't one. It never
-overwrites a file.
+folder, in filename order, skipping names that start with `_` or `.`. It adds empty
+`:status:`, `:description:` and `:target:` entries to every piece, as
+`bart set --scaffold` does, and creates `_notes.adoc` for project notes and to-dos if there
+isn't one. Nothing is overwritten: pieces only gain those header lines.
+
+When run in a terminal, `init` asks for a title and author (for the `[front]` table), a
+project type (from a list) and a word target. Enter skips a question. `--title`, `--author`,
+`--type` and `--target` answer them ahead of time, and `-y` asks nothing.
+`--exclude <files>` lists pieces under `exclude`.
 
 `bart exclude <piece>` leaves a piece out of counts and builds (it stays listed), and
 `bart include <piece>` puts it back. Both edit only the `exclude` list in the manifest,

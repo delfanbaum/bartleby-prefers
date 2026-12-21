@@ -7,9 +7,11 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 use toml_edit::{Array, DocumentMut, Table, value};
 
+use crate::edit;
 use crate::manifest::MANIFEST_NAME;
+use crate::project::Project;
 use crate::workspace::{self, Location};
-use crate::write::SIDE_FILE_MARKER;
+use crate::write::{SIDE_FILE_MARKER, WriteOutcome};
 
 /// The default project-notes file. Not yet configurable (FR-J1).
 pub const NOTES_NAME: &str = "_notes.adoc";
@@ -61,6 +63,8 @@ pub struct Setup {
     /// Project word target.
     pub target: Option<u64>,
     pub front: Front,
+    /// Pieces to list under `exclude`: left out of counts and builds, but still listed.
+    pub exclude: Vec<String>,
 }
 
 /// What goes in the manifest's `[front]` table. Empty values are left out.
@@ -97,13 +101,17 @@ mod tests {
 pub struct Initialized {
     /// The pieces listed in the new manifest, in order.
     pub pieces: Vec<String>,
+    /// Pieces listed under `exclude`.
+    pub excluded: usize,
     /// False when a notes file was already there and was left alone.
     pub created_notes: bool,
+    /// What happened to each piece when its metadata entries were scaffolded, in piece order.
+    pub scaffolded: Vec<WriteOutcome>,
 }
 
 /// Fails if `dir` can't become a project. `init` does this itself; it is public so a caller can
 /// check before asking questions.
-pub fn check(dir: &Path) -> Result<()> {
+pub fn check(dir: &Path, setup: &Setup) -> Result<()> {
     if let Location::Project(root) = workspace::locate(dir) {
         bail!(
             "already in a project: {}",
@@ -117,14 +125,38 @@ pub fn check(dir: &Path) -> Result<()> {
             inner.display()
         );
     }
+    excluded_pieces(&find_pieces(dir)?, setup)?;
     Ok(())
+}
+
+/// The `--exclude` names, checked against the pieces `init` found.
+fn excluded_pieces(pieces: &[String], setup: &Setup) -> Result<Vec<String>> {
+    let mut excluded = Vec::new();
+    for name in &setup.exclude {
+        let name = name.strip_prefix("./").unwrap_or(name);
+        if !pieces.iter().any(|p| p == name) {
+            bail!(
+                "cannot exclude `{name}`: it is not one of the pieces init found ({})",
+                if pieces.is_empty() {
+                    "none".to_string()
+                } else {
+                    pieces.join(", ")
+                }
+            );
+        }
+        if !excluded.iter().any(|e| e == name) {
+            excluded.push(name.to_string());
+        }
+    }
+    Ok(excluded)
 }
 
 /// Writes a manifest for the AsciiDoc files at the top of `dir`, and a notes file if there
 /// isn't one. Never overwrites anything.
 pub fn init(dir: &Path, setup: &Setup) -> Result<Initialized> {
-    check(dir)?;
+    check(dir, setup)?;
     let pieces = find_pieces(dir)?;
+    let excluded = excluded_pieces(&pieces, setup)?;
 
     let notes = dir.join(NOTES_NAME);
     let created_notes = !notes.exists();
@@ -132,11 +164,25 @@ pub fn init(dir: &Path, setup: &Setup) -> Result<Initialized> {
         create(&notes, NOTES_TEMPLATE)?;
     }
     // Last, so that a failure above leaves no half-made project behind.
-    create(&dir.join(MANIFEST_NAME), &manifest_text(&pieces, setup))?;
+    create(
+        &dir.join(MANIFEST_NAME),
+        &manifest_text(&pieces, &excluded, setup),
+    )?;
+
+    // Give every piece (excluded ones too) empty status, description and target entries to
+    // fill in. This goes through the usual safe write, so a piece open in an editor gets a
+    // side file instead.
+    let mut project = Project::load(dir)?;
+    let mut scaffolded = Vec::new();
+    for index in 0..project.pieces.len() {
+        scaffolded.push(edit::set_meta_scaffolded(&mut project, index, true, &[])?);
+    }
 
     Ok(Initialized {
         pieces,
+        excluded: excluded.len(),
         created_notes,
+        scaffolded,
     })
 }
 
@@ -165,7 +211,7 @@ fn find_pieces(dir: &Path) -> Result<Vec<String>> {
     Ok(pieces)
 }
 
-fn manifest_text(pieces: &[String], setup: &Setup) -> String {
+fn manifest_text(pieces: &[String], excluded: &[String], setup: &Setup) -> String {
     let front = &setup.front;
     let mut list: Array = pieces.iter().map(String::as_str).collect();
     // One piece per line, so reordering by hand is easy.
@@ -181,6 +227,9 @@ fn manifest_text(pieces: &[String], setup: &Setup) -> String {
         doc["target"] = value(i64::try_from(target).unwrap_or(i64::MAX));
     }
     doc["pieces"] = value(list);
+    if !excluded.is_empty() {
+        doc["exclude"] = value(excluded.iter().map(String::as_str).collect::<Array>());
+    }
     let mut table = Table::new();
     for (key, val) in [("title", &front.title), ("author", &front.author)] {
         if let Some(v) = val.as_deref().map(str::trim).filter(|v| !v.is_empty()) {

@@ -364,6 +364,16 @@ fn init_adopts_a_folder() {
         .map(|p| p["file"].as_str().unwrap())
         .collect();
     assert_eq!(files, ["01-a \"quoted\".adoc", "02-b.adoc"]);
+    // Every piece got empty entries, and nothing else changed. Skipped files are untouched.
+    assert_eq!(
+        fs::read_to_string(dir.join("02-b.adoc")).unwrap(),
+        ":status:\n:description:\n:target:\n\nSome words.\n"
+    );
+    assert_eq!(
+        fs::read_to_string(dir.join("_draft.adoc")).unwrap(),
+        "Some words.\n"
+    );
+    assert!(v["pieces"][0]["problems"].is_null());
     assert!(
         fs::read_to_string(dir.join("_notes.adoc"))
             .unwrap()
@@ -431,6 +441,66 @@ fn init_writes_type_and_target_from_flags() {
         .failure();
     assert!(!bad.join("_book.toml").exists());
     assert!(!bad.join("_notes.adoc").exists());
+}
+
+#[test]
+fn init_exclude_lists_pieces_but_leaves_them_out_of_counts() {
+    let f = Fixture::new();
+    let dir = f.root.join("excl");
+    fs::create_dir_all(&dir).unwrap();
+    for name in ["a.adoc", "b.adoc", "c.adoc"] {
+        fs::write(dir.join(name), "One two three.\n").unwrap();
+    }
+    f.bart(&dir)
+        .args(["init", "--exclude", "b.adoc", "./c.adoc", "-y"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("(2 excluded)"));
+    let v = f.json(&dir, &["status"]);
+    assert_eq!(v["pieces"], 1);
+    assert_eq!(v["excluded"], 2);
+    assert_eq!(v["words"], 3);
+    // Excluded pieces are scaffolded too.
+    assert!(
+        fs::read_to_string(dir.join("b.adoc"))
+            .unwrap()
+            .starts_with(":status:\n")
+    );
+
+    // An unknown name fails before anything is written.
+    let bad = f.root.join("bad-exclude");
+    fs::create_dir_all(&bad).unwrap();
+    fs::write(bad.join("a.adoc"), "Words.\n").unwrap();
+    f.bart(&bad)
+        .args(["init", "--exclude", "nope.adoc", "-y"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("cannot exclude `nope.adoc`"));
+    assert!(!bad.join("_book.toml").exists());
+    assert_eq!(fs::read_to_string(bad.join("a.adoc")).unwrap(), "Words.\n");
+}
+
+#[test]
+fn init_writes_a_side_file_for_a_piece_open_in_vim() {
+    let f = Fixture::new();
+    let dir = f.root.join("open");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("a.adoc"), "Words.\n").unwrap();
+    fs::write(dir.join("b.adoc"), "More.\n").unwrap();
+    fs::write(dir.join(".a.adoc.swp"), "").unwrap();
+    f.bart(&dir)
+        .args(["init", "-y"])
+        .assert()
+        .code(3)
+        .stderr(predicate::str::contains("a.bart.swap.adoc"));
+    assert_eq!(fs::read_to_string(dir.join("a.adoc")).unwrap(), "Words.\n");
+    assert!(dir.join("a.bart.swap.adoc").exists());
+    assert!(dir.join("_book.toml").exists());
+    assert!(
+        fs::read_to_string(dir.join("b.adoc"))
+            .unwrap()
+            .starts_with(":status:")
+    );
 }
 
 #[test]

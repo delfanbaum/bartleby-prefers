@@ -48,6 +48,9 @@ pub enum Command {
         /// Project word target
         #[arg(long)]
         target: Option<String>,
+        /// Pieces to leave out of counts and builds (they stay listed)
+        #[arg(long, value_name = "FILES", num_args = 1..)]
+        exclude: Vec<String>,
         /// Don't ask questions; use only what the flags give
         #[arg(short = 'y', long)]
         yes: bool,
@@ -117,6 +120,7 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
             author,
             kind,
             target,
+            exclude,
             yes,
         } => {
             let setup = init::Setup {
@@ -134,6 +138,7 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
                     title: title.clone(),
                     author: author.clone(),
                 },
+                exclude: exclude.clone(),
             };
             initialize(&mut out, &start, setup, *yes)
         }
@@ -194,7 +199,7 @@ fn ask<T>(
 
 fn initialize(out: &mut impl Write, dir: &Path, mut setup: init::Setup, yes: bool) -> Result<()> {
     // Fail before asking anything if the folder can't become a project.
-    init::check(dir)?;
+    init::check(dir, &setup)?;
     if !yes && std::io::stdin().is_terminal() {
         let text = |s: &str| Ok(s.to_string());
         if setup.front.title.is_none() {
@@ -220,16 +225,43 @@ fn initialize(out: &mut impl Write, dir: &Path, mut setup: init::Setup, yes: boo
     }
     let done = init::init(dir, &setup)?;
     let n = done.pieces.len();
-    writeln!(
+    write!(
         out,
-        "Created {MANIFEST_NAME} with {n} piece{}.",
+        "Created {MANIFEST_NAME} with {n} piece{}",
         if n == 1 { "" } else { "s" }
     )?;
+    if done.excluded > 0 {
+        write!(out, " ({} excluded)", done.excluded)?;
+    }
+    writeln!(out, ".")?;
     for piece in &done.pieces {
         writeln!(out, "  {piece}")?;
     }
     if done.created_notes {
         writeln!(out, "Created {}.", init::NOTES_NAME)?;
+    }
+    let added = done
+        .scaffolded
+        .iter()
+        .filter(|o| matches!(o, WriteOutcome::Written(_)))
+        .count();
+    if added > 0 {
+        writeln!(
+            out,
+            "Added status, description and target entries to {added} piece{}.",
+            if added == 1 { "" } else { "s" }
+        )?;
+    }
+    let mut side_files = false;
+    for outcome in &done.scaffolded {
+        if matches!(outcome, WriteOutcome::SideFile { .. }) {
+            // Not an error, but the piece itself didn't change.
+            eprintln!("{}", edit::describe(outcome, "metadata entries"));
+            side_files = true;
+        }
+    }
+    if side_files {
+        std::process::exit(3);
     }
     Ok(())
 }
