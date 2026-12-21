@@ -1,6 +1,6 @@
 [package]
 name = "bart"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "A terminal project manager for long-form writing kept in plain text"
 license = "MIT"

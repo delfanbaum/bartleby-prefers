@@ -1,4 +1,4 @@
-//! The project manifest, `_project.toml`.
+//! The project manifest, `_book.toml`.
 //!
 //! M1 only reads the manifest. It is parsed with `toml_edit` so that later writes (reorder,
 //! exclude, add) can keep comments and layout.
@@ -7,7 +7,7 @@ use std::path::Path;
 
 use toml_edit::{DocumentMut, Item, Value};
 
-pub const MANIFEST_NAME: &str = "_project.toml";
+pub const MANIFEST_NAME: &str = "_book.toml";
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Manifest {
@@ -150,7 +150,7 @@ doctype = "book"
 
     #[test]
     fn parses_example() {
-        let m = Manifest::parse(EXAMPLE, "_project.toml").unwrap();
+        let m = Manifest::parse(EXAMPLE, "_book.toml").unwrap();
         assert_eq!(m.kind.as_deref(), Some("novel"));
         assert_eq!(m.target, Some(90000));
         assert_eq!(m.pieces.len(), 4);

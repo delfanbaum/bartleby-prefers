@@ -309,7 +309,7 @@ fn init_works_on_an_empty_folder_and_keeps_existing_notes() {
 #[test]
 fn init_refuses_existing_and_nested_projects() {
     let f = Fixture::new();
-    let manifest = f.novel().join("_project.toml");
+    let manifest = f.novel().join("_book.toml");
     let before = fs::read(&manifest).unwrap();
     for dir in [f.novel(), f.novel().join("scenes")] {
         f.bart(&dir)
@@ -324,14 +324,14 @@ fn init_refuses_existing_and_nested_projects() {
         .failure()
         .stderr(predicate::str::contains("can't be nested"));
     assert_eq!(fs::read(&manifest).unwrap(), before);
-    assert!(!f.root.join("_project.toml").exists());
+    assert!(!f.root.join("_book.toml").exists());
     assert!(!f.root.join("_notes.adoc").exists());
 }
 
 #[test]
 fn manifest_is_never_modified() {
     let f = Fixture::new();
-    let manifest = f.novel().join("_project.toml");
+    let manifest = f.novel().join("_book.toml");
     let before = fs::read(&manifest).unwrap();
     f.bart(&f.novel())
         .args(["set", "01-arrival.adoc", "--status", "done"])

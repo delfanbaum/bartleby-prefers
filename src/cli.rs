@@ -118,7 +118,7 @@ fn project_root(location: &Location) -> Result<PathBuf> {
     match location {
         Location::Project(root) => Ok(root.clone()),
         Location::Workspace(dir) => bail!(
-            "{} is not inside a project (no _project.toml here or above)",
+            "{} is not inside a project (no _book.toml here or above)",
             dir.display()
         ),
     }
@@ -170,7 +170,7 @@ fn workspace_status(out: &mut impl Write, root: &Path, json: bool) -> Result<()>
     }
     if ws.projects.is_empty() {
         writeln!(out, "No projects found under {}.", root.display())?;
-        writeln!(out, "A project is a folder with a _project.toml manifest.")?;
+        writeln!(out, "A project is a folder with a _book.toml manifest.")?;
         return Ok(());
     }
     writeln!(

@@ -64,7 +64,7 @@ pub enum ProjectError {
 }
 
 impl Project {
-    /// Loads the project rooted at `root` (the folder holding `_project.toml`).
+    /// Loads the project rooted at `root` (the folder holding `_book.toml`).
     pub fn load(root: &Path) -> Result<Project, ProjectError> {
         let manifest = Manifest::load(&root.join(MANIFEST_NAME))?;
         let fmt = format::by_name(manifest.format.as_deref()).map_err(ProjectError::Format)?;

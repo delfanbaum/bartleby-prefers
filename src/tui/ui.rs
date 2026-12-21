@@ -68,7 +68,7 @@ fn draw_workspace(frame: &mut Frame, area: Rect, ws: &mut WorkspaceView) {
         frame.render_widget(
             Paragraph::new(vec![
                 Line::from("No projects found here."),
-                Line::from("A project is a folder with a _project.toml manifest.").dim(),
+                Line::from("A project is a folder with a _book.toml manifest.").dim(),
             ]),
             area,
         );
@@ -203,7 +203,7 @@ fn draw_project(frame: &mut Frame, area: Rect, pv: &mut ProjectView) {
         frame.render_widget(
             Paragraph::new(vec![
                 Line::from("This project has no pieces yet."),
-                Line::from("List files under `pieces` in _project.toml.").dim(),
+                Line::from("List files under `pieces` in _book.toml.").dim(),
             ]),
             area,
         );

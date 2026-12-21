@@ -19,7 +19,7 @@ bart list            # the current project's pieces
 bart set <piece> --status revision --description "Mara finds the letters." --target 4000
 ```
 
-`init` writes a `_project.toml` listing the `.adoc` and `.asciidoc` files in the
+`init` writes a `_book.toml` listing the `.adoc` and `.asciidoc` files in the
 folder, in filename order, skipping names that start with `_` or `.`. It also
 creates `_notes.adoc` for project notes and to-dos, if there isn't one. It never
 overwrites a file.
@@ -34,14 +34,14 @@ In the project view, `s` cycles status (`1`/`2`/`3` set it directly),
 
 ### Workspaces and projects
 
-A **project** is a folder with a `_project.toml` manifest. A **workspace** is any
+A **project** is a folder with a `_book.toml` manifest. A **workspace** is any
 folder above projects, with no file of its own. Grouping folders such as
 `prose/` and `poetry/` are fine at any depth. `bart` skips hidden folders and
 `build/` folders, and never looks for projects inside a project. Running `bart`
 anywhere inside a project (for example in `sketches/`) acts on that project.
 
 ```toml
-# _project.toml
+# _book.toml
 type = "novel"          # novel, story collection, essay collection, chapbook, generic
 target = 90000          # project word target
 
