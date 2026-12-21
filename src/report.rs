@@ -83,8 +83,15 @@ pub fn workspace_report(root: &Path) -> WorkspaceReport {
 /// One row of the workspace tree: a grouping folder or a project.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TreeRow {
-    Folder { name: String, depth: usize },
-    Project { index: usize, name: String, depth: usize },
+    Folder {
+        name: String,
+        depth: usize,
+    },
+    Project {
+        index: usize,
+        name: String,
+        depth: usize,
+    },
 }
 
 /// Lays projects out as a tree following their folders.
@@ -92,7 +99,11 @@ pub fn tree_rows(projects: &[ProjectSummary]) -> Vec<TreeRow> {
     let mut rows = Vec::new();
     let mut open: Vec<String> = Vec::new();
     for (index, p) in projects.iter().enumerate() {
-        let parts: Vec<&str> = p.path.split(['/', '\\']).filter(|s| !s.is_empty()).collect();
+        let parts: Vec<&str> = p
+            .path
+            .split(['/', '\\'])
+            .filter(|s| !s.is_empty())
+            .collect();
         let (folders, name) = match parts.split_last() {
             Some((last, rest)) => (rest, last.to_string()),
             None => (&[][..], p.path.clone()),
@@ -189,10 +200,23 @@ mod tests {
 
     #[test]
     fn builds_tree() {
-        let ps = vec![summary("loose"), summary("poetry/small-hours"), summary("prose/a"), summary("prose/b"), summary("prose/x/c")];
+        let ps = vec![
+            summary("loose"),
+            summary("poetry/small-hours"),
+            summary("prose/a"),
+            summary("prose/b"),
+            summary("prose/x/c"),
+        ];
         let rows = tree_rows(&ps);
-        let f = |n: &str, d| TreeRow::Folder { name: n.into(), depth: d };
-        let p = |i, n: &str, d| TreeRow::Project { index: i, name: n.into(), depth: d };
+        let f = |n: &str, d| TreeRow::Folder {
+            name: n.into(),
+            depth: d,
+        };
+        let p = |i, n: &str, d| TreeRow::Project {
+            index: i,
+            name: n.into(),
+            depth: d,
+        };
         assert_eq!(
             rows,
             vec![

@@ -131,15 +131,15 @@ impl Project {
             .pieces
             .iter()
             .enumerate()
-            .filter(|(_, p)| {
-                Path::new(&p.file).file_name().and_then(|n| n.to_str()) == Some(query)
-            })
+            .filter(|(_, p)| Path::new(&p.file).file_name().and_then(|n| n.to_str()) == Some(query))
             .map(|(i, _)| i)
             .collect();
         match by_name.as_slice() {
             [i] => Ok(*i),
             [] => Err(format!("`{query}` is not a piece in {}", self.title)),
-            _ => Err(format!("`{query}` matches more than one piece; use its full path")),
+            _ => Err(format!(
+                "`{query}` matches more than one piece; use its full path"
+            )),
         }
     }
 
@@ -205,7 +205,9 @@ pub fn load_piece(root: &Path, file: &str, excluded: bool, fmt: &dyn Format) -> 
     if let Some(raw) = meta.target.filter(|t| !t.is_empty()) {
         match raw.replace([',', '_'], "").parse::<u64>() {
             Ok(n) => piece.target = Some(n),
-            Err(_) => piece.problems.push(format!("target `{raw}` is not a whole number")),
+            Err(_) => piece
+                .problems
+                .push(format!("target `{raw}` is not a whole number")),
         }
     }
 

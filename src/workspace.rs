@@ -101,7 +101,13 @@ mod tests {
         let proj = tmp.path().join("novel");
         touch_manifest(&proj);
         fs::create_dir_all(proj.join("sketches")).unwrap();
-        assert_eq!(locate(&proj.join("sketches")), Location::Project(proj.clone()));
-        assert_eq!(locate(tmp.path()), Location::Workspace(tmp.path().to_path_buf()));
+        assert_eq!(
+            locate(&proj.join("sketches")),
+            Location::Project(proj.clone())
+        );
+        assert_eq!(
+            locate(tmp.path()),
+            Location::Workspace(tmp.path().to_path_buf())
+        );
     }
 }

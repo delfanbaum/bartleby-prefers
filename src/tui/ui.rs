@@ -75,14 +75,18 @@ fn draw_workspace(frame: &mut Frame, area: Rect, ws: &mut WorkspaceView) {
         return;
     }
     let rows = ws.rows.iter().map(|row| match row {
-        TreeRow::Folder { name, depth } => {
-            Row::new(vec![Cell::from(format!("{}{name}/", "  ".repeat(*depth)).bold())])
-        }
+        TreeRow::Folder { name, depth } => Row::new(vec![Cell::from(
+            format!("{}{name}/", "  ".repeat(*depth)).bold(),
+        )]),
         TreeRow::Project { index, name, depth } => {
             let p = &ws.report.projects[*index];
             let name = Cell::from(format!("{}{name}", "  ".repeat(*depth)));
             if let Some(e) = &p.error {
-                return Row::new(vec![name, Cell::from(p.title.clone()), Cell::from(format!("error: {e}").red())]);
+                return Row::new(vec![
+                    name,
+                    Cell::from(p.title.clone()),
+                    Cell::from(format!("error: {e}").red()),
+                ]);
             }
             let r = &p.rollup;
             let n = |s| r.by_status.get(&s).copied().unwrap_or(0).to_string();
@@ -112,8 +116,10 @@ fn draw_workspace(frame: &mut Frame, area: Rect, ws: &mut WorkspaceView) {
         ],
     )
     .header(
-        Row::new(["project", "title", "type", "pieces", "drafting", "revision", "done", "words"])
-            .style(Style::new().dim()),
+        Row::new([
+            "project", "title", "type", "pieces", "drafting", "revision", "done", "words",
+        ])
+        .style(Style::new().dim()),
     )
     .row_highlight_style(selected_style())
     .column_spacing(2);
@@ -132,9 +138,7 @@ fn draw_workspace_detail(frame: &mut Frame, area: Rect, ws: &WorkspaceView) {
         .map(|p| {
             let mut spans = vec![Span::raw(p.root.display().to_string()).dim()];
             if p.rollup.uncounted > 0 {
-                spans.push(
-                    format!("  {} piece(s) could not be counted", p.rollup.uncounted).red(),
-                );
+                spans.push(format!("  {} piece(s) could not be counted", p.rollup.uncounted).red());
             }
             Line::from(spans)
         })
@@ -158,7 +162,10 @@ fn draw_project_header(frame: &mut Frame, area: Rect, pv: &ProjectView) {
         stats.push(Span::styled(format!("{s} {n}"), status_style(s)));
         stats.push(Span::raw("  "));
     }
-    stats.push(Span::raw(format!("·  words {}", report::count_against(r.words, p.target))));
+    stats.push(Span::raw(format!(
+        "·  words {}",
+        report::count_against(r.words, p.target)
+    )));
     frame.render_widget(
         Paragraph::new(vec![Line::from(title), Line::from(stats)])
             .block(Block::new().borders(Borders::BOTTOM)),
@@ -209,7 +216,12 @@ fn draw_project(frame: &mut Frame, area: Rect, pv: &mut ProjectView) {
         );
         return;
     }
-    let rows = pv.project.pieces.iter().enumerate().map(|(i, p)| piece_row(i, p));
+    let rows = pv
+        .project
+        .pieces
+        .iter()
+        .enumerate()
+        .map(|(i, p)| piece_row(i, p));
     let table = Table::new(
         rows,
         [
@@ -278,8 +290,14 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
         return;
     }
     let help = if app.project.is_some() {
-        let back = if app.workspace.is_some() { "esc back · " } else { "" };
-        format!("j/k move · s cycle status · 1/2/3 drafting/revision/done · d description · t target · r reload · {back}q quit")
+        let back = if app.workspace.is_some() {
+            "esc back · "
+        } else {
+            ""
+        };
+        format!(
+            "j/k move · s cycle status · 1/2/3 drafting/revision/done · d description · t target · r reload · {back}q quit"
+        )
     } else {
         "j/k move · enter open · r reload · q quit".to_string()
     };

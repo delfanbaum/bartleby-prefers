@@ -98,7 +98,10 @@ pub fn update_file(
 
 /// `02-the-house.adoc` → `02-the-house.bart.swap.adoc`
 pub fn side_file_path(path: &Path) -> PathBuf {
-    let stem = path.file_stem().map(|s| s.to_string_lossy()).unwrap_or_default();
+    let stem = path
+        .file_stem()
+        .map(|s| s.to_string_lossy())
+        .unwrap_or_default();
     let name = match path.extension() {
         Some(ext) => format!("{stem}.{SIDE_FILE_MARKER}.{}", ext.to_string_lossy()),
         None => format!("{stem}.{SIDE_FILE_MARKER}"),
@@ -107,7 +110,11 @@ pub fn side_file_path(path: &Path) -> PathBuf {
 }
 
 /// Writes `contents` to `path` atomically. Permissions are copied from `perms_from` if it exists.
-pub fn atomic_write(path: &Path, contents: &[u8], perms_from: Option<&Path>) -> Result<(), WriteError> {
+pub fn atomic_write(
+    path: &Path,
+    contents: &[u8],
+    perms_from: Option<&Path>,
+) -> Result<(), WriteError> {
     let dir = match path.parent() {
         Some(d) if !d.as_os_str().is_empty() => d,
         _ => Path::new("."),
@@ -120,7 +127,9 @@ pub fn atomic_write(path: &Path, contents: &[u8], perms_from: Option<&Path>) -> 
     if let Some(src) = perms_from
         && let Ok(meta) = fs::metadata(src)
     {
-        tmp.as_file().set_permissions(meta.permissions()).map_err(io_err(path))?;
+        tmp.as_file()
+            .set_permissions(meta.permissions())
+            .map_err(io_err(path))?;
     }
     tmp.as_file().sync_all().map_err(io_err(path))?;
     tmp.persist(path).map_err(|e| io_err(path)(e.error))?;
@@ -148,7 +157,10 @@ impl EditorLockDetector for VimSameDir {
 
     fn find(&self, path: &Path) -> Option<PathBuf> {
         let name = path.file_name()?.to_string_lossy();
-        let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        let dir = path
+            .parent()
+            .filter(|d| !d.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
         find_swap_in(dir, &format!(".{name}.sw"))
     }
 }
@@ -220,7 +232,10 @@ mod tests {
             side_file_path(Path::new("/p/02-the-house.adoc")),
             PathBuf::from("/p/02-the-house.bart.swap.adoc")
         );
-        assert_eq!(side_file_path(Path::new("x.md")), PathBuf::from("x.bart.swap.md"));
+        assert_eq!(
+            side_file_path(Path::new("x.md")),
+            PathBuf::from("x.bart.swap.md")
+        );
     }
 
     #[test]
@@ -232,9 +247,15 @@ mod tests {
         fs::set_permissions(&p, fs::Permissions::from_mode(0o644)).unwrap();
         atomic_write(&p, b"new", Some(&p)).unwrap();
         assert_eq!(fs::read_to_string(&p).unwrap(), "new");
-        assert_eq!(fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o644);
+        assert_eq!(
+            fs::metadata(&p).unwrap().permissions().mode() & 0o777,
+            0o644
+        );
         // No temp files left behind.
-        let names: Vec<_> = fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
+        let names: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
         assert_eq!(names.len(), 1);
     }
 
@@ -260,7 +281,11 @@ mod tests {
             swap_dir: Some(swap.path().to_path_buf()),
         };
         assert_eq!(det.find(&p), None);
-        let encoded = p.canonicalize().unwrap().to_string_lossy().replace('/', "%");
+        let encoded = p
+            .canonicalize()
+            .unwrap()
+            .to_string_lossy()
+            .replace('/', "%");
         let swp = swap.path().join(format!("{encoded}.swp"));
         fs::write(&swp, "").unwrap();
         assert_eq!(det.find(&p), Some(swp));

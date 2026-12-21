@@ -166,7 +166,8 @@ impl App {
                 Ok(p) => {
                     let sel = pv.state.selected();
                     *pv = ProjectView::new(p);
-                    pv.state.select(sel.filter(|&i| i < pv.project.pieces.len()));
+                    pv.state
+                        .select(sel.filter(|&i| i < pv.project.pieces.len()));
                     self.info("Reloaded.");
                 }
                 Err(e) => self.warn(e.to_string()),
@@ -278,11 +279,13 @@ impl WorkspaceView {
     }
 
     fn select_first(&mut self) {
-        self.state.select((0..self.rows.len()).find(|&r| self.is_project_row(r)));
+        self.state
+            .select((0..self.rows.len()).find(|&r| self.is_project_row(r)));
     }
 
     fn select_last(&mut self) {
-        self.state.select((0..self.rows.len()).rev().find(|&r| self.is_project_row(r)));
+        self.state
+            .select((0..self.rows.len()).rev().find(|&r| self.is_project_row(r)));
     }
 
     /// Moves to the next project row in `dir`, skipping folder rows.
