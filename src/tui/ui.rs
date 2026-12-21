@@ -249,7 +249,17 @@ fn draw_piece_detail(frame: &mut Frame, area: Rect, pv: &ProjectView) {
                 spans.push("  excluded".dim());
             }
             if !p.problems.is_empty() {
-                spans.push(format!("  {}", p.problems.join("; ")).red());
+                spans.push(
+                    format!(
+                        "  {}",
+                        p.problems
+                            .iter()
+                            .map(|p| p.message.as_str())
+                            .collect::<Vec<_>>()
+                            .join("; ")
+                    )
+                    .red(),
+                );
             }
             Line::from(spans)
         })

@@ -1,0 +1,415 @@
+//! `bart check`: what is wrong with a project.
+//!
+//! Excluded pieces are not checked: whatever is wrong with their metadata or includes is fine.
+//! The one thing noted about them is a missing file, which `resolve_missing_excluded` offers to
+//! drop from the manifest.
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
+use anyhow::Result;
+use serde::Serialize;
+
+use crate::edit;
+use crate::init::NOTES_NAME;
+use crate::project::{ProblemKind, Project};
+use crate::workspace;
+use crate::write::SIDE_FILE_MARKER;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Severity {
+    /// Makes `bart check` exit 1.
+    Error,
+    /// Worth knowing, but doesn't fail the check.
+    Note,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Finding {
+    pub severity: Severity,
+    /// A stable name for the kind of finding, for scripts.
+    pub code: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub piece: Option<String>,
+    pub message: String,
+    /// The finding was fixed during this run (a missing excluded piece, taken out of the manifest).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub removed: bool,
+}
+
+impl Finding {
+    fn new(severity: Severity, code: &'static str, piece: Option<&str>, message: String) -> Self {
+        Finding {
+            severity,
+            code,
+            piece: piece.map(str::to_string),
+            message,
+            removed: false,
+        }
+    }
+
+    fn error(code: &'static str, piece: Option<&str>, message: impl Into<String>) -> Self {
+        Finding::new(Severity::Error, code, piece, message.into())
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ProjectCheck {
+    /// Path relative to where `check` was run ("." for the project itself).
+    pub path: String,
+    pub findings: Vec<Finding>,
+}
+
+impl ProjectCheck {
+    pub fn errors(&self) -> usize {
+        self.findings
+            .iter()
+            .filter(|f| f.severity == Severity::Error)
+            .count()
+    }
+
+    /// Notes still standing (a removed piece is no longer a note).
+    pub fn notes(&self) -> usize {
+        self.findings
+            .iter()
+            .filter(|f| f.severity == Severity::Note && !f.removed)
+            .count()
+    }
+}
+
+const MISSING_EXCLUDED: &str = "missing-excluded";
+
+/// Checks the project rooted at `root`. Only reads.
+pub fn check_project(root: &Path, path: String) -> ProjectCheck {
+    let findings = match Project::load(root) {
+        Ok(project) => findings_for(&project),
+        Err(e) => vec![Finding::error("cannot-load", None, e.to_string())],
+    };
+    ProjectCheck { path, findings }
+}
+
+fn findings_for(project: &Project) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    let root = &project.root;
+
+    // Duplicate manifest entries, whether or not the piece is excluded.
+    let mut seen = HashSet::new();
+    let mut reported = HashSet::new();
+    for file in &project.manifest.pieces {
+        if !seen.insert(file) && reported.insert(file) {
+            findings.push(Finding::error(
+                "duplicate-entry",
+                Some(file),
+                "listed more than once under `pieces`",
+            ));
+        }
+    }
+
+    // Each piece once, in manifest order.
+    let mut done = HashSet::new();
+    for piece in &project.pieces {
+        if !done.insert(&piece.file) {
+            continue;
+        }
+        if piece.excluded {
+            if !piece.path.exists() {
+                findings.push(Finding::new(
+                    Severity::Note,
+                    MISSING_EXCLUDED,
+                    Some(&piece.file),
+                    "excluded, and its file is missing".to_string(),
+                ));
+            }
+            continue;
+        }
+        for problem in &piece.problems {
+            let code = match problem.kind {
+                ProblemKind::Missing => "missing-file",
+                ProblemKind::Unreadable => "unreadable-file",
+                ProblemKind::BadStatus => "unknown-status",
+                ProblemKind::BadTarget => "bad-target",
+                ProblemKind::Include => "broken-include",
+                ProblemKind::Parse => "parse-error",
+            };
+            findings.push(Finding::error(
+                code,
+                Some(&piece.file),
+                problem.message.clone(),
+            ));
+        }
+    }
+
+    for name in unlisted_files(project) {
+        findings.push(Finding::error(
+            "unlisted-file",
+            Some(&name),
+            "in the project folder but not listed under `pieces`",
+        ));
+    }
+
+    if !root.join(NOTES_NAME).is_file() {
+        findings.push(Finding::error(
+            "missing-notes",
+            None,
+            format!("no notes file ({NOTES_NAME})"),
+        ));
+    }
+
+    for nested in workspace::nested_projects(root) {
+        findings.push(Finding::error(
+            "nested-project",
+            None,
+            format!("{} is a project inside this one", relative(root, &nested)),
+        ));
+    }
+
+    let mut swaps = Vec::new();
+    find_swap_files(root, &mut swaps);
+    for swap in swaps {
+        let name = relative(root, &swap);
+        findings.push(Finding::error(
+            "swap-file",
+            Some(&name),
+            "left over from a change made while the piece was open; reconcile it by hand",
+        ));
+    }
+    findings
+}
+
+fn relative(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root)
+        .unwrap_or(path)
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn is_side_file(name: &str) -> bool {
+    name.contains(&format!(".{SIDE_FILE_MARKER}."))
+}
+
+/// Source files directly in the project folder that the manifest doesn't list. Names starting
+/// with `_` or `.` (the notes file included) and `bart`'s side files don't count.
+fn unlisted_files(project: &Project) -> Vec<String> {
+    let extensions = project.format().extensions();
+    let Ok(entries) = std::fs::read_dir(&project.root) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = entries
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().is_file())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|name| !name.starts_with(['_', '.']) && !is_side_file(name))
+        .filter(|name| {
+            Path::new(name)
+                .extension()
+                .is_some_and(|ext| extensions.iter().any(|x| ext == *x))
+        })
+        .filter(|name| !project.manifest.pieces.contains(name))
+        .collect();
+    names.sort();
+    names
+}
+
+/// Side files anywhere in the project, skipping hidden folders, `build/` and nested projects.
+fn find_swap_files(dir: &Path, found: &mut Vec<PathBuf>) {
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        let mut files: Vec<PathBuf> = entries
+            .filter_map(|e| e.ok())
+            .filter(|e| e.path().is_file())
+            .filter(|e| is_side_file(&e.file_name().to_string_lossy()))
+            .map(|e| e.path())
+            .collect();
+        files.sort();
+        found.extend(files);
+    }
+    for sub in workspace::subfolders(dir) {
+        if !workspace::is_project(&sub) {
+            find_swap_files(&sub, found);
+        }
+    }
+}
+
+/// Offers to take each missing excluded piece out of the manifest. `ask` gets the finding and
+/// says yes or no. This is the only thing `check` ever writes, and only on a yes.
+pub fn resolve_missing_excluded(
+    root: &Path,
+    check: &mut ProjectCheck,
+    mut ask: impl FnMut(&Finding) -> bool,
+) -> Result<()> {
+    if !check.findings.iter().any(|f| f.code == MISSING_EXCLUDED) {
+        return Ok(());
+    }
+    let mut project = Project::load(root)?;
+    for finding in check
+        .findings
+        .iter_mut()
+        .filter(|f| f.code == MISSING_EXCLUDED)
+    {
+        let Some(file) = finding.piece.clone() else {
+            continue;
+        };
+        if !ask(finding) {
+            continue;
+        }
+        if let Some(index) = project.pieces.iter().position(|p| p.file == file) {
+            edit::remove_piece(&mut project, index)?;
+            finding.removed = true;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn project(files: &[(&str, &str)], manifest: &str) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, text) in files {
+            let path = dir.path().join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        fs::write(dir.path().join("_book.toml"), manifest).unwrap();
+        dir
+    }
+
+    fn codes(dir: &Path) -> Vec<(&'static str, Option<String>)> {
+        check_project(dir, ".".into())
+            .findings
+            .into_iter()
+            .map(|f| (f.code, f.piece))
+            .collect()
+    }
+
+    #[test]
+    fn a_clean_project_has_no_findings() {
+        let dir = project(
+            &[
+                ("a.adoc", "= A\n:status:\n:target:\n\nWords.\n"),
+                ("_notes.adoc", "= Notes\n"),
+            ],
+            "pieces = [\"a.adoc\"]\n",
+        );
+        assert_eq!(codes(dir.path()), []);
+    }
+
+    #[test]
+    fn counted_pieces_are_checked() {
+        let dir = project(
+            &[
+                (
+                    "a.adoc",
+                    "= A\n:status: idea\n:target: lots\n\ninclude::nope.adoc[]\n",
+                ),
+                ("_notes.adoc", ""),
+            ],
+            "pieces = [\"a.adoc\", \"gone.adoc\"]\n",
+        );
+        let found = codes(dir.path());
+        for expected in [
+            ("unknown-status", Some("a.adoc".to_string())),
+            ("bad-target", Some("a.adoc".to_string())),
+            ("broken-include", Some("a.adoc".to_string())),
+            ("missing-file", Some("gone.adoc".to_string())),
+        ] {
+            assert!(found.contains(&expected), "{expected:?} in {found:?}");
+        }
+    }
+
+    #[test]
+    fn excluded_pieces_are_not_checked() {
+        let dir = project(
+            &[
+                (
+                    "a.adoc",
+                    "= A\n:status: idea\n:target: lots\n\ninclude::nope.adoc[]\n",
+                ),
+                ("_notes.adoc", ""),
+            ],
+            "pieces = [\"a.adoc\"]\nexclude = [\"a.adoc\"]\n",
+        );
+        assert_eq!(codes(dir.path()), []);
+    }
+
+    #[test]
+    fn a_missing_excluded_piece_is_a_note() {
+        let dir = project(
+            &[("_notes.adoc", "")],
+            "pieces = [\"gone.adoc\"]\nexclude = [\"gone.adoc\"]\n",
+        );
+        let c = check_project(dir.path(), ".".into());
+        assert_eq!((c.errors(), c.notes()), (0, 1));
+        assert_eq!(c.findings[0].code, "missing-excluded");
+    }
+
+    #[test]
+    fn resolving_removes_only_what_is_confirmed() {
+        let dir = project(
+            &[("_notes.adoc", ""), ("a.adoc", "Words.\n")],
+            "# keep me\npieces = [\"a.adoc\", \"gone.adoc\", \"gone2.adoc\"]\nexclude = [\"gone.adoc\", \"gone2.adoc\"]\n",
+        );
+        let mut c = check_project(dir.path(), ".".into());
+        resolve_missing_excluded(dir.path(), &mut c, |f| {
+            f.piece.as_deref() == Some("gone.adoc")
+        })
+        .unwrap();
+        assert_eq!((c.errors(), c.notes()), (0, 1));
+        let text = fs::read_to_string(dir.path().join("_book.toml")).unwrap();
+        assert!(text.contains("# keep me"));
+        assert!(!text.contains("\"gone.adoc\""));
+        assert!(text.contains("gone2.adoc"));
+        assert_eq!(
+            fs::read_to_string(dir.path().join("a.adoc")).unwrap(),
+            "Words.\n"
+        );
+        // Declining everything writes nothing.
+        let before = text;
+        let mut again = check_project(dir.path(), ".".into());
+        resolve_missing_excluded(dir.path(), &mut again, |_| false).unwrap();
+        assert_eq!(
+            fs::read_to_string(dir.path().join("_book.toml")).unwrap(),
+            before
+        );
+    }
+
+    #[test]
+    fn manifest_and_folder_problems() {
+        let dir = project(
+            &[
+                ("a.adoc", "Words.\n"),
+                ("stray.adoc", "Words.\n"),
+                ("_scratch.adoc", "Words.\n"),
+                ("scenes/inner.adoc", "Words.\n"),
+                ("a.bart.swap.adoc", "Words.\n"),
+                ("sub/a.bart.swap.adoc", "Words.\n"),
+                ("sub/deeper/_book.toml", ""),
+                ("sub/deeper/b.bart.swap.adoc", "Words.\n"),
+                (".hidden/x.bart.swap.adoc", "Words.\n"),
+            ],
+            "pieces = [\"a.adoc\", \"a.adoc\"]\n",
+        );
+        let found = codes(dir.path());
+        assert_eq!(
+            found,
+            [
+                ("duplicate-entry", Some("a.adoc".to_string())),
+                ("unlisted-file", Some("stray.adoc".to_string())),
+                ("missing-notes", None),
+                ("nested-project", None),
+                ("swap-file", Some("a.bart.swap.adoc".to_string())),
+                ("swap-file", Some("sub/a.bart.swap.adoc".to_string())),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_broken_manifest_is_one_error() {
+        let dir = project(&[], "pieces = 3\n");
+        let c = check_project(dir.path(), ".".into());
+        assert_eq!(c.findings.len(), 1);
+        assert_eq!(c.findings[0].code, "cannot-load");
+    }
+}

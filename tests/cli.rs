@@ -600,6 +600,190 @@ fn exclude_rejects_unknown_pieces() {
     assert_eq!(fs::read(&manifest).unwrap(), before);
 }
 
+fn finding_codes(v: &Value) -> Vec<(String, String)> {
+    v["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|p| p["findings"].as_array().unwrap())
+        .map(|f| {
+            (
+                f["code"].as_str().unwrap().to_string(),
+                f["piece"].as_str().unwrap_or("").to_string(),
+            )
+        })
+        .collect()
+}
+
+fn check_json(f: &Fixture, dir: &Path, extra: &[&str]) -> (Option<i32>, Value) {
+    let out = f
+        .bart(dir)
+        .args(["check", "--json"])
+        .args(extra)
+        .output()
+        .unwrap();
+    (
+        out.status.code(),
+        serde_json::from_slice(&out.stdout).unwrap(),
+    )
+}
+
+#[test]
+fn check_reports_errors_and_exits_1() {
+    let f = Fixture::new();
+    let (code, v) = check_json(&f, &f.root.join("prose/messy"), &[]);
+    assert_eq!(code, Some(1));
+    let found = finding_codes(&v);
+    for expected in [
+        ("unknown-status", "a.adoc"),
+        ("bad-target", "a.adoc"),
+        ("missing-file", "missing.adoc"),
+        ("broken-include", "broken.adoc"),
+        ("missing-notes", ""),
+    ] {
+        assert!(
+            found.contains(&(expected.0.to_string(), expected.1.to_string())),
+            "{expected:?} in {found:?}"
+        );
+    }
+    assert_eq!(v["errors"], 5);
+    f.bart(&f.root.join("prose/messy"))
+        .arg("check")
+        .assert()
+        .code(1)
+        .stdout(predicate::str::contains(
+            "error  a.adoc: unknown status `idea`",
+        ))
+        .stdout(predicate::str::contains("5 errors, 0 notes."));
+}
+
+#[test]
+fn check_finds_nested_projects() {
+    let f = Fixture::new();
+    let (code, v) = check_json(&f, &f.novel(), &[]);
+    assert_eq!(code, Some(1));
+    assert_eq!(
+        finding_codes(&v),
+        [("nested-project".to_string(), String::new())]
+    );
+}
+
+#[test]
+fn check_from_a_workspace_checks_every_project() {
+    let f = Fixture::new();
+    let (code, v) = check_json(&f, &f.root, &[]);
+    assert_eq!(code, Some(1));
+    let projects = v["projects"].as_array().unwrap();
+    let paths: Vec<&str> = projects
+        .iter()
+        .map(|p| p["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        paths,
+        ["poetry/small-hours", "prose/messy", "prose/the-salt-year"]
+    );
+}
+
+#[test]
+fn check_passes_a_fresh_project() {
+    let f = Fixture::new();
+    let dir = f.root.join("fresh");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("a.adoc"), "Words.\n").unwrap();
+    f.bart(&dir).args(["init", "-y"]).assert().success();
+    f.bart(&dir)
+        .arg("check")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("No problems found."));
+}
+
+#[test]
+fn check_notes_a_missing_excluded_piece_without_failing() {
+    let f = Fixture::new();
+    let dir = f.root.join("gone");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("a.adoc"), "Words.\n").unwrap();
+    f.bart(&dir).args(["init", "-y"]).assert().success();
+    fs::write(
+        dir.join("_book.toml"),
+        "pieces = [\"a.adoc\", \"old.adoc\"]\nexclude = [\"old.adoc\"]\n",
+    )
+    .unwrap();
+    let before = fs::read(dir.join("_book.toml")).unwrap();
+    let (code, v) = check_json(&f, &dir, &[]);
+    assert_eq!(code, Some(0));
+    assert_eq!(
+        finding_codes(&v),
+        [("missing-excluded".to_string(), "old.adoc".to_string())]
+    );
+    assert_eq!(
+        (v["errors"].as_u64(), v["notes"].as_u64()),
+        (Some(0), Some(1))
+    );
+    // No terminal here, so nothing is asked and nothing is written.
+    f.bart(&dir)
+        .arg("check")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("note"))
+        .stdout(predicate::str::contains("0 errors, 1 note."));
+    assert_eq!(fs::read(dir.join("_book.toml")).unwrap(), before);
+}
+
+#[test]
+fn excluded_pieces_show_no_problems() {
+    let f = Fixture::new();
+    let dir = f.root.join("excluded-bad");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("a.adoc"),
+        "= A\n:status: idea\n:target: lots\n\ninclude::nope.adoc[]\n",
+    )
+    .unwrap();
+    f.bart(&dir)
+        .args(["init", "-y", "--exclude", "a.adoc"])
+        .assert()
+        .success();
+    // init scaffolds around the existing entries, so the bad ones are still there.
+    assert!(
+        fs::read_to_string(dir.join("a.adoc"))
+            .unwrap()
+            .contains(":status: idea")
+    );
+    let v = f.json(&dir, &["list"]);
+    assert!(v["pieces"][0]["problems"].is_null());
+    assert!(v["pieces"][0]["unknown_status"].is_null());
+    let (code, v) = check_json(&f, &dir, &[]);
+    assert_eq!(code, Some(0));
+    assert_eq!(v["errors"], 0);
+}
+
+#[test]
+fn check_reports_unlisted_files_and_swap_files() {
+    let f = Fixture::new();
+    let dir = f.root.join("messy-folder");
+    fs::create_dir_all(dir.join("scenes")).unwrap();
+    fs::write(dir.join("a.adoc"), "Words.\n").unwrap();
+    f.bart(&dir).args(["init", "-y"]).assert().success();
+    fs::write(dir.join("stray.adoc"), "Words.\n").unwrap();
+    fs::write(dir.join("_scratch.adoc"), "Words.\n").unwrap();
+    fs::write(dir.join("scenes/inner.adoc"), "Words.\n").unwrap();
+    fs::write(dir.join("scenes/inner.bart.swap.adoc"), "Words.\n").unwrap();
+    let (code, v) = check_json(&f, &dir, &[]);
+    assert_eq!(code, Some(1));
+    assert_eq!(
+        finding_codes(&v),
+        [
+            ("unlisted-file".to_string(), "stray.adoc".to_string()),
+            (
+                "swap-file".to_string(),
+                "scenes/inner.bart.swap.adoc".to_string()
+            ),
+        ]
+    );
+}
+
 #[test]
 fn manifest_is_never_modified() {
     let f = Fixture::new();

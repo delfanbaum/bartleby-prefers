@@ -37,13 +37,20 @@ pub fn discover(root: &Path) -> Vec<PathBuf> {
     found
 }
 
-fn walk(dir: &Path, found: &mut Vec<PathBuf>) {
-    if is_project(dir) {
-        found.push(dir.to_path_buf());
-        return;
+/// Projects below the project at `root`: manifests in its subfolders, skipping hidden folders
+/// and `build/` folders. Like `discover`, it doesn't look inside the projects it finds.
+pub fn nested_projects(root: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for sub in subfolders(root) {
+        walk(&sub, &mut found);
     }
+    found
+}
+
+/// Subfolders of `dir` other than hidden and `build/` folders, in path order.
+pub fn subfolders(dir: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
+        return Vec::new();
     };
     let mut subdirs: Vec<PathBuf> = entries
         .filter_map(|e| e.ok())
@@ -56,7 +63,15 @@ fn walk(dir: &Path, found: &mut Vec<PathBuf>) {
         .map(|e| e.path())
         .collect();
     subdirs.sort();
-    for sub in subdirs {
+    subdirs
+}
+
+fn walk(dir: &Path, found: &mut Vec<PathBuf>) {
+    if is_project(dir) {
+        found.push(dir.to_path_buf());
+        return;
+    }
+    for sub in subfolders(dir) {
         walk(&sub, found);
     }
 }

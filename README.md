@@ -14,6 +14,7 @@ Still early: this is Milestone 1 (overview, status, counts), released as the 0.1
 ```
 bart init            # make the current folder a project
 bart                 # open the TUI (workspace overview, or the project you're in)
+bart check           # what is wrong with a project (or every project below)
 bart status          # workspace tree, or a summary of the current project
 bart list            # the current project's pieces
 bart set <piece> --status revision --description "Mara finds the letters." --target 4000
@@ -37,6 +38,22 @@ keeping your comments and layout.
 `bart set <piece> --scaffold` adds whichever of `:status:`, `:description:` and
 `:target:` the piece lacks, with no value, ready to fill in by hand. Entries the
 piece already has are left alone, and you can combine it with the other flags.
+
+`bart check` reports problems and exits 1 if there are any errors. In a workspace folder it
+checks every project below. It looks for:
+
+- manifest entries whose file is missing, listed twice, or unreadable;
+- an unknown status, a target that isn't a whole number, or a broken `include::`;
+- `.adoc` files in the project folder that the manifest doesn't list (names starting with
+  `_` or `.` are ignored);
+- a missing `_notes.adoc`, a project nested inside the project, and leftover
+  `*.bart.swap.*` files.
+
+Excluded pieces are not checked, so bad metadata in them is fine. The one note about an
+excluded piece is a missing file. A note doesn't fail the check. In a terminal, `check` asks
+whether to remove that piece from the manifest, which is the only change it ever makes
+(`--no-input` skips the question). Empty `:status:` and `:target:` entries are fine. `check`
+takes `--json`.
 
 `status` and `list` take `--json`. `-C <dir>` runs as if started in `<dir>`.
 

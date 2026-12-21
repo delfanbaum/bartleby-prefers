@@ -7,6 +7,7 @@ use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use serde::Serialize;
 
+use crate::check::{self, ProjectCheck, Severity};
 use crate::edit;
 use crate::format::MetaKey;
 use crate::init;
@@ -54,6 +55,15 @@ pub enum Command {
         /// Don't ask questions; use only what the flags give
         #[arg(short = 'y', long)]
         yes: bool,
+    },
+    /// Report what is wrong with a project, or with every project below this folder
+    Check {
+        /// Print machine-readable JSON
+        #[arg(long)]
+        json: bool,
+        /// Don't ask whether to remove missing excluded pieces from the manifest
+        #[arg(long)]
+        no_input: bool,
     },
     /// Show the workspace overview, or a summary of the current project
     Status {
@@ -142,6 +152,7 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
             };
             initialize(&mut out, &start, setup, *yes)
         }
+        Command::Check { json, no_input } => run_check(&mut out, &location, *json, *no_input),
         Command::Status { json } => match &location {
             Location::Workspace(root) => workspace_status(&mut out, root, *json),
             Location::Project(root) => project_status(&mut out, &load(root)?, *json),
@@ -264,6 +275,117 @@ fn initialize(out: &mut impl Write, dir: &Path, mut setup: init::Setup, yes: boo
         std::process::exit(3);
     }
     Ok(())
+}
+
+#[derive(Serialize)]
+struct CheckReport<'a> {
+    projects: &'a [ProjectCheck],
+    errors: usize,
+    notes: usize,
+}
+
+fn plural(n: usize, word: &str) -> String {
+    format!("{n} {word}{}", if n == 1 { "" } else { "s" })
+}
+
+fn run_check(out: &mut impl Write, location: &Location, json: bool, no_input: bool) -> Result<()> {
+    let (targets, grouped): (Vec<(PathBuf, String)>, bool) = match location {
+        Location::Project(root) => (vec![(root.clone(), ".".to_string())], false),
+        Location::Workspace(root) => {
+            let projects = workspace::discover(root)
+                .into_iter()
+                .map(|dir| {
+                    let rel = dir
+                        .strip_prefix(root)
+                        .map(|p| p.to_string_lossy().into_owned())
+                        .unwrap_or_else(|_| dir.display().to_string());
+                    (dir, rel)
+                })
+                .collect();
+            (projects, true)
+        }
+    };
+    let interactive =
+        !json && !no_input && std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+
+    let mut checks = Vec::new();
+    for (root, rel) in targets {
+        let mut result = check::check_project(&root, rel);
+        if interactive {
+            check::resolve_missing_excluded(&root, &mut result, |finding| {
+                let file = finding.piece.as_deref().unwrap_or_default();
+                ask_yes(&format!(
+                    "{file} is excluded and its file is missing. Remove it from the manifest?"
+                ))
+            })?;
+        }
+        checks.push(result);
+    }
+    let errors: usize = checks.iter().map(ProjectCheck::errors).sum();
+    let notes: usize = checks.iter().map(ProjectCheck::notes).sum();
+
+    if json {
+        print_json(
+            out,
+            &CheckReport {
+                projects: &checks,
+                errors,
+                notes,
+            },
+        )?;
+    } else {
+        if grouped && checks.is_empty() {
+            writeln!(out, "No projects found.")?;
+        }
+        for c in checks.iter().filter(|c| !c.findings.is_empty()) {
+            if grouped {
+                writeln!(out, "{}", c.path)?;
+            }
+            for f in &c.findings {
+                let label = match (f.severity, f.removed) {
+                    (_, true) => "fixed",
+                    (Severity::Error, _) => "error",
+                    (Severity::Note, _) => "note",
+                };
+                let place = f
+                    .piece
+                    .as_deref()
+                    .map(|p| format!("{p}: "))
+                    .unwrap_or_default();
+                let tail = if f.removed {
+                    " (removed from the manifest)"
+                } else {
+                    ""
+                };
+                writeln!(out, "  {label:<5}  {place}{}{tail}", f.message)?;
+            }
+        }
+        if errors + notes == 0 && !checks.is_empty() {
+            writeln!(out, "No problems found.")?;
+        } else if errors + notes > 0 {
+            writeln!(out)?;
+            writeln!(
+                out,
+                "{}, {}.",
+                plural(errors, "error"),
+                plural(notes, "note")
+            )?;
+        }
+    }
+    if errors > 0 {
+        out.flush()?;
+        std::process::exit(1);
+    }
+    Ok(())
+}
+
+/// Asks a yes/no question on the terminal. Anything but yes is no.
+fn ask_yes(question: &str) -> bool {
+    print!("{question} [y/N] ");
+    let _ = std::io::stdout().flush();
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line).is_ok()
+        && matches!(line.trim().to_ascii_lowercase().as_str(), "y" | "yes")
 }
 
 fn project_root(location: &Location) -> Result<PathBuf> {

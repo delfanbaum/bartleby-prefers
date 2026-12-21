@@ -188,6 +188,27 @@ pub fn with_excluded(text: &str, file: &str, excluded: bool) -> Result<String, S
     Ok(doc.to_string())
 }
 
+/// Returns the manifest text with every entry for `file` removed from `pieces` and `exclude`.
+/// Comments and layout elsewhere are kept.
+pub fn without_piece(text: &str, file: &str) -> Result<String, String> {
+    let mut doc: DocumentMut = text
+        .parse()
+        .map_err(|e: toml_edit::TomlError| e.message().to_string())?;
+    let listed = doc
+        .get("pieces")
+        .and_then(Item::as_array)
+        .is_some_and(|a| a.iter().any(|v| v.as_str() == Some(file)));
+    if !listed {
+        return Err(format!("`{file}` is not listed under `pieces`"));
+    }
+    for key in ["pieces", "exclude"] {
+        if let Some(arr) = doc.get_mut(key).and_then(Item::as_array_mut) {
+            arr.retain(|v| v.as_str() != Some(file));
+        }
+    }
+    Ok(doc.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -280,6 +301,17 @@ doctype = "book"
             out,
             "pieces = [\"a.adoc\", \"b.adoc\"]\nexclude = [\n  \"a.adoc\",   # old\n  \"b.adoc\",\n]\n"
         );
+    }
+
+    #[test]
+    fn without_piece_drops_it_from_both_lists() {
+        let out = without_piece(EXAMPLE, "03-cut-dream.adoc").unwrap();
+        let m = Manifest::parse(&out, "x").unwrap();
+        assert_eq!(m.pieces.len(), 3);
+        assert!(m.exclude.is_empty());
+        assert!(out.contains("# back matter: just a piece"));
+        assert!(out.contains("title = \"The Salt Year\""));
+        assert!(without_piece(EXAMPLE, "nope.adoc").is_err());
     }
 
     #[test]

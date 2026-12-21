@@ -9,6 +9,51 @@ use crate::format::{self, Format};
 use crate::manifest::{MANIFEST_NAME, Manifest};
 use crate::status::Status;
 
+/// What kind of thing went wrong with a piece. `check` reports these by kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProblemKind {
+    /// The file doesn't exist.
+    Missing,
+    /// The file exists but can't be read.
+    Unreadable,
+    /// A status that isn't `drafting`, `revision` or `done`.
+    BadStatus,
+    /// A target that isn't a whole number.
+    BadTarget,
+    /// An `include::` whose file is missing.
+    Include,
+    /// The parser rejected the piece.
+    Parse,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Problem {
+    pub kind: ProblemKind,
+    pub message: String,
+}
+
+impl Problem {
+    fn new(kind: ProblemKind, message: impl Into<String>) -> Problem {
+        Problem {
+            kind,
+            message: message.into(),
+        }
+    }
+}
+
+impl std::fmt::Display for Problem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+/// Serialized as its message, so `--json` shows plain strings.
+impl Serialize for Problem {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.message)
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Piece {
     /// The manifest entry: the piece's path relative to the project root.
@@ -26,7 +71,7 @@ pub struct Piece {
     pub words: Option<usize>,
     pub excluded: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub problems: Vec<String>,
+    pub problems: Vec<Problem>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -164,7 +209,18 @@ fn file_stem(file: &str) -> String {
         .unwrap_or_else(|| file.to_string())
 }
 
+/// Loads one piece. An excluded piece is still read for its title and count, but it is not
+/// checked: whatever is wrong with its metadata or includes is not recorded.
 pub fn load_piece(root: &Path, file: &str, excluded: bool, fmt: &dyn Format) -> Piece {
+    let mut piece = read_piece(root, file, excluded, fmt);
+    if excluded {
+        piece.problems.clear();
+        piece.unknown_status = None;
+    }
+    piece
+}
+
+fn read_piece(root: &Path, file: &str, excluded: bool, fmt: &dyn Format) -> Piece {
     let path = root.join(file);
     let mut piece = Piece {
         file: file.to_string(),
@@ -182,11 +238,16 @@ pub fn load_piece(root: &Path, file: &str, excluded: bool, fmt: &dyn Format) -> 
     let source = match std::fs::read_to_string(&path) {
         Ok(s) => s,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            piece.problems.push("file not found".to_string());
+            piece
+                .problems
+                .push(Problem::new(ProblemKind::Missing, "file not found"));
             return piece;
         }
         Err(e) => {
-            piece.problems.push(format!("cannot read file: {e}"));
+            piece.problems.push(Problem::new(
+                ProblemKind::Unreadable,
+                format!("cannot read file: {e}"),
+            ));
             return piece;
         }
     };
@@ -197,7 +258,10 @@ pub fn load_piece(root: &Path, file: &str, excluded: bool, fmt: &dyn Format) -> 
         match Status::parse(&raw) {
             Some(s) => piece.status = s,
             None => {
-                piece.problems.push(format!("unknown status `{raw}`"));
+                piece.problems.push(Problem::new(
+                    ProblemKind::BadStatus,
+                    format!("unknown status `{raw}`"),
+                ));
                 piece.unknown_status = Some(raw);
             }
         }
@@ -205,9 +269,10 @@ pub fn load_piece(root: &Path, file: &str, excluded: bool, fmt: &dyn Format) -> 
     if let Some(raw) = meta.target.filter(|t| !t.is_empty()) {
         match raw.replace([',', '_'], "").parse::<u64>() {
             Ok(n) => piece.target = Some(n),
-            Err(_) => piece
-                .problems
-                .push(format!("target `{raw}` is not a whole number")),
+            Err(_) => piece.problems.push(Problem::new(
+                ProblemKind::BadTarget,
+                format!("target `{raw}` is not a whole number"),
+            )),
         }
     }
 
@@ -217,13 +282,17 @@ pub fn load_piece(root: &Path, file: &str, excluded: bool, fmt: &dyn Format) -> 
                 piece.title = t;
             }
             piece.words = Some(a.words);
-            piece.problems.extend(a.problems);
+            piece.problems.extend(
+                a.problems
+                    .into_iter()
+                    .map(|m| Problem::new(ProblemKind::Include, m)),
+            );
         }
         Err(e) => {
             if let Some(t) = fmt.quick_title(&source) {
                 piece.title = t;
             }
-            piece.problems.push(e);
+            piece.problems.push(Problem::new(ProblemKind::Parse, e));
         }
     }
     piece

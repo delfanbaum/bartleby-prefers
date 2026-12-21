@@ -1,7 +1,7 @@
 //! Changes to pieces. Every change goes through `write::update_file`.
 
 use crate::format::MetaKey;
-use crate::manifest::{MANIFEST_NAME, with_excluded};
+use crate::manifest::{MANIFEST_NAME, with_excluded, without_piece};
 use crate::project::Project;
 use crate::status::Status;
 use crate::write::{WriteError, WriteOutcome, update_file};
@@ -81,6 +81,18 @@ pub fn set_excluded(
     } else {
         project.manifest.exclude.retain(|e| *e != file);
     }
+    Ok(outcome)
+}
+
+/// Takes piece `index` out of the manifest (`pieces` and `exclude`). The piece's file is never
+/// touched.
+pub fn remove_piece(project: &mut Project, index: usize) -> Result<WriteOutcome, WriteError> {
+    let file = project.pieces[index].file.clone();
+    let path = project.root.join(MANIFEST_NAME);
+    let outcome = update_file(&project.root, &path, |src| without_piece(src, &file))?;
+    project.pieces.retain(|p| p.file != file);
+    project.manifest.pieces.retain(|p| *p != file);
+    project.manifest.exclude.retain(|e| *e != file);
     Ok(outcome)
 }
 
