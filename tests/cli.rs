@@ -45,7 +45,11 @@ impl Fixture {
 
     fn json(&self, dir: &Path, args: &[&str]) -> Value {
         let out = self.bart(dir).args(args).arg("--json").output().unwrap();
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         serde_json::from_slice(&out.stdout).unwrap()
     }
 }
@@ -74,7 +78,10 @@ fn workspace_status_finds_projects_and_skips_the_rest() {
         .map(|p| p["path"].as_str().unwrap())
         .collect();
     // No build/, hidden folders, or projects nested inside projects.
-    assert_eq!(paths, ["poetry/small-hours", "prose/messy", "prose/the-salt-year"]);
+    assert_eq!(
+        paths,
+        ["poetry/small-hours", "prose/messy", "prose/the-salt-year"]
+    );
     assert_eq!(v["words"], 50);
 }
 
@@ -142,7 +149,12 @@ fn list_reports_problems_without_failing() {
     let pieces = v["pieces"].as_array().unwrap();
     assert_eq!(pieces[0]["status"], "drafting");
     assert_eq!(pieces[0]["unknown_status"], "idea");
-    assert!(pieces[1]["problems"][0].as_str().unwrap().contains("not found"));
+    assert!(
+        pieces[1]["problems"][0]
+            .as_str()
+            .unwrap()
+            .contains("not found")
+    );
     assert_eq!(pieces[2]["title"], "Broken");
     // A missing include is reported, and the rest of the piece is still counted.
     assert_eq!(pieces[2]["words"], 1);
@@ -170,7 +182,14 @@ fn set_changes_only_the_metadata_lines() {
     let path = f.novel().join("01-arrival.adoc");
     let before = fs::read_to_string(&path).unwrap();
     f.bart(&f.novel())
-        .args(["set", "01-arrival.adoc", "--status", "revision", "--target", "3,500"])
+        .args([
+            "set",
+            "01-arrival.adoc",
+            "--status",
+            "revision",
+            "--target",
+            "3,500",
+        ])
         .assert()
         .success();
     let after = fs::read_to_string(&path).unwrap();
@@ -199,6 +218,52 @@ fn set_adds_a_header_to_a_headerless_piece() {
 }
 
 #[test]
+fn set_scaffold_adds_missing_entries_without_values() {
+    let f = Fixture::new();
+    let path = f.novel().join("04-tide.adoc");
+    f.bart(&f.novel())
+        .args(["set", "04-tide.adoc", "--scaffold"])
+        .assert()
+        .success();
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        ":status:\n:description:\n:target:\n\nThe water rose all night.\n"
+    );
+    // The piece still reads as before: drafting, no description, no target.
+    let v = f.json(&f.novel(), &["list"]);
+    assert_eq!(v["pieces"][3]["status"], "drafting");
+    assert!(v["pieces"][3]["problems"].is_null());
+    // Running it again changes nothing.
+    f.bart(&f.novel())
+        .args(["set", "04-tide.adoc", "--scaffold"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("already has every"));
+}
+
+#[test]
+fn set_scaffold_keeps_existing_entries_and_combines_with_values() {
+    let f = Fixture::new();
+    let path = f.novel().join("01-arrival.adoc");
+    let before = fs::read_to_string(&path).unwrap();
+    // Already complete: untouched.
+    f.bart(&f.novel())
+        .args(["set", "01-arrival.adoc", "--scaffold"])
+        .assert()
+        .success();
+    assert_eq!(fs::read_to_string(&path).unwrap(), before);
+
+    f.bart(&f.novel())
+        .args(["set", "04-tide.adoc", "--scaffold", "--status", "revision"])
+        .assert()
+        .success();
+    assert_eq!(
+        fs::read_to_string(f.novel().join("04-tide.adoc")).unwrap(),
+        ":status: revision\n:description:\n:target:\n\nThe water rose all night.\n"
+    );
+}
+
+#[test]
 fn set_accepts_a_relative_path_from_a_subfolder() {
     let f = Fixture::new();
     f.bart(&f.novel().join("sketches"))
@@ -218,7 +283,14 @@ fn set_rejects_bad_values_and_writes_nothing() {
     let path = f.novel().join("01-arrival.adoc");
     let before = fs::read_to_string(&path).unwrap();
     f.bart(&f.novel())
-        .args(["set", "01-arrival.adoc", "--status", "finished", "--description", "x"])
+        .args([
+            "set",
+            "01-arrival.adoc",
+            "--status",
+            "finished",
+            "--description",
+            "x",
+        ])
         .assert()
         .failure()
         .stderr(predicate::str::contains("not a status"));
@@ -254,7 +326,11 @@ fn set_writes_a_side_file_when_the_piece_is_open_in_vim() {
 fn set_writes_a_side_file_when_the_piece_is_open_in_neovim() {
     let f = Fixture::new();
     let path = f.novel().join("01-arrival.adoc");
-    let encoded = path.canonicalize().unwrap().to_string_lossy().replace('/', "%");
+    let encoded = path
+        .canonicalize()
+        .unwrap()
+        .to_string_lossy()
+        .replace('/', "%");
     fs::write(f.state.join("nvim/swap").join(format!("{encoded}.swp")), "").unwrap();
     f.bart(&f.novel())
         .args(["set", "01-arrival.adoc", "--status", "done"])
@@ -296,14 +372,82 @@ fn init_adopts_a_folder() {
 }
 
 #[test]
+fn init_writes_front_matter_from_flags() {
+    let f = Fixture::new();
+    let dir = f.root.join("titled");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("a.adoc"), "Words.\n").unwrap();
+    f.bart(&dir)
+        .args([
+            "init",
+            "--title",
+            "The \"Big\" Book",
+            "--author",
+            "A. Writer",
+        ])
+        .assert()
+        .success();
+    let v = f.json(&dir, &["status"]);
+    assert_eq!(v["title"], "The \"Big\" Book");
+    assert_eq!(v["type"], "generic");
+    let text = fs::read_to_string(dir.join("_book.toml")).unwrap();
+    assert!(text.contains("[front]") && text.contains("author = \"A. Writer\""));
+
+    // Without the flags, and with no terminal to ask on, there is no [front] table.
+    let plain = f.root.join("plain");
+    fs::create_dir_all(&plain).unwrap();
+    f.bart(&plain).arg("init").assert().success();
+    assert!(
+        !fs::read_to_string(plain.join("_book.toml"))
+            .unwrap()
+            .contains("[front]")
+    );
+}
+
+#[test]
+fn init_writes_type_and_target_from_flags() {
+    let f = Fixture::new();
+    let dir = f.root.join("typed");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("a.adoc"), "Words.\n").unwrap();
+    f.bart(&dir)
+        .args(["init", "--type", "Chapbook", "--target", "12,000"])
+        .assert()
+        .success();
+    let v = f.json(&dir, &["status"]);
+    assert_eq!(v["type"], "chapbook");
+    assert_eq!(v["target"], 12000);
+
+    // Bad values fail before anything is written.
+    let bad = f.root.join("bad");
+    fs::create_dir_all(&bad).unwrap();
+    f.bart(&bad)
+        .args(["init", "--type", "memoir"])
+        .assert()
+        .failure();
+    f.bart(&bad)
+        .args(["init", "--target", "lots"])
+        .assert()
+        .failure();
+    assert!(!bad.join("_book.toml").exists());
+    assert!(!bad.join("_notes.adoc").exists());
+}
+
+#[test]
 fn init_works_on_an_empty_folder_and_keeps_existing_notes() {
     let f = Fixture::new();
     let dir = f.root.join("empty");
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("_notes.adoc"), "mine\n").unwrap();
     f.bart(&dir).arg("init").assert().success();
-    assert_eq!(fs::read_to_string(dir.join("_notes.adoc")).unwrap(), "mine\n");
-    assert_eq!(f.json(&dir, &["list"])["pieces"].as_array().unwrap().len(), 0);
+    assert_eq!(
+        fs::read_to_string(dir.join("_notes.adoc")).unwrap(),
+        "mine\n"
+    );
+    assert_eq!(
+        f.json(&dir, &["list"])["pieces"].as_array().unwrap().len(),
+        0
+    );
 }
 
 #[test]
@@ -326,6 +470,64 @@ fn init_refuses_existing_and_nested_projects() {
     assert_eq!(fs::read(&manifest).unwrap(), before);
     assert!(!f.root.join("_book.toml").exists());
     assert!(!f.root.join("_notes.adoc").exists());
+}
+
+#[test]
+fn exclude_and_include_edit_only_the_manifest_list() {
+    let f = Fixture::new();
+    let manifest = f.novel().join("_book.toml");
+    let before = fs::read_to_string(&manifest).unwrap();
+    let piece = f.novel().join("01-arrival.adoc");
+    let piece_before = fs::read(&piece).unwrap();
+
+    f.bart(&f.novel())
+        .args(["exclude", "01-arrival.adoc"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("is now excluded"));
+    assert_eq!(
+        fs::read_to_string(&manifest).unwrap(),
+        before.replace(
+            r#"exclude = ["03-cut-dream.adoc"]"#,
+            r#"exclude = ["03-cut-dream.adoc", "01-arrival.adoc"]"#
+        )
+    );
+    let v = f.json(&f.novel(), &["status"]);
+    assert_eq!(v["pieces"], 3);
+    assert_eq!(v["excluded"], 2);
+    assert_eq!(v["words"], 21); // 32 minus Arrival's 11
+
+    f.bart(&f.novel())
+        .args(["exclude", "01-arrival.adoc"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("already excluded"));
+
+    f.bart(&f.novel())
+        .args(["include", "01-arrival.adoc"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("is now included"));
+    assert_eq!(fs::read_to_string(&manifest).unwrap(), before);
+    assert_eq!(fs::read(&piece).unwrap(), piece_before);
+}
+
+#[test]
+fn exclude_rejects_unknown_pieces() {
+    let f = Fixture::new();
+    let manifest = f.novel().join("_book.toml");
+    let before = fs::read(&manifest).unwrap();
+    f.bart(&f.novel())
+        .args(["exclude", "nope.adoc"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("not a piece"));
+    // In the folder but not in the manifest.
+    f.bart(&f.novel())
+        .args(["exclude", "project-notes.adoc"])
+        .assert()
+        .failure();
+    assert_eq!(fs::read(&manifest).unwrap(), before);
 }
 
 #[test]

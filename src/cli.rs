@@ -1,6 +1,6 @@
 //! Command-line interface.
 
-use std::io::Write;
+use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -17,7 +17,11 @@ use crate::workspace::{self, Location};
 use crate::write::WriteOutcome;
 
 #[derive(Debug, Parser)]
-#[command(name = "bart", version, about = "Keep track of long-form writing projects kept in plain text.")]
+#[command(
+    name = "bart",
+    version,
+    about = "Keep track of long-form writing projects kept in plain text."
+)]
 #[command(after_help = "Run with no command to open the TUI.")]
 pub struct Cli {
     /// Run as if bart were started in DIR
@@ -31,7 +35,23 @@ pub struct Cli {
 #[derive(Debug, Subcommand)]
 pub enum Command {
     /// Make the current folder a project, listing its AsciiDoc files
-    Init,
+    Init {
+        /// Title for the manifest's [front] table
+        #[arg(long)]
+        title: Option<String>,
+        /// Author for the manifest's [front] table
+        #[arg(long)]
+        author: Option<String>,
+        /// Project type: novel, story collection, essay collection, chapbook or generic
+        #[arg(long = "type", value_name = "TYPE")]
+        kind: Option<String>,
+        /// Project word target
+        #[arg(long)]
+        target: Option<String>,
+        /// Don't ask questions; use only what the flags give
+        #[arg(short = 'y', long)]
+        yes: bool,
+    },
     /// Show the workspace overview, or a summary of the current project
     Status {
         /// Print machine-readable JSON
@@ -43,6 +63,16 @@ pub enum Command {
         /// Print machine-readable JSON
         #[arg(long)]
         json: bool,
+    },
+    /// Leave a piece out of counts and builds (it stays listed)
+    Exclude {
+        /// The piece: its manifest entry, a path to it, or its file name
+        piece: String,
+    },
+    /// Put an excluded piece back into counts and builds
+    Include {
+        /// The piece: its manifest entry, a path to it, or its file name
+        piece: String,
     },
     /// Set a piece's status, description or target
     Set {
@@ -57,6 +87,9 @@ pub enum Command {
         /// Word target
         #[arg(short, long)]
         target: Option<String>,
+        /// Add whichever of status, description and target the piece lacks, with no value
+        #[arg(long)]
+        scaffold: bool,
     },
 }
 
@@ -79,26 +112,113 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
     let location = workspace::locate(&start);
     let mut out = std::io::stdout().lock();
     match command {
-        Command::Init => initialize(&mut out, &start),
+        Command::Init {
+            title,
+            author,
+            kind,
+            target,
+            yes,
+        } => {
+            let setup = init::Setup {
+                kind: kind
+                    .as_deref()
+                    .map(init::parse_type)
+                    .transpose()
+                    .map_err(anyhow::Error::msg)?,
+                target: target
+                    .as_deref()
+                    .map(init::parse_target)
+                    .transpose()
+                    .map_err(anyhow::Error::msg)?,
+                front: init::Front {
+                    title: title.clone(),
+                    author: author.clone(),
+                },
+            };
+            initialize(&mut out, &start, setup, *yes)
+        }
         Command::Status { json } => match &location {
             Location::Workspace(root) => workspace_status(&mut out, root, *json),
             Location::Project(root) => project_status(&mut out, &load(root)?, *json),
         },
         Command::List { json } => list(&mut out, &load(&project_root(&location)?)?, *json),
+        Command::Exclude { piece } | Command::Include { piece } => {
+            let excluded = matches!(command, Command::Exclude { .. });
+            let mut project = load(&project_root(&location)?)?;
+            exclude(&mut out, &mut project, &start, piece, excluded)
+        }
         Command::Set {
             piece,
             status,
             description,
             target,
+            scaffold,
         } => {
             let mut project = load(&project_root(&location)?)?;
-            set(&mut out, &mut project, &start, piece, status, description, target)
+            set(
+                &mut out,
+                &mut project,
+                &start,
+                piece,
+                status,
+                description,
+                target,
+                *scaffold,
+            )
         }
     }
 }
 
-fn initialize(out: &mut impl Write, dir: &Path) -> Result<()> {
-    let done = init::init(dir)?;
+/// Asks a question on the terminal until the answer parses. An empty answer (or the end of
+/// input) skips it.
+fn ask<T>(
+    out: &mut impl Write,
+    question: &str,
+    parse: impl Fn(&str) -> Result<T, String>,
+) -> Result<Option<T>> {
+    loop {
+        write!(out, "{question}: ")?;
+        out.flush()?;
+        let mut line = String::new();
+        std::io::stdin().read_line(&mut line)?;
+        let answer = line.trim();
+        if answer.is_empty() {
+            return Ok(None);
+        }
+        match parse(answer) {
+            Ok(v) => return Ok(Some(v)),
+            Err(message) => writeln!(out, "{message}")?,
+        }
+    }
+}
+
+fn initialize(out: &mut impl Write, dir: &Path, mut setup: init::Setup, yes: bool) -> Result<()> {
+    // Fail before asking anything if the folder can't become a project.
+    init::check(dir)?;
+    if !yes && std::io::stdin().is_terminal() {
+        let text = |s: &str| Ok(s.to_string());
+        if setup.front.title.is_none() {
+            setup.front.title = ask(out, "Title (Enter to use the folder name)", text)?;
+        }
+        if setup.front.author.is_none() {
+            setup.front.author = ask(out, "Author (Enter to skip)", text)?;
+        }
+        if setup.kind.is_none() {
+            writeln!(out, "Project type:")?;
+            for (i, t) in init::TYPES.iter().enumerate() {
+                writeln!(out, "  {}) {t}", i + 1)?;
+            }
+            setup.kind = ask(out, "Number or name (Enter for generic)", init::parse_type)?;
+        }
+        if setup.target.is_none() {
+            setup.target = ask(
+                out,
+                "Word target for the whole project (Enter to skip)",
+                init::parse_target,
+            )?;
+        }
+    }
+    let done = init::init(dir, &setup)?;
     let n = done.pieces.len();
     writeln!(
         out,
@@ -138,7 +258,13 @@ fn print_json(out: &mut impl Write, value: &impl Serialize) -> Result<()> {
 fn print_table(out: &mut impl Write, rows: &[Vec<String>]) -> Result<()> {
     let cols = rows.iter().map(|r| r.len()).max().unwrap_or(0);
     let widths: Vec<usize> = (0..cols)
-        .map(|c| rows.iter().filter_map(|r| r.get(c)).map(|s| s.chars().count()).max().unwrap_or(0))
+        .map(|c| {
+            rows.iter()
+                .filter_map(|r| r.get(c))
+                .map(|s| s.chars().count())
+                .max()
+                .unwrap_or(0)
+        })
         .collect();
     for row in rows {
         let mut line = String::new();
@@ -217,7 +343,11 @@ fn project_status(out: &mut impl Write, project: &Project, json: bool) -> Result
     }
     writeln!(out, "pieces:  {}", report::piece_count(r))?;
     writeln!(out, "status:  {}", report::status_breakdown(r))?;
-    writeln!(out, "words:   {}", report::count_against(r.words, project.target))?;
+    writeln!(
+        out,
+        "words:   {}",
+        report::count_against(r.words, project.target)
+    )?;
     let words_by = r
         .words_by_status
         .iter()
@@ -229,7 +359,11 @@ fn project_status(out: &mut impl Write, project: &Project, json: bool) -> Result
 }
 
 fn print_problems(out: &mut impl Write, project: &Project) -> Result<()> {
-    let with_problems: Vec<_> = project.pieces.iter().filter(|p| !p.problems.is_empty()).collect();
+    let with_problems: Vec<_> = project
+        .pieces
+        .iter()
+        .filter(|p| !p.problems.is_empty())
+        .collect();
     if with_problems.is_empty() {
         return Ok(());
     }
@@ -304,6 +438,33 @@ fn list(out: &mut impl Write, project: &Project, json: bool) -> Result<()> {
     print_problems(out, project)
 }
 
+fn exclude(
+    out: &mut impl Write,
+    project: &mut Project,
+    cwd: &Path,
+    piece: &str,
+    excluded: bool,
+) -> Result<()> {
+    let index = project.find_piece(piece, cwd).map_err(anyhow::Error::msg)?;
+    let file = project.pieces[index].file.clone();
+    let outcome = edit::set_excluded(project, index, excluded)?;
+    let verb = if excluded { "excluded" } else { "included" };
+    match outcome {
+        WriteOutcome::Unchanged(_) => writeln!(out, "{file} is already {verb}")?,
+        _ => {
+            let r = project.rollup();
+            writeln!(
+                out,
+                "{file} is now {verb}. {} · {}",
+                report::piece_count(&r),
+                report::count_against(r.words, project.target)
+            )?;
+        }
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
 fn set(
     out: &mut impl Write,
     project: &mut Project,
@@ -312,6 +473,7 @@ fn set(
     status: &Option<String>,
     description: &Option<String>,
     target: &Option<String>,
+    scaffold: bool,
 ) -> Result<()> {
     let changes: Vec<(MetaKey, &str)> = [
         (MetaKey::Status, status.as_deref()),
@@ -321,17 +483,30 @@ fn set(
     .into_iter()
     .filter_map(|(k, v)| v.map(|v| (k, v)))
     .collect();
-    if changes.is_empty() {
-        bail!("nothing to set: pass --status, --description or --target");
+    if changes.is_empty() && !scaffold {
+        bail!("nothing to set: pass --status, --description, --target or --scaffold");
     }
     let index = project.find_piece(piece, cwd).map_err(anyhow::Error::msg)?;
-    let what = changes.iter().map(|(k, _)| k.name()).collect::<Vec<_>>().join(", ");
-    let outcome = edit::set_meta(project, index, &changes)?;
+    let what = changes
+        .iter()
+        .map(|(k, _)| k.name())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let outcome = edit::set_meta_scaffolded(project, index, scaffold, &changes)?;
     if matches!(outcome, WriteOutcome::SideFile { .. }) {
         // Not an error, but scripts should know the piece itself didn't change.
         eprintln!("{}", edit::describe(&outcome, &what));
         std::process::exit(3);
     }
-    writeln!(out, "{}", edit::describe(&outcome, &what))?;
+    let message = match &outcome {
+        WriteOutcome::Written(p) if what.is_empty() => {
+            format!("Added the missing metadata entries to {}", p.display())
+        }
+        WriteOutcome::Unchanged(p) if what.is_empty() => {
+            format!("{} already has every metadata entry", p.display())
+        }
+        _ => edit::describe(&outcome, &what),
+    };
+    writeln!(out, "{message}")?;
     Ok(())
 }

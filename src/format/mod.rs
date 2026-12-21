@@ -21,6 +21,9 @@ impl MetaKey {
             MetaKey::Target => "target",
         }
     }
+
+    /// Every key, in the order a scaffold writes them.
+    pub const ALL: [MetaKey; 3] = [MetaKey::Status, MetaKey::Description, MetaKey::Target];
 }
 
 /// Raw metadata values as written in the piece. Interpretation (status parsing, target as a
@@ -57,6 +60,10 @@ pub trait Format: Send + Sync {
     /// Returns `source` with one metadata key set. Only the metadata block changes; every other
     /// byte is preserved.
     fn set_metadata(&self, source: &str, key: MetaKey, value: &str) -> String;
+
+    /// Returns `source` with every key in `keys` that isn't already in the metadata block added
+    /// with no value. Keys already there are left as they are.
+    fn scaffold_metadata(&self, source: &str, keys: &[MetaKey]) -> String;
 
     /// Parses the piece for its title and word count. `path` is used to resolve includes.
     fn analyze(&self, path: &Path, source: &str) -> Result<Analysis, String>;

@@ -5,7 +5,7 @@ use std::io::Write;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
-use toml_edit::{Array, DocumentMut, value};
+use toml_edit::{Array, DocumentMut, Table, value};
 
 use crate::manifest::MANIFEST_NAME;
 use crate::workspace::{self, Location};
@@ -16,6 +16,83 @@ pub const NOTES_NAME: &str = "_notes.adoc";
 
 const NOTES_TEMPLATE: &str = "= Project notes\n\n== Notes\n\n== To-dos\n";
 
+/// The project types `init` offers. The first is not special; `generic` is the default.
+pub const TYPES: [&str; 5] = [
+    "novel",
+    "story collection",
+    "essay collection",
+    "chapbook",
+    "generic",
+];
+
+/// Reads a project type: its number in `TYPES` (from 1) or its name, in any case.
+pub fn parse_type(input: &str) -> Result<&'static str, String> {
+    let v = input.trim();
+    let by_number = v
+        .parse::<usize>()
+        .ok()
+        .and_then(|n| n.checked_sub(1))
+        .and_then(|i| TYPES.get(i));
+    by_number
+        .or_else(|| TYPES.iter().find(|t| t.eq_ignore_ascii_case(v)))
+        .copied()
+        .ok_or_else(|| {
+            format!(
+                "`{v}` is not a type (use a number from 1 to {}, or {})",
+                TYPES.len(),
+                TYPES.join(", ")
+            )
+        })
+}
+
+/// Reads a word target such as `90000` or `90,000`.
+pub fn parse_target(input: &str) -> Result<u64, String> {
+    let v = input.trim();
+    v.replace([',', '_'], "")
+        .parse::<u64>()
+        .map_err(|_| format!("`{v}` is not a whole number of words"))
+}
+
+/// Everything `init` writes into the manifest besides the piece list.
+#[derive(Debug, Clone, Default)]
+pub struct Setup {
+    /// One of `TYPES`; `generic` if not given.
+    pub kind: Option<&'static str>,
+    /// Project word target.
+    pub target: Option<u64>,
+    pub front: Front,
+}
+
+/// What goes in the manifest's `[front]` table. Empty values are left out.
+#[derive(Debug, Clone, Default)]
+pub struct Front {
+    pub title: Option<String>,
+    pub author: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn types_by_number_or_name() {
+        assert_eq!(parse_type("1"), Ok("novel"));
+        assert_eq!(parse_type(" Story Collection "), Ok("story collection"));
+        assert_eq!(parse_type("5"), Ok("generic"));
+        assert!(parse_type("0").is_err());
+        assert!(parse_type("6").is_err());
+        assert!(parse_type("memoir").is_err());
+    }
+
+    #[test]
+    fn targets_allow_separators() {
+        assert_eq!(parse_target("90,000"), Ok(90000));
+        assert_eq!(parse_target("1_000"), Ok(1000));
+        assert!(parse_target("lots").is_err());
+        assert!(parse_target("-5").is_err());
+    }
+}
+
 #[derive(Debug)]
 pub struct Initialized {
     /// The pieces listed in the new manifest, in order.
@@ -24,11 +101,14 @@ pub struct Initialized {
     pub created_notes: bool,
 }
 
-/// Writes a manifest for the AsciiDoc files at the top of `dir`, and a notes file if there
-/// isn't one. Never overwrites anything.
-pub fn init(dir: &Path) -> Result<Initialized> {
+/// Fails if `dir` can't become a project. `init` does this itself; it is public so a caller can
+/// check before asking questions.
+pub fn check(dir: &Path) -> Result<()> {
     if let Location::Project(root) = workspace::locate(dir) {
-        bail!("already in a project: {}", root.join(MANIFEST_NAME).display());
+        bail!(
+            "already in a project: {}",
+            root.join(MANIFEST_NAME).display()
+        );
     }
     if let Some(inner) = workspace::discover(dir).first() {
         bail!(
@@ -37,7 +117,13 @@ pub fn init(dir: &Path) -> Result<Initialized> {
             inner.display()
         );
     }
+    Ok(())
+}
 
+/// Writes a manifest for the AsciiDoc files at the top of `dir`, and a notes file if there
+/// isn't one. Never overwrites anything.
+pub fn init(dir: &Path, setup: &Setup) -> Result<Initialized> {
+    check(dir)?;
     let pieces = find_pieces(dir)?;
 
     let notes = dir.join(NOTES_NAME);
@@ -46,7 +132,7 @@ pub fn init(dir: &Path) -> Result<Initialized> {
         create(&notes, NOTES_TEMPLATE)?;
     }
     // Last, so that a failure above leaves no half-made project behind.
-    create(&dir.join(MANIFEST_NAME), &manifest_text(&pieces))?;
+    create(&dir.join(MANIFEST_NAME), &manifest_text(&pieces, setup))?;
 
     Ok(Initialized {
         pieces,
@@ -79,7 +165,8 @@ fn find_pieces(dir: &Path) -> Result<Vec<String>> {
     Ok(pieces)
 }
 
-fn manifest_text(pieces: &[String]) -> String {
+fn manifest_text(pieces: &[String], setup: &Setup) -> String {
+    let front = &setup.front;
     let mut list: Array = pieces.iter().map(String::as_str).collect();
     // One piece per line, so reordering by hand is easy.
     for item in list.iter_mut() {
@@ -89,8 +176,20 @@ fn manifest_text(pieces: &[String]) -> String {
     list.set_trailing_comma(!pieces.is_empty());
 
     let mut doc = DocumentMut::new();
-    doc["type"] = value("generic");
+    doc["type"] = value(setup.kind.unwrap_or("generic"));
+    if let Some(target) = setup.target {
+        doc["target"] = value(i64::try_from(target).unwrap_or(i64::MAX));
+    }
     doc["pieces"] = value(list);
+    let mut table = Table::new();
+    for (key, val) in [("title", &front.title), ("author", &front.author)] {
+        if let Some(v) = val.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
+            table[key] = value(v);
+        }
+    }
+    if !table.is_empty() {
+        doc["front"] = toml_edit::Item::Table(table);
+    }
     doc.to_string()
 }
 

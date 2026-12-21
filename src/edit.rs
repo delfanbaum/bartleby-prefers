@@ -1,6 +1,7 @@
 //! Changes to pieces. Every change goes through `write::update_file`.
 
 use crate::format::MetaKey;
+use crate::manifest::{MANIFEST_NAME, with_excluded};
 use crate::project::Project;
 use crate::status::Status;
 use crate::write::{WriteError, WriteOutcome, update_file};
@@ -28,6 +29,17 @@ pub fn set_meta(
     index: usize,
     changes: &[(MetaKey, &str)],
 ) -> Result<WriteOutcome, WriteError> {
+    set_meta_scaffolded(project, index, false, changes)
+}
+
+/// Like `set_meta`; with `scaffold`, first adds any of the piece's keys that are missing, with
+/// no value, so the values that follow overwrite them.
+pub fn set_meta_scaffolded(
+    project: &mut Project,
+    index: usize,
+    scaffold: bool,
+    changes: &[(MetaKey, &str)],
+) -> Result<WriteOutcome, WriteError> {
     let changes = changes
         .iter()
         .map(|(k, v)| normalize(*k, v).map(|v| (*k, v)))
@@ -36,11 +48,39 @@ pub fn set_meta(
     let fmt = project.format();
     let path = project.pieces[index].path.clone();
     let outcome = update_file(&project.root, &path, |src| {
+        let start = if scaffold {
+            fmt.scaffold_metadata(src, &MetaKey::ALL)
+        } else {
+            src.to_string()
+        };
         Ok(changes
             .iter()
-            .fold(src.to_string(), |acc, (k, v)| fmt.set_metadata(&acc, *k, v)))
+            .fold(start, |acc, (k, v)| fmt.set_metadata(&acc, *k, v)))
     })?;
     project.reload_piece(index);
+    Ok(outcome)
+}
+
+/// Adds piece `index` to the manifest's `exclude` list, or removes it, in one write. Only the
+/// manifest changes, never the piece.
+pub fn set_excluded(
+    project: &mut Project,
+    index: usize,
+    excluded: bool,
+) -> Result<WriteOutcome, WriteError> {
+    let file = project.pieces[index].file.clone();
+    let path = project.root.join(MANIFEST_NAME);
+    let outcome = update_file(&project.root, &path, |src| {
+        with_excluded(src, &file, excluded)
+    })?;
+    project.pieces[index].excluded = excluded;
+    if excluded {
+        if !project.manifest.is_excluded(&file) {
+            project.manifest.exclude.push(file);
+        }
+    } else {
+        project.manifest.exclude.retain(|e| *e != file);
+    }
     Ok(outcome)
 }
 

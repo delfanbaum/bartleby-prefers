@@ -1,11 +1,11 @@
 //! The project manifest, `_book.toml`.
 //!
-//! M1 only reads the manifest. It is parsed with `toml_edit` so that later writes (reorder,
-//! exclude, add) can keep comments and layout.
+//! The manifest is parsed with `toml_edit`, so writes (so far only `exclude`) keep comments and
+//! layout.
 
 use std::path::Path;
 
-use toml_edit::{DocumentMut, Item, Value};
+use toml_edit::{Array, DocumentMut, Item, Value, value};
 
 pub const MANIFEST_NAME: &str = "_book.toml";
 
@@ -52,12 +52,12 @@ impl Manifest {
     }
 
     pub fn parse(text: &str, path: &str) -> Result<Manifest, ManifestError> {
-        let doc: DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| {
-            ManifestError::Toml {
-                path: path.to_string(),
-                message: e.message().to_string(),
-            }
-        })?;
+        let doc: DocumentMut =
+            text.parse()
+                .map_err(|e: toml_edit::TomlError| ManifestError::Toml {
+                    path: path.to_string(),
+                    message: e.message().to_string(),
+                })?;
         let field_err = |key: &str, message: &str| ManifestError::Field {
             path: path.to_string(),
             key: key.to_string(),
@@ -104,7 +104,11 @@ impl Manifest {
         {
             return Err(field_err("front", "must be a table"));
         }
-        let front_get = |key: &str| front.and_then(|f| f.as_table_like()).and_then(|t| t.get(key));
+        let front_get = |key: &str| {
+            front
+                .and_then(|f| f.as_table_like())
+                .and_then(|t| t.get(key))
+        };
 
         Ok(Manifest {
             kind: get_str(doc.get("type"), "type")?,
@@ -120,6 +124,68 @@ impl Manifest {
     pub fn is_excluded(&self, piece: &str) -> bool {
         self.exclude.iter().any(|e| e == piece)
     }
+}
+
+/// Returns the manifest text with `file` added to (or removed from) the `exclude` list. Comments
+/// and layout are kept. The text comes back unchanged if `file` is already in that state.
+pub fn with_excluded(text: &str, file: &str, excluded: bool) -> Result<String, String> {
+    let mut doc: DocumentMut = text
+        .parse()
+        .map_err(|e: toml_edit::TomlError| e.message().to_string())?;
+    let listed = doc
+        .get("pieces")
+        .and_then(Item::as_array)
+        .is_some_and(|a| a.iter().any(|v| v.as_str() == Some(file)));
+    if !listed {
+        return Err(format!("`{file}` is not listed under `pieces`"));
+    }
+
+    if !excluded {
+        if let Some(arr) = doc.get_mut("exclude").and_then(Item::as_array_mut) {
+            loop {
+                let found = arr.iter().position(|v| v.as_str() == Some(file));
+                match found {
+                    Some(i) => {
+                        arr.remove(i);
+                    }
+                    None => break,
+                }
+            }
+        }
+        return Ok(doc.to_string());
+    }
+
+    match doc.get_mut("exclude") {
+        None => {
+            let mut arr = Array::new();
+            arr.push(file);
+            doc["exclude"] = value(arr);
+        }
+        Some(item) => {
+            let arr = item
+                .as_array_mut()
+                .ok_or_else(|| "`exclude` must be a list of filenames".to_string())?;
+            if arr.iter().any(|v| v.as_str() == Some(file)) {
+                return Ok(text.to_string());
+            }
+            // Follow the list's layout: one entry per line, or all on one line.
+            let trailing = arr.trailing().as_str().unwrap_or("").to_string();
+            match trailing.find('\n') {
+                Some(nl) => {
+                    // A comment after the last entry stays on that entry's line: it moves into
+                    // the new entry's leading space.
+                    let (comment, rest) = trailing.split_at(nl);
+                    arr.set_trailing(rest);
+                    arr.push(file);
+                    if let Some(last) = arr.iter_mut().last() {
+                        last.decor_mut().set_prefix(format!("{comment}\n  "));
+                    }
+                }
+                None => arr.push(file),
+            }
+        }
+    }
+    Ok(doc.to_string())
 }
 
 #[cfg(test)]
@@ -158,6 +224,68 @@ doctype = "book"
         assert!(!m.is_excluded("01-arrival.adoc"));
         assert_eq!(m.title.as_deref(), Some("The Salt Year"));
         assert_eq!(m.author.as_deref(), Some("A. Writer"));
+    }
+
+    #[test]
+    fn exclude_appends_and_keeps_layout() {
+        let out = with_excluded(EXAMPLE, "01-arrival.adoc", true).unwrap();
+        assert_eq!(
+            out,
+            EXAMPLE.replace(
+                r#"exclude = ["03-cut-dream.adoc"]"#,
+                r#"exclude = ["03-cut-dream.adoc", "01-arrival.adoc"]"#
+            )
+        );
+        let m = Manifest::parse(&out, "x").unwrap();
+        assert!(m.is_excluded("01-arrival.adoc") && m.is_excluded("03-cut-dream.adoc"));
+    }
+
+    #[test]
+    fn exclude_is_idempotent() {
+        assert_eq!(
+            with_excluded(EXAMPLE, "03-cut-dream.adoc", true).unwrap(),
+            EXAMPLE
+        );
+        assert_eq!(
+            with_excluded(EXAMPLE, "01-arrival.adoc", false).unwrap(),
+            EXAMPLE
+        );
+    }
+
+    #[test]
+    fn include_removes_only_that_entry() {
+        let out = with_excluded(EXAMPLE, "03-cut-dream.adoc", false).unwrap();
+        assert_eq!(out, EXAMPLE.replace(r#"["03-cut-dream.adoc"]"#, "[]"));
+        let two = with_excluded(EXAMPLE, "01-arrival.adoc", true).unwrap();
+        let back = with_excluded(&two, "01-arrival.adoc", false).unwrap();
+        assert_eq!(back, EXAMPLE);
+    }
+
+    #[test]
+    fn exclude_creates_the_list_before_tables() {
+        let src = "type = \"novel\"\n\npieces = [\"a.adoc\", \"b.adoc\"]\n\n# front matter\n[front]\ntitle = \"T\"\n";
+        let out = with_excluded(src, "b.adoc", true).unwrap();
+        let m = Manifest::parse(&out, "x").unwrap();
+        assert!(m.is_excluded("b.adoc"));
+        assert_eq!(m.title.as_deref(), Some("T"));
+        assert!(out.contains("# front matter\n[front]"));
+        assert!(out.find("exclude").unwrap() < out.find("[front]").unwrap());
+    }
+
+    #[test]
+    fn exclude_follows_a_multiline_list() {
+        let src = "pieces = [\"a.adoc\", \"b.adoc\"]\nexclude = [\n  \"a.adoc\",   # old\n]\n";
+        let out = with_excluded(src, "b.adoc", true).unwrap();
+        assert_eq!(
+            out,
+            "pieces = [\"a.adoc\", \"b.adoc\"]\nexclude = [\n  \"a.adoc\",   # old\n  \"b.adoc\",\n]\n"
+        );
+    }
+
+    #[test]
+    fn exclude_rejects_unlisted_files() {
+        assert!(with_excluded(EXAMPLE, "nope.adoc", true).is_err());
+        assert!(with_excluded("pieces = [\"a\"]\nexclude = 3\n", "a", true).is_err());
     }
 
     #[test]

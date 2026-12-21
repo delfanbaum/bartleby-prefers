@@ -7,7 +7,7 @@ comes from a certain Bartleby, after whom a different writing app is named.
 You keep writing in your own editor. Everything lives in plain files: a
 manifest per project, plus a few metadata lines in each piece.
 
-Still early: this is Milestone 1 (overview, status, counts).
+Still early: this is Milestone 1 (overview, status, counts), released as the 0.1.x versions.
 
 ## Usage
 
@@ -21,8 +21,19 @@ bart set <piece> --status revision --description "Mara finds the letters." --tar
 
 `init` writes a `_book.toml` listing the `.adoc` and `.asciidoc` files in the
 folder, in filename order, skipping names that start with `_` or `.`. It also
+asks for a title and author (for the `[front]` table), a project type (from a list) and a
+word target when run in a terminal. Enter skips a question. `--title`, `--author`, `--type`
+and `--target` answer them ahead of time, and `-y` asks nothing. It also
 creates `_notes.adoc` for project notes and to-dos, if there isn't one. It never
 overwrites a file.
+
+`bart exclude <piece>` leaves a piece out of counts and builds (it stays listed), and
+`bart include <piece>` puts it back. Both edit only the `exclude` list in the manifest,
+keeping your comments and layout.
+
+`bart set <piece> --scaffold` adds whichever of `:status:`, `:description:` and
+`:target:` the piece lacks, with no value, ready to fill in by hand. Entries the
+piece already has are left alone, and you can combine it with the other flags.
 
 `status` and `list` take `--json`. `-C <dir>` runs as if started in `<dir>`.
 

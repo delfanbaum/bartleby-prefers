@@ -55,6 +55,21 @@ impl Format for AsciiDoc {
         set_attribute(source, key.name(), value)
     }
 
+    fn scaffold_metadata(&self, source: &str, keys: &[MetaKey]) -> String {
+        keys.iter().fold(source.to_string(), |acc, key| {
+            let lines = split_lines(&acc);
+            let present = scan_header(&lines)
+                .entries
+                .iter()
+                .any(|e| e.name == key.name());
+            if present {
+                acc
+            } else {
+                set_attribute(&acc, key.name(), "")
+            }
+        })
+    }
+
     fn analyze(&self, path: &Path, source: &str) -> Result<Analysis, String> {
         let origin = PathBuf::from(path);
         let src = source.to_string();
@@ -95,7 +110,10 @@ impl Format for AsciiDoc {
 
 /// The text of a title, or `None` if it is empty.
 fn plain_text(inlines: &[Inline]) -> Option<String> {
-    let text: String = inlines.iter().map(|i| i.extract_values_to_string()).collect();
+    let text: String = inlines
+        .iter()
+        .map(|i| i.extract_values_to_string())
+        .collect();
     let text = text.trim();
     (!text.is_empty()).then(|| text.to_string())
 }
@@ -357,7 +375,10 @@ mod tests {
 
     #[test]
     fn reads_headerless_attributes() {
-        assert_eq!(read(":status: done\n\nBody\n").status.as_deref(), Some("done"));
+        assert_eq!(
+            read(":status: done\n\nBody\n").status.as_deref(),
+            Some("done")
+        );
     }
 
     #[test]
@@ -370,7 +391,12 @@ mod tests {
 
     #[test]
     fn last_duplicate_wins() {
-        assert_eq!(read("= T\n:status: drafting\n:status: done\n").status.as_deref(), Some("done"));
+        assert_eq!(
+            read("= T\n:status: drafting\n:status: done\n")
+                .status
+                .as_deref(),
+            Some("done")
+        );
     }
 
     #[test]
@@ -403,7 +429,10 @@ mod tests {
     #[test]
     fn inserts_after_title_and_author() {
         let src = "= T\nA. Writer\n\nBody\n";
-        assert_eq!(set(src, MetaKey::Target, "500"), "= T\nA. Writer\n:target: 500\n\nBody\n");
+        assert_eq!(
+            set(src, MetaKey::Target, "500"),
+            "= T\nA. Writer\n:target: 500\n\nBody\n"
+        );
     }
 
     #[test]
@@ -413,14 +442,20 @@ mod tests {
 
     #[test]
     fn no_header_adds_one_at_top() {
-        assert_eq!(set("Body\n", MetaKey::Status, "done"), ":status: done\n\nBody\n");
+        assert_eq!(
+            set("Body\n", MetaKey::Status, "done"),
+            ":status: done\n\nBody\n"
+        );
         assert_eq!(set("", MetaKey::Status, "done"), ":status: done\n");
     }
 
     #[test]
     fn preserves_crlf() {
         let src = "= T\r\n:status: drafting\r\n\r\nBody\r\n";
-        assert_eq!(set(src, MetaKey::Status, "done"), "= T\r\n:status: done\r\n\r\nBody\r\n");
+        assert_eq!(
+            set(src, MetaKey::Status, "done"),
+            "= T\r\n:status: done\r\n\r\nBody\r\n"
+        );
         assert_eq!(
             set("= T\r\n\r\nBody\r\n", MetaKey::Target, "5"),
             "= T\r\n:target: 5\r\n\r\nBody\r\n"
@@ -435,6 +470,51 @@ mod tests {
         assert_eq!(out, format!("= T\n:status: done{body}"));
         // Round trip reads back what was written.
         assert_eq!(read(&out).status.as_deref(), Some("done"));
+    }
+
+    #[test]
+    fn scaffold_adds_only_missing_keys_in_order() {
+        let keys = &MetaKey::ALL;
+        assert_eq!(
+            AsciiDoc.scaffold_metadata("= T\n:target: 5\n\nBody\n", keys),
+            "= T\n:target: 5\n:status:\n:description:\n\nBody\n"
+        );
+        assert_eq!(
+            AsciiDoc.scaffold_metadata("= T\n\nBody\n", keys),
+            "= T\n:status:\n:description:\n:target:\n\nBody\n"
+        );
+        assert_eq!(
+            AsciiDoc.scaffold_metadata("Body\n", keys),
+            ":status:\n:description:\n:target:\n\nBody\n"
+        );
+        assert_eq!(
+            AsciiDoc.scaffold_metadata("= T", keys),
+            "= T\n:status:\n:description:\n:target:"
+        );
+    }
+
+    #[test]
+    fn scaffold_is_a_no_op_when_complete() {
+        let src = "= T\n:status: done\n:description:\n:target: 5\n\nBody\n";
+        assert_eq!(AsciiDoc.scaffold_metadata(src, &MetaKey::ALL), src);
+        // Only the header counts, not look-alike lines in the body.
+        assert_eq!(
+            AsciiDoc.scaffold_metadata("= T\n\n:status: x\n", &[MetaKey::Status]),
+            "= T\n:status:\n\n:status: x\n"
+        );
+    }
+
+    #[test]
+    fn scaffolded_entries_read_as_empty() {
+        let out = AsciiDoc.scaffold_metadata("= T\n", &MetaKey::ALL);
+        assert_eq!(
+            read(&out),
+            Metadata {
+                status: Some(String::new()),
+                description: Some(String::new()),
+                target: Some(String::new()),
+            }
+        );
     }
 
     #[test]
@@ -454,7 +534,8 @@ mod tests {
     fn analyze_counts_and_titles() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("p.adoc");
-        let src = "= The House\n:status: done\n\n// a comment of several words\nOne two *three* four.\n";
+        let src =
+            "= The House\n:status: done\n\n// a comment of several words\nOne two *three* four.\n";
         std::fs::write(&path, src).unwrap();
         let a = AsciiDoc.analyze(&path, src).unwrap();
         assert_eq!(a.title.as_deref(), Some("The House"));
