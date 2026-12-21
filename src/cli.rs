@@ -254,7 +254,12 @@ fn report_build(out: &mut impl Write, project: &Project, done: build::BuildOutpu
         eprintln!("warning: {warning}");
     }
     let shown = done.path.strip_prefix(&project.root).unwrap_or(&done.path);
-    writeln!(out, "Wrote {} ({}).", shown.display(), plural(done.pieces, "piece"))?;
+    writeln!(
+        out,
+        "Wrote {} ({}).",
+        shown.display(),
+        plural(done.pieces, "piece")
+    )?;
     Ok(())
 }
 

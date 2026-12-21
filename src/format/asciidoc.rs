@@ -131,10 +131,7 @@ impl Format for AsciiDoc {
             out.push('\n');
         }
         for piece in pieces {
-            out.push_str(&format!(
-                "include::{}[leveloffset=+1]\n\n",
-                piece.display()
-            ));
+            out.push_str(&format!("include::{}[leveloffset=+1]\n\n", piece.display()));
         }
         out
     }
@@ -151,7 +148,9 @@ impl Format for AsciiDoc {
         let result = catch_unwind(AssertUnwindSafe(move || {
             let mut parser = Parser::new(origin);
             parser.skip_unresolved_includes = true;
-            let graph = parser.parse(Scanner::new(&text)).map_err(|e| e.to_string())?;
+            let graph = parser
+                .parse(Scanner::new(&text))
+                .map_err(|e| e.to_string())?;
             let warnings: Vec<String> = parser
                 .unresolved_includes()
                 .iter()

@@ -127,6 +127,10 @@ mod tests {
     #[test]
     fn parses_formats() {
         assert_eq!(OutputFormat::parse(" DOCX "), Ok(OutputFormat::Docx));
-        assert!(OutputFormat::parse("pdf").unwrap_err().contains("html, docx"));
+        assert!(
+            OutputFormat::parse("pdf")
+                .unwrap_err()
+                .contains("html, docx")
+        );
     }
 }

@@ -39,7 +39,10 @@ pub fn build(project: &Project, request: &BuildRequest) -> Result<BuildOutput> {
     for &i in &selected {
         let piece = &project.pieces[i];
         if !piece.path.is_file() {
-            bail!("{} is listed in the manifest but its file is missing", piece.file);
+            bail!(
+                "{} is listed in the manifest but its file is missing",
+                piece.file
+            );
         }
     }
     let paths: Vec<PathBuf> = selected
@@ -55,7 +58,11 @@ pub fn build(project: &Project, request: &BuildRequest) -> Result<BuildOutput> {
     });
     let fmt = project.format();
     let text = fmt.assemble(front.as_ref(), &paths);
-    let name = format!("{}.{}", slug(&project.title), request.config.format.extension());
+    let name = format!(
+        "{}.{}",
+        slug(&project.title),
+        request.config.format.extension()
+    );
     let rendered = render_and_write(project, &request.config, &text, front.is_some(), &name)?;
     Ok(BuildOutput {
         pieces: selected.len(),
@@ -80,7 +87,11 @@ pub fn outline(project: &Project, config: &ResolvedBuild) -> Result<BuildOutput>
         ));
     }
     text.push_str("|===\n");
-    let name = format!("{}-outline.{}", slug(&project.title), config.format.extension());
+    let name = format!(
+        "{}-outline.{}",
+        slug(&project.title),
+        config.format.extension()
+    );
     let out = render_and_write(project, config, &text, false, &name)?;
     Ok(BuildOutput {
         pieces: included.len(),
@@ -159,7 +170,11 @@ pub fn slug(title: &str) -> String {
         }
     }
     let out = out.trim_end_matches('-').to_string();
-    if out.is_empty() { "book".to_string() } else { out }
+    if out.is_empty() {
+        "book".to_string()
+    } else {
+        out
+    }
 }
 
 /// Text safe to put in a table cell.

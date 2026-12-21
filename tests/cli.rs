@@ -816,7 +816,9 @@ fn build_makes_html_in_manifest_order_without_excluded_pieces() {
         .arg("build")
         .assert()
         .success()
-        .stdout(predicate::str::contains("build/the-salt-year.html (4 pieces)"));
+        .stdout(predicate::str::contains(
+            "build/the-salt-year.html (4 pieces)",
+        ));
     let html = fs::read_to_string(dir.join("build/the-salt-year.html")).unwrap();
     let arrival = html.find("Arrival").unwrap();
     let house = html.find("The House").unwrap();
@@ -834,10 +836,19 @@ fn build_selects_pieces_in_manifest_order_and_can_skip_the_front() {
     let fx = Fixture::new();
     let dir = fx.novel();
     fx.bart(&dir)
-        .args(["build", "04-tide.adoc", "01-arrival.adoc", "--no-front", "-o", "out"])
+        .args([
+            "build",
+            "04-tide.adoc",
+            "01-arrival.adoc",
+            "--no-front",
+            "-o",
+            "out",
+        ])
         .assert()
         .success()
-        .stdout(predicate::str::contains("out/the-salt-year.html (2 pieces)"));
+        .stdout(predicate::str::contains(
+            "out/the-salt-year.html (2 pieces)",
+        ));
     let html = fs::read_to_string(dir.join("out/the-salt-year.html")).unwrap();
     assert!(html.find("boat came in").unwrap() < html.find("water rose").unwrap());
     assert!(!html.contains("A. Writer") && !html.contains("The Salt Year"));
@@ -864,9 +875,15 @@ fn build_refuses_an_excluded_piece_unless_asked() {
 fn build_does_not_touch_the_pieces_or_leave_files_among_them() {
     let fx = Fixture::new();
     let dir = fx.novel();
-    let before: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+    let before: Vec<_> = fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
     fx.bart(&dir).arg("build").assert().success();
-    let mut after: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+    let mut after: Vec<_> = fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
     after.retain(|n| n != "build");
     let mut before = before;
     before.sort();
@@ -878,7 +895,10 @@ fn build_does_not_touch_the_pieces_or_leave_files_among_them() {
 fn build_makes_docx() {
     let fx = Fixture::new();
     let dir = fx.novel();
-    fx.bart(&dir).args(["build", "--format", "docx"]).assert().success();
+    fx.bart(&dir)
+        .args(["build", "--format", "docx"])
+        .assert()
+        .success();
     let xml = read_zip_text(&dir.join("build/the-salt-year.docx"));
     assert!(xml.contains("The Salt Year") && xml.contains("She found the letters"));
     assert!(!xml.contains("drafting"));
@@ -897,7 +917,10 @@ fn build_defaults_come_from_the_manifest_and_the_command_line_wins() {
     .unwrap();
     fx.bart(&dir).arg("build").assert().success();
     assert!(dir.join("dist/the-salt-year.docx").is_file());
-    fx.bart(&dir).args(["build", "-f", "html", "-o", "other"]).assert().success();
+    fx.bart(&dir)
+        .args(["build", "-f", "html", "-o", "other"])
+        .assert()
+        .success();
     assert!(dir.join("other/the-salt-year.html").is_file());
 }
 
