@@ -103,6 +103,7 @@ impl Format for AsciiDoc {
             title,
             words: graph.word_count(),
             problems: unresolved.iter().map(describe_unresolved).collect(),
+            missing_includes: unresolved.iter().map(unresolved_path).collect(),
         })
     }
 
@@ -191,6 +192,17 @@ fn describe_unresolved(include: &UnresolvedInclude) -> String {
         None => format!("line {}", include.line),
     };
     format!("include not found: {} ({place})", include.target)
+}
+
+/// Where the parser looked: each target is relative to the folder of the file that has it.
+fn unresolved_path(include: &UnresolvedInclude) -> PathBuf {
+    let mut path: PathBuf = include
+        .files
+        .iter()
+        .filter_map(|file| Path::new(file).parent())
+        .collect();
+    path.push(&include.target);
+    path
 }
 
 /// Splits into lines, each keeping its own terminator, so joining them returns the input exactly.

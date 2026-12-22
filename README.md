@@ -148,6 +148,13 @@ made on the rendered text: titles and headings count, `include::` directives are
 resolved, and comments and markup are left out. If an included file is missing,
 the rest of the piece is still counted and the missing include is reported.
 
+`bart diff` shows how those counts have changed since the last git commit,
+whether or not the changes are staged. It is a net figure: cutting 300 words and
+writing 300 new ones shows no change. Name pieces to compare only those, or add
+`--json`. It works inside a project and needs `git`. Only the pieces and the files
+they include are read from the commit, and those includes have to be in the
+repository to be counted on the committed side.
+
 ### Safe writes and open files
 
 - Every write is atomic: a temp file is written and then renamed into place.

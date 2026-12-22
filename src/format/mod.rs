@@ -3,7 +3,7 @@
 
 pub mod asciidoc;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::config::OutputFormat;
 
@@ -48,6 +48,8 @@ pub struct Analysis {
     /// Things that went wrong without stopping the parse, such as an include whose file is
     /// missing. `words` leaves out whatever they cover.
     pub problems: Vec<String>,
+    /// The files those missing includes point to, relative to the piece's folder.
+    pub missing_includes: Vec<PathBuf>,
 }
 
 /// The front matter of a built document, from the manifest's `[front]` table.

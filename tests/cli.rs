@@ -962,3 +962,143 @@ fn outline_lists_included_pieces() {
     assert!(html.contains("revision"));
     assert!(!html.contains("Cut Dream"));
 }
+
+fn git(dir: &Path, args: &[&str]) {
+    let done = std::process::Command::new("git")
+        .current_dir(dir)
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+        .args([
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+        ])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(done.status.success(), "git {args:?}: {done:?}");
+}
+
+/// A committed project in a subfolder of a repository, with one piece that includes a file.
+fn committed_book(f: &Fixture) -> PathBuf {
+    let repo = f.root.join("repo");
+    let book = repo.join("book");
+    fs::create_dir_all(&book).unwrap();
+    fs::create_dir_all(repo.join("shared")).unwrap();
+    fs::write(
+        book.join("_book.toml"),
+        "pieces = [\"a.adoc\", \"b.adoc\", \"c.adoc\"]\n",
+    )
+    .unwrap();
+    fs::write(book.join("a.adoc"), "One two three.\n").unwrap();
+    fs::write(book.join("b.adoc"), "include::../shared/s.adoc[]\n").unwrap();
+    fs::write(book.join("c.adoc"), "Four five.\n").unwrap();
+    fs::write(repo.join("shared/s.adoc"), "Six seven.\n").unwrap();
+    git(&repo, &["init", "-q"]);
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-q", "-m", "start"]);
+    book
+}
+
+#[test]
+fn diff_counts_changes_since_the_last_commit() {
+    let f = Fixture::new();
+    let book = committed_book(&f);
+    f.bart(&book)
+        .arg("diff")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("No word count changes"));
+
+    // Staged, unstaged, included, removed and new.
+    fs::write(book.join("a.adoc"), "One two three four five.\n").unwrap();
+    git(&book, &["add", "a.adoc"]);
+    fs::write(book.join("../shared/s.adoc"), "Six.\n").unwrap();
+    fs::remove_file(book.join("c.adoc")).unwrap();
+    fs::write(book.join("d.adoc"), "New words here now.\n").unwrap();
+    fs::write(
+        book.join("_book.toml"),
+        "pieces = [\"a.adoc\", \"b.adoc\", \"d.adoc\"]\n",
+    )
+    .unwrap();
+
+    let v = f.json(&book, &["diff"]);
+    let rows: Vec<(&str, i64, &str)> = v["pieces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            (
+                p["file"].as_str().unwrap(),
+                p["change"].as_i64().unwrap(),
+                p["state"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("a.adoc", 2, "kept"),
+            ("b.adoc", -1, "kept"),
+            ("d.adoc", 4, "new"),
+            ("c.adoc", -2, "removed"),
+        ]
+    );
+    assert_eq!(v["change"], 3);
+
+    f.bart(&book)
+        .args(["diff", "a.adoc"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("total: +2 words"))
+        .stdout(predicate::str::contains("b.adoc").not());
+}
+
+#[test]
+fn diff_follows_nested_includes_as_committed() {
+    let f = Fixture::new();
+    let book = committed_book(&f);
+    let shared = book.join("../shared");
+    fs::create_dir_all(shared.join("deep")).unwrap();
+    fs::create_dir_all(book.join("notes")).unwrap();
+    fs::write(
+        book.join("a.adoc"),
+        "include::notes/../../shared/t.adoc[]\n",
+    )
+    .unwrap();
+    fs::write(shared.join("t.adoc"), "include::deep/u.adoc[]\n").unwrap();
+    fs::write(shared.join("deep/u.adoc"), "One two three.\n").unwrap();
+    fs::write(book.join("notes/keep.adoc"), "x\n").unwrap();
+    git(&book, &["add", "-A", ".."]);
+    git(&book, &["commit", "-q", "-m", "nest"]);
+
+    fs::write(shared.join("deep/u.adoc"), "One two three four five.\n").unwrap();
+    let out = f.bart(&book).args(["diff", "a.adoc"]).assert().success();
+    out.stdout(predicate::str::contains("total: +2 words"))
+        .stderr(predicate::str::is_empty());
+}
+
+#[test]
+fn diff_leaves_excluded_pieces_out_of_the_total() {
+    let f = Fixture::new();
+    let book = committed_book(&f);
+    fs::write(
+        book.join("_book.toml"),
+        "pieces = [\"a.adoc\", \"b.adoc\", \"c.adoc\"]\nexclude = [\"a.adoc\"]\n",
+    )
+    .unwrap();
+    let v = f.json(&book, &["diff"]);
+    assert_eq!(v["pieces"][0]["state"], "newly-excluded");
+    assert_eq!(v["change"], -3);
+}
+
+#[test]
+fn diff_needs_a_commit() {
+    let f = Fixture::new();
+    git(&f.novel(), &["init", "-q"]);
+    f.bart(&f.novel())
+        .arg("diff")
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("no commits yet"));
+}

@@ -4,6 +4,7 @@ pub mod build;
 pub mod check;
 pub mod cli;
 pub mod config;
+pub mod diff;
 pub mod edit;
 pub mod format;
 pub mod init;

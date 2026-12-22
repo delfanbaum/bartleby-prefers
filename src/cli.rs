@@ -10,6 +10,7 @@ use serde::Serialize;
 use crate::build;
 use crate::check::{self, ProjectCheck, Severity};
 use crate::config::{self, BuildConfig, OutputFormat, ResolvedBuild};
+use crate::diff::{self, State};
 use crate::edit;
 use crate::format::MetaKey;
 use crate::init;
@@ -75,6 +76,14 @@ pub enum Command {
     },
     /// List the pieces in the current project
     List {
+        /// Print machine-readable JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show how word counts have changed since the last git commit
+    Diff {
+        /// Pieces to compare (default: every piece that changed)
+        pieces: Vec<String>,
         /// Print machine-readable JSON
         #[arg(long)]
         json: bool,
@@ -186,6 +195,15 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
             Location::Project(root) => project_status(&mut out, &load(root)?, *json),
         },
         Command::List { json } => list(&mut out, &load(&project_root(&location)?)?, *json),
+        Command::Diff { pieces, json } => {
+            let project = load(&project_root(&location)?)?;
+            let selected = pieces
+                .iter()
+                .map(|p| project.find_piece(p, &start))
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(anyhow::Error::msg)?;
+            word_diff(&mut out, &project, &selected, *json)
+        }
         Command::Exclude { piece } | Command::Include { piece } => {
             let excluded = matches!(command, Command::Exclude { .. });
             let mut project = load(&project_root(&location)?)?;
@@ -668,6 +686,76 @@ fn list(out: &mut impl Write, project: &Project, json: bool) -> Result<()> {
         report::count_against(r.words, project.target)
     )?;
     print_problems(out, project)
+}
+
+fn word_diff(
+    out: &mut impl Write,
+    project: &Project,
+    selected: &[usize],
+    json: bool,
+) -> Result<()> {
+    let report = diff::diff(project, selected)?;
+    for warning in &report.warnings {
+        eprintln!("warning: {warning}");
+    }
+    if json {
+        return print_json(out, &report);
+    }
+    if report.pieces.is_empty() {
+        writeln!(out, "No word count changes since the last commit.")?;
+        return Ok(());
+    }
+    let signed = |n: i64| {
+        let size = report::thousands(n.unsigned_abs() as usize);
+        match n {
+            0 => size,
+            n if n > 0 => format!("+{size}"),
+            _ => format!("-{size}"),
+        }
+    };
+    let mut rows = vec![vec![
+        "file".to_string(),
+        "HEAD".into(),
+        "now".into(),
+        "change".into(),
+    ]];
+    for p in &report.pieces {
+        // "-" for no piece on that side, "!" for one that couldn't be counted.
+        let side = |words: Option<usize>, absent: bool| match words {
+            Some(w) => report::thousands(w),
+            None if absent => "-".into(),
+            None => "!".into(),
+        };
+        let note = match p.state {
+            State::Kept => "",
+            State::New => "(new)",
+            State::Removed => "(removed)",
+            State::Excluded => "(excluded)",
+            State::NewlyExcluded => "(newly excluded)",
+            State::NewlyIncluded => "(newly included)",
+        };
+        rows.push(vec![
+            p.file.clone(),
+            side(p.head, p.state == State::New),
+            side(p.now, p.state == State::Removed),
+            p.change.map_or_else(|| "!".into(), signed),
+            note.into(),
+        ]);
+    }
+    print_table(out, &rows)?;
+    let unit = if report.change.unsigned_abs() == 1 {
+        "word"
+    } else {
+        "words"
+    };
+    let caveat = if report.complete {
+        ""
+    } else {
+        " (not counting pieces marked !)"
+    };
+    writeln!(out)?;
+    writeln!(out, "total: {} {unit}{caveat}", signed(report.change))?;
+    Ok(())
 }
 
 fn exclude(
