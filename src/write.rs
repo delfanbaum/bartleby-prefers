@@ -65,6 +65,12 @@ impl ProjectLock {
         match file.try_lock() {
             Ok(()) => Ok(ProjectLock { _file: file }),
             Err(fs::TryLockError::WouldBlock) => Err(WriteError::ProjectLocked),
+            // WASI has no file locks, so writes there go ahead without one.
+            Err(fs::TryLockError::Error(e))
+                if cfg!(target_family = "wasm") && e.kind() == std::io::ErrorKind::Unsupported =>
+            {
+                Ok(ProjectLock { _file: file })
+            }
             Err(fs::TryLockError::Error(e)) => Err(io_err(&path)(e)),
         }
     }
@@ -127,9 +133,12 @@ pub fn atomic_write(
     if let Some(src) = perms_from
         && let Ok(meta) = fs::metadata(src)
     {
-        tmp.as_file()
-            .set_permissions(meta.permissions())
-            .map_err(io_err(path))?;
+        match tmp.as_file().set_permissions(meta.permissions()) {
+            // WASI has no file permissions to carry over.
+            Err(e)
+                if cfg!(target_family = "wasm") && e.kind() == std::io::ErrorKind::Unsupported => {}
+            other => other.map_err(io_err(path))?,
+        }
     }
     tmp.as_file().sync_all().map_err(io_err(path))?;
     tmp.persist(path).map_err(|e| io_err(path)(e.error))?;

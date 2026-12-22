@@ -9,6 +9,25 @@ manifest per project, plus a few metadata lines in each piece.
 
 Still early: this is Milestone 1 (overview, status, counts), released as the 0.1.x versions.
 
+## Building without the TUI
+
+The TUI is the `tui` feature, on by default. Leave it out for a smaller, command-line only
+`bart`, where running it with no command shows the status:
+
+```
+cargo build --release --no-default-features
+```
+
+That is also how to build for [a-Shell](https://holzschu.github.io/a-Shell_iOS/) on iOS:
+
+```
+rustup target add wasm32-wasip1
+cargo build --release --no-default-features --target wasm32-wasip1
+```
+
+Under WASI, `bart build` and `bart diff` don't work, `include::` directives aren't resolved (so
+included text isn't counted), and writes are made without the project lock.
+
 ## Usage
 
 ```

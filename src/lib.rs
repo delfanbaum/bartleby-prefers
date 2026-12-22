@@ -12,6 +12,7 @@ pub mod manifest;
 pub mod project;
 pub mod report;
 pub mod status;
+#[cfg(feature = "tui")]
 pub mod tui;
 pub mod workspace;
 pub mod write;

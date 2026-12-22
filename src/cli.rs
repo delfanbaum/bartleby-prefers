@@ -26,7 +26,14 @@ use crate::write::WriteOutcome;
     version,
     about = "Keep track of long-form writing projects kept in plain text."
 )]
-#[command(after_help = "Run with no command to open the TUI.")]
+#[cfg_attr(
+    feature = "tui",
+    command(after_help = "Run with no command to open the TUI.")
+)]
+#[cfg_attr(
+    not(feature = "tui"),
+    command(after_help = "Run with no command to show the status.")
+)]
 pub struct Cli {
     /// Run as if bart were started in DIR
     #[arg(short = 'C', long = "dir", global = true, value_name = "DIR")]

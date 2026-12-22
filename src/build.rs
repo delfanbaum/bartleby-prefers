@@ -35,6 +35,11 @@ pub struct BuildOutput {
 
 /// Builds the project. Pieces always come out in manifest order.
 pub fn build(project: &Project, request: &BuildRequest) -> Result<BuildOutput> {
+    // Pieces are combined with `include::`, and asciidocr can't resolve includes under WASI: it
+    // would write a document with the text missing.
+    if cfg!(target_family = "wasm") {
+        bail!("bart build doesn't work under WASI yet");
+    }
     let selected = select(project, request)?;
     for &i in &selected {
         let piece = &project.pieces[i];
@@ -141,15 +146,16 @@ fn render_and_write(
     title_page: bool,
     name: &str,
 ) -> Result<BuildOutput> {
-    // The combined document lives in a temp folder, so it never lands among the pieces.
-    let scratch = tempfile::tempdir().context("cannot make a temporary folder")?;
+    let dir = project.root.join(&config.output);
+    std::fs::create_dir_all(&dir).with_context(|| format!("cannot create {}", dir.display()))?;
+    // The combined document lives in a temp folder, so it never lands among the pieces. The folder
+    // goes inside the output folder because WASI has no system temp folder.
+    let scratch = tempfile::tempdir_in(&dir).context("cannot make a temporary folder")?;
     let origin = scratch.path().join("combined.adoc");
     let Rendered { bytes, warnings } = project
         .format()
         .render(&origin, text, config.format, title_page)
         .map_err(anyhow::Error::msg)?;
-    let dir = project.root.join(&config.output);
-    std::fs::create_dir_all(&dir).with_context(|| format!("cannot create {}", dir.display()))?;
     let path = dir.join(name);
     write::atomic_write(&path, &bytes, None)?;
     Ok(BuildOutput {
