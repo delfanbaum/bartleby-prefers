@@ -262,11 +262,76 @@ fn parse_entry(line: &str) -> Option<(&str, &str)> {
     Some((name, after))
 }
 
+/// The first line at or after `i` that isn't blank or part of a comment.
+fn skip_blanks_and_comments(lines: &[&str], mut i: usize) -> usize {
+    while i < lines.len() {
+        let line = content(lines[i]).trim_end();
+        if line.len() >= 4 && line.bytes().all(|b| b == b'/') {
+            // A comment block; unclosed, it runs to the end.
+            let close = lines[i + 1..]
+                .iter()
+                .position(|l| content(l).trim_end() == line);
+            i = close.map_or(lines.len(), |at| i + at + 2);
+        } else if is_blank(lines[i]) || is_line_comment(lines[i]) {
+            i += 1;
+        } else {
+            break;
+        }
+    }
+    i
+}
+
+fn is_block_attributes(line: &str) -> bool {
+    let line = content(line).trim_end();
+    line.starts_with('[') && line.ends_with(']')
+}
+
+/// The attribute entry starting at line `start`, if there is one.
+fn read_entry(lines: &[&str], start: usize) -> Option<Entry> {
+    let (name, raw) = parse_entry(lines[start])?;
+    let mut value = String::new();
+    let mut part = raw.trim();
+    let mut i = start + 1;
+    // A value ending in ` \` continues on the next line.
+    while let Some(stripped) = part.strip_suffix('\\').filter(|_| i < lines.len()) {
+        let stripped = stripped.trim_end();
+        let stripped = stripped.strip_suffix(" +").unwrap_or(stripped);
+        value.push_str(stripped.trim_end());
+        value.push(' ');
+        part = content(lines[i]).trim();
+        i += 1;
+    }
+    value.push_str(part);
+    Some(Entry {
+        name: name.to_ascii_lowercase(),
+        value: value.trim().to_string(),
+        start,
+        end: i,
+    })
+}
+
 fn scan_header(lines: &[&str]) -> Header {
     let n = lines.len();
-    let mut i = 0;
-    while i < n && (is_blank(lines[i]) || is_line_comment(lines[i])) {
-        i += 1;
+    // What can sit above a title: blank lines, comments, block attributes such as
+    // `[dedication]` or `[[an-anchor]]`, and attribute entries.
+    let mut entries = Vec::new();
+    let mut i = skip_blanks_and_comments(lines, 0);
+    let start = i;
+    while i < n && !content(lines[i]).starts_with("= ") {
+        if is_block_attributes(lines[i]) {
+            i += 1;
+        } else if let Some(entry) = read_entry(lines, i) {
+            i = entry.end;
+            entries.push(entry);
+        } else {
+            break;
+        }
+        i = skip_blanks_and_comments(lines, i);
+    }
+    // With no title after them, those lines are not a title's preamble.
+    if !(i < n && content(lines[i]).starts_with("= ")) {
+        i = start;
+        entries.clear();
     }
 
     let mut has_title = false;
@@ -288,42 +353,25 @@ fn scan_header(lines: &[&str]) -> Header {
     }
     let after_title = i;
 
-    let mut entries = Vec::new();
+    let preamble = entries.len();
     while i < n {
-        let line = lines[i];
-        if is_blank(line) {
+        if is_blank(lines[i]) {
             break;
         }
-        if is_line_comment(line) {
+        if is_line_comment(lines[i]) {
             i += 1;
             continue;
         }
-        let Some((name, raw)) = parse_entry(line) else {
+        let Some(entry) = read_entry(lines, i) else {
             break;
         };
-        let start = i;
-        let mut value = String::new();
-        let mut part = raw.trim();
-        i += 1;
-        // A value ending in ` \` continues on the next line.
-        while let Some(stripped) = part.strip_suffix('\\').filter(|_| i < n) {
-            let stripped = stripped.trim_end();
-            let stripped = stripped.strip_suffix(" +").unwrap_or(stripped);
-            value.push_str(stripped.trim_end());
-            value.push(' ');
-            part = content(lines[i]).trim();
-            i += 1;
-        }
-        value.push_str(part);
-        entries.push(Entry {
-            name: name.to_ascii_lowercase(),
-            value: value.trim().to_string(),
-            start,
-            end: i,
-        });
+        i = entry.end;
+        entries.push(entry);
     }
 
-    let insert_at = match entries.last() {
+    // New entries go below the title, never above it.
+    let below_title = if has_title { preamble } else { 0 };
+    let insert_at = match entries[below_title..].last() {
         Some(last) => Some(last.end),
         None if has_title => Some(after_title),
         None => None,
@@ -656,6 +704,42 @@ mod tests {
                 "include not found: missing.adoc (line 3)",
                 "include not found: nested.adoc (line 2 of inc.adoc)",
             ]
+        );
+    }
+
+    #[test]
+    fn metadata_goes_below_a_title_with_block_attributes() {
+        for above in [
+            "[dedication]\n",
+            "[[ded]]\n[dedication]\n\n",
+            "////\nnote\n////\n[dedication]\n",
+            ":toc:\n[dedication]\n",
+        ] {
+            let source = format!("{above}= Dedication\n\nFor Sam.\n");
+            let set = AsciiDoc.set_metadata(&source, MetaKey::Status, "done");
+            assert_eq!(
+                set,
+                format!("{above}= Dedication\n:status: done\n\nFor Sam.\n")
+            );
+            assert_eq!(AsciiDoc.read_metadata(&set).status.as_deref(), Some("done"));
+        }
+    }
+
+    #[test]
+    fn a_heading_after_a_block_is_not_a_title() {
+        let source = "[quote]\n____\nHope.\n____\n\n= Later\n";
+        assert_eq!(
+            AsciiDoc.set_metadata(source, MetaKey::Status, "done"),
+            format!(":status: done\n\n{source}")
+        );
+    }
+
+    #[test]
+    fn an_entry_written_above_the_title_is_replaced_in_place() {
+        let source = ":status: done\n\n[dedication]\n= Dedication\n";
+        assert_eq!(
+            AsciiDoc.set_metadata(source, MetaKey::Status, "revision"),
+            source.replace("done", "revision")
         );
     }
 }
