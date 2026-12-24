@@ -317,7 +317,8 @@ pub fn reordered(text: &str, file: &str, place: Place) -> Result<String, String>
         return Ok(text.to_string());
     }
 
-    let raw = |s: Option<&toml_edit::RawString>| s.and_then(|s| s.as_str()).unwrap_or("").to_string();
+    let raw =
+        |s: Option<&toml_edit::RawString>| s.and_then(|s| s.as_str()).unwrap_or("").to_string();
     let mut values: Vec<Value> = arr.iter().cloned().collect();
     let prefixes: Vec<String> = values.iter().map(|v| raw(v.decor().prefix())).collect();
     let suffixes: Vec<String> = values.iter().map(|v| raw(v.decor().suffix())).collect();
@@ -556,7 +557,12 @@ doctype = "book"
 
     #[test]
     fn reordering_without_a_trailing_comma() {
-        let out = reordered("pieces = [\n  \"a\",\n  \"b\" # end\n]\n", "b", Place::Before("a")).unwrap();
+        let out = reordered(
+            "pieces = [\n  \"a\",\n  \"b\" # end\n]\n",
+            "b",
+            Place::Before("a"),
+        )
+        .unwrap();
         assert_eq!(out, "pieces = [\n  \"b\", # end\n  \"a\",\n]\n");
     }
 

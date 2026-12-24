@@ -119,7 +119,8 @@ pub fn reorder(
     let path = project.root.join(MANIFEST_NAME);
     let outcome = update_file(&project.root, &path, |src| reordered(src, &file, place))?;
     if matches!(outcome, WriteOutcome::Written(_)) {
-        *project = Project::load(&project.root).map_err(|e| WriteError::Transform(e.to_string()))?;
+        *project =
+            Project::load(&project.root).map_err(|e| WriteError::Transform(e.to_string()))?;
     }
     Ok(outcome)
 }

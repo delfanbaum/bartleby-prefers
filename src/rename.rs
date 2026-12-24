@@ -13,9 +13,7 @@ use crate::diff::normalize;
 use crate::manifest::{MANIFEST_NAME, renamed};
 use crate::project::Project;
 use crate::workspace;
-use crate::write::{
-    ProjectLock, SIDE_FILE_MARKER, atomic_write, find_editor_lock, has_side_file,
-};
+use crate::write::{ProjectLock, SIDE_FILE_MARKER, atomic_write, find_editor_lock, has_side_file};
 
 #[derive(Debug)]
 pub struct Renamed {
@@ -153,7 +151,10 @@ fn destination(
     }) {
         // `02.the-house` is a name with a dot in it, not an extension.
         if let Some(ext) = from.extension() {
-            let mut name = to.file_name().context("the new name has no file name")?.to_owned();
+            let mut name = to
+                .file_name()
+                .context("the new name has no file name")?
+                .to_owned();
             name.push(".");
             name.push(ext);
             to.set_file_name(name);
@@ -351,10 +352,7 @@ mod tests {
         let text = "include::../a.adoc[leveloffset=+1]\r\n// include::../a.adoc[]\n\
                     include::other.adoc[]\ninclude::{dir}/a.adoc[]";
         let (out, warnings) = run(text, "/p/a.adoc", "/p/parts/b.adoc", "/p/s/x.adoc");
-        assert_eq!(
-            out,
-            text.replacen("../a.adoc", "../parts/b.adoc", 1)
-        );
+        assert_eq!(out, text.replacen("../a.adoc", "../parts/b.adoc", 1));
         assert_eq!(warnings.len(), 1);
     }
 
