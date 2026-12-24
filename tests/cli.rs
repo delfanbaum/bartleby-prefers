@@ -1187,4 +1187,20 @@ fn note_writes_a_side_file_when_the_piece_is_open() {
     assert_eq!(fs::read_to_string(&piece).unwrap(), before);
     let side = fs::read_to_string(f.novel().join("01-arrival.bart.swap.adoc")).unwrap();
     assert!(side.ends_with("// bart-next: later\n"));
+
+    // A second change leaves the first one waiting.
+    f.bart(&f.novel())
+        .args(["note", "01-arrival.adoc", "later still"])
+        .assert()
+        .code(3)
+        .stderr(predicate::str::contains("01-arrival.bart.swap.2.adoc"));
+    let first = fs::read_to_string(f.novel().join("01-arrival.bart.swap.adoc")).unwrap();
+    assert_eq!(first, side);
+    let second = fs::read_to_string(f.novel().join("01-arrival.bart.swap.2.adoc")).unwrap();
+    assert!(second.ends_with("// bart-next: later still\n"));
+    f.bart(&f.novel())
+        .arg("check")
+        .assert()
+        .code(1)
+        .stdout(predicate::str::contains("01-arrival.bart.swap.2.adoc: left over"));
 }

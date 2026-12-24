@@ -2,7 +2,8 @@
 //!
 //! - Every write is atomic: a temp file in the same folder, synced, then renamed over the target.
 //! - Before replacing a piece, editor lock/swap files are checked. If the piece is open, the new
-//!   version goes to a side file (`name.bart.swap.ext`) and the original is left alone.
+//!   version goes to a side file (`name.bart.swap.ext`) and the original is left alone. A side
+//!   file already waiting there is never overwritten: the next one is `name.bart.swap.2.ext`.
 //! - A project-level lock (`.bart.lock`, an OS advisory lock) keeps two `bart` processes from
 //!   writing the same project at once. The OS releases it if the process dies, so it never
 //!   goes stale.
@@ -90,8 +91,10 @@ pub fn update_file(
         return Ok(WriteOutcome::Unchanged(path.to_path_buf()));
     }
     if let Some(editor_lock) = find_editor_lock(path) {
-        let side = side_file_path(path);
-        atomic_write(&side, updated.as_bytes(), Some(path))?;
+        let (side, waiting) = choose_side_file(path, updated.as_bytes())?;
+        if !waiting {
+            atomic_write(&side, updated.as_bytes(), Some(path))?;
+        }
         return Ok(WriteOutcome::SideFile {
             original: path.to_path_buf(),
             side,
@@ -102,15 +105,62 @@ pub fn update_file(
     Ok(WriteOutcome::Written(path.to_path_buf()))
 }
 
-/// `02-the-house.adoc` → `02-the-house.bart.swap.adoc`
-pub fn side_file_path(path: &Path) -> PathBuf {
+/// Where to put `contents`, a new version of `path` that can't be written to it. Side files
+/// already there hold changes nobody has reconciled, so the new one is numbered after the
+/// latest of them. `true` means the latest already holds exactly `contents`.
+fn choose_side_file(path: &Path, contents: &[u8]) -> Result<(PathBuf, bool), WriteError> {
+    let first = side_file_path(path, 1);
+    let dir = first
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut latest = 0;
+    for entry in fs::read_dir(dir).map_err(io_err(dir))? {
+        let name = entry.map_err(io_err(dir))?.file_name();
+        if let Some(n) = side_file_number(path, &name.to_string_lossy()) {
+            latest = latest.max(n);
+        }
+    }
+    if latest > 0 {
+        let side = side_file_path(path, latest);
+        if fs::read(&side).is_ok_and(|held| held == contents) {
+            return Ok((side, true));
+        }
+    }
+    Ok((side_file_path(path, latest.saturating_add(1)), false))
+}
+
+/// The number of the side file of `path` called `name`, if it is one.
+fn side_file_number(path: &Path, name: &str) -> Option<u32> {
+    let file_name = |n| {
+        side_file_path(path, n)
+            .file_name()
+            .map(|f| f.to_string_lossy().into_owned())
+    };
+    if file_name(1)? == name {
+        return Some(1);
+    }
+    // The number sits where `file_name(2)` has its `2`.
+    let n = name
+        .split('.')
+        .rev()
+        .find_map(|part| part.parse::<u32>().ok())?;
+    (n > 1 && file_name(n)? == name).then_some(n)
+}
+
+/// `02-the-house.adoc` → `02-the-house.bart.swap.adoc`, then `02-the-house.bart.swap.2.adoc`
+pub fn side_file_path(path: &Path, number: u32) -> PathBuf {
     let stem = path
         .file_stem()
         .map(|s| s.to_string_lossy())
         .unwrap_or_default();
+    let marker = match number {
+        0 | 1 => SIDE_FILE_MARKER.to_string(),
+        n => format!("{SIDE_FILE_MARKER}.{n}"),
+    };
     let name = match path.extension() {
-        Some(ext) => format!("{stem}.{SIDE_FILE_MARKER}.{}", ext.to_string_lossy()),
-        None => format!("{stem}.{SIDE_FILE_MARKER}"),
+        Some(ext) => format!("{stem}.{marker}.{}", ext.to_string_lossy()),
+        None => format!("{stem}.{marker}"),
     };
     path.with_file_name(name)
 }
@@ -238,13 +288,44 @@ mod tests {
     #[test]
     fn side_file_keeps_extension() {
         assert_eq!(
-            side_file_path(Path::new("/p/02-the-house.adoc")),
+            side_file_path(Path::new("/p/02-the-house.adoc"), 1),
             PathBuf::from("/p/02-the-house.bart.swap.adoc")
         );
         assert_eq!(
-            side_file_path(Path::new("x.md")),
-            PathBuf::from("x.bart.swap.md")
+            side_file_path(Path::new("x.md"), 2),
+            PathBuf::from("x.bart.swap.2.md")
         );
+    }
+
+    #[test]
+    fn waiting_side_files_are_never_overwritten() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("part.2.adoc");
+        fs::write(&p, "text\n").unwrap();
+        fs::write(dir.path().join(".part.2.adoc.swp"), "").unwrap();
+        let add = |line: &str| {
+            let outcome = update_file(dir.path(), &p, |s| Ok(format!("{s}{line}\n"))).unwrap();
+            match outcome {
+                WriteOutcome::SideFile { side, .. } => {
+                    side.file_name().unwrap().to_string_lossy().into_owned()
+                }
+                other => panic!("{other:?}"),
+            }
+        };
+        let read = |name: &str| fs::read_to_string(dir.path().join(name)).unwrap();
+
+        assert_eq!(add("one"), "part.2.bart.swap.adoc");
+        assert_eq!(add("two"), "part.2.bart.swap.2.adoc");
+        // The same change again is already waiting.
+        assert_eq!(add("two"), "part.2.bart.swap.2.adoc");
+        assert_eq!(add("three"), "part.2.bart.swap.3.adoc");
+        assert_eq!(read("part.2.bart.swap.adoc"), "text\none\n");
+        assert_eq!(read("part.2.bart.swap.2.adoc"), "text\ntwo\n");
+
+        // Numbers keep rising past a gap, so they stay in the order the changes were made.
+        fs::remove_file(dir.path().join("part.2.bart.swap.adoc")).unwrap();
+        assert_eq!(add("four"), "part.2.bart.swap.4.adoc");
+        assert_eq!(read("part.2.adoc"), "text\n");
     }
 
     #[test]

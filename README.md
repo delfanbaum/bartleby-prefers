@@ -217,6 +217,9 @@ repository to be counted on the committed side.
   is, `bart` leaves the piece alone and writes its version next to it, as
   `name.bart.swap.adoc`. It tells you both paths so you can reconcile them by
   hand. From the CLI, this exits with code 3.
+  A side file still waiting there is never overwritten: the next one is
+  `name.bart.swap.2.adoc`, then `.3`, and so on. Each holds the piece as it was
+  when written, plus that one change, so reconcile all of them.
 - A hidden `.bart.lock` in the project root keeps two `bart` processes from
   writing at once. You can safely ignore it in git.
 
