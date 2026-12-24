@@ -25,7 +25,9 @@ impl Statuses {
             }
             // A status is written on one header line, and a trailing `\` would continue it.
             if name.contains(char::is_control) || name.ends_with('\\') {
-                return Err(format!("has a name that can't be written to a piece: {name:?}"));
+                return Err(format!(
+                    "has a name that can't be written to a piece: {name:?}"
+                ));
             }
             if out.parse(name).is_some() {
                 return Err(format!("lists `{name}` more than once"));
@@ -105,7 +107,10 @@ mod tests {
     #[test]
     fn keeps_custom_names_and_order() {
         let s = statuses(&["Idea", " first draft ", "sent"]).unwrap();
-        assert_eq!(s.iter().collect::<Vec<_>>(), ["Idea", "first draft", "sent"]);
+        assert_eq!(
+            s.iter().collect::<Vec<_>>(),
+            ["Idea", "first draft", "sent"]
+        );
         assert_eq!(s.parse("idea"), Some("Idea"));
         assert_eq!(s.first(), "Idea");
     }

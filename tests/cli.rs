@@ -1129,9 +1129,7 @@ fn a_project_can_have_its_own_statuses() {
             "use idea, drafting, revision or sent out",
         ));
 
-    f.bart(&f.novel())
-        .arg("status")
-        .assert()
-        .success()
-        .stdout(predicate::str::is_match("idea \\d+ · drafting \\d+ · revision \\d+ · sent out 1").unwrap());
+    f.bart(&f.novel()).arg("status").assert().success().stdout(
+        predicate::str::is_match("idea \\d+ · drafting \\d+ · revision \\d+ · sent out 1").unwrap(),
+    );
 }

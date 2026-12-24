@@ -133,7 +133,7 @@ fn draw_workspace(frame: &mut Frame, area: Rect, ws: &mut WorkspaceView) {
     )
     .header(
         Row::new(["project", "title", "type", "pieces", "status", "words"])
-        .style(Style::new().dim()),
+            .style(Style::new().dim()),
     )
     .row_highlight_style(selected_style())
     .column_spacing(2);
