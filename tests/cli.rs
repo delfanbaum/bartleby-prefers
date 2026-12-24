@@ -1202,5 +1202,7 @@ fn note_writes_a_side_file_when_the_piece_is_open() {
         .arg("check")
         .assert()
         .code(1)
-        .stdout(predicate::str::contains("01-arrival.bart.swap.2.adoc: left over"));
+        .stdout(predicate::str::contains(
+            "01-arrival.bart.swap.2.adoc: left over",
+        ));
 }
