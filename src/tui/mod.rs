@@ -11,6 +11,7 @@ use ratatui::widgets::TableState;
 
 use crate::edit;
 use crate::format::MetaKey;
+use crate::manifest::Place;
 use crate::project::Project;
 use crate::report::{self, TreeRow, WorkspaceReport};
 use crate::workspace::Location;
@@ -187,9 +188,34 @@ impl App {
                     self.set(i, MetaKey::Status, &status);
                 }
             }
+            KeyCode::Char('J') => self.shift(1),
+            KeyCode::Char('K') => self.shift(-1),
             KeyCode::Char('d') => self.start_input(MetaKey::Description),
             KeyCode::Char('t') => self.start_input(MetaKey::Target),
             _ => {}
+        }
+    }
+
+    /// Moves the selected piece up or down the project's order, keeping it selected.
+    fn shift(&mut self, dir: isize) {
+        let Some(pv) = self.project.as_mut() else {
+            return;
+        };
+        let Some(i) = pv.state.selected() else {
+            return;
+        };
+        let Some(to) = i
+            .checked_add_signed(dir)
+            .filter(|&to| to < pv.project.pieces.len())
+        else {
+            return;
+        };
+        match edit::reorder(&mut pv.project, i, Place::At(to)) {
+            Ok(outcome @ crate::write::WriteOutcome::SideFile { .. }) => {
+                self.warn(edit::describe_short(&outcome, "order"))
+            }
+            Ok(_) => pv.state.select(Some(to)),
+            Err(e) => self.warn(e.to_string()),
         }
     }
 

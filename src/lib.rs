@@ -10,6 +10,7 @@ pub mod format;
 pub mod init;
 pub mod manifest;
 pub mod project;
+pub mod rename;
 pub mod report;
 pub mod status;
 #[cfg(feature = "tui")]

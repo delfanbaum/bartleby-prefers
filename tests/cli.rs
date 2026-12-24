@@ -1206,3 +1206,83 @@ fn note_writes_a_side_file_when_the_piece_is_open() {
             "01-arrival.bart.swap.2.adoc: left over",
         ));
 }
+
+#[test]
+fn reorder_changes_only_the_manifest() {
+    let f = Fixture::new();
+    let order = |f: &Fixture| -> Vec<String> {
+        f.json(&f.novel(), &["list"])["pieces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["file"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let before = order(&f);
+    f.bart(&f.novel())
+        .args(["reorder", "04-tide.adoc", "--to", "1"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("number 1 of"));
+    assert_eq!(order(&f)[0], "04-tide.adoc");
+    f.bart(&f.novel())
+        .args(["reorder", "04-tide.adoc", "--after", "03-cut-dream.adoc"])
+        .assert()
+        .success();
+    assert_eq!(order(&f), before);
+    f.bart(&f.novel())
+        .args(["reorder", "04-tide.adoc", "--to", "99"])
+        .assert()
+        .failure();
+    f.bart(&f.novel())
+        .args(["reorder", "04-tide.adoc"])
+        .assert()
+        .failure();
+}
+
+#[test]
+fn rename_updates_the_manifest_and_includes() {
+    let f = Fixture::new();
+    let novel = f.novel();
+    fs::write(novel.join("sketches/all.adoc"), "include::../01-arrival.adoc[]\n").unwrap();
+    let text = fs::read_to_string(novel.join("01-arrival.adoc")).unwrap();
+
+    f.bart(&novel)
+        .args(["rename", "01-arrival.adoc", "part-one/01-landing"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("sketches/all.adoc"));
+    assert!(!novel.join("01-arrival.adoc").exists());
+    assert!(novel.join("part-one/01-landing.adoc").is_file());
+    assert_eq!(
+        fs::read_to_string(novel.join("sketches/all.adoc")).unwrap(),
+        "include::../part-one/01-landing.adoc[]\n"
+    );
+    assert!(text.len() <= fs::read_to_string(novel.join("part-one/01-landing.adoc")).unwrap().len());
+    let list = f.json(&novel, &["list"]);
+    assert_eq!(list["pieces"][0]["file"], "part-one/01-landing.adoc");
+}
+
+#[test]
+fn rename_refuses_rather_than_overwrite_or_half_finish() {
+    let f = Fixture::new();
+    let novel = f.novel();
+    let manifest = fs::read_to_string(novel.join("_book.toml")).unwrap();
+    for target in ["02-the-house.adoc", "../elsewhere", "_notes.adoc", "build/x"] {
+        f.bart(&novel)
+            .args(["rename", "01-arrival.adoc", target])
+            .assert()
+            .failure();
+    }
+    // An open file that includes the piece stops the whole rename.
+    fs::write(novel.join("sketches/all.adoc"), "include::../01-arrival.adoc[]\n").unwrap();
+    fs::write(novel.join("sketches/.all.adoc.swp"), "").unwrap();
+    f.bart(&novel)
+        .args(["rename", "01-arrival.adoc", "landing"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("nothing was changed"));
+    assert!(novel.join("01-arrival.adoc").is_file());
+    assert!(!novel.join("landing.adoc").exists());
+    assert_eq!(fs::read_to_string(novel.join("_book.toml")).unwrap(), manifest);
+}

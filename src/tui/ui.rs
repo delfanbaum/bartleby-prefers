@@ -341,7 +341,7 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
             n => format!("1-{n}"),
         };
         format!(
-            "j/k move · s cycle status · {numbers} set status · d description · t target · r reload · {back}q quit"
+            "j/k move · J/K reorder · s cycle status · {numbers} set status · d description · t target · r reload · {back}q quit"
         )
     } else {
         "j/k move · enter open · r reload · q quit".to_string()

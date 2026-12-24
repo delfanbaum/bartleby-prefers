@@ -130,6 +130,19 @@ fn choose_side_file(path: &Path, contents: &[u8]) -> Result<(PathBuf, bool), Wri
     Ok((side_file_path(path, latest.saturating_add(1)), false))
 }
 
+/// Whether a side file of `path` is waiting to be reconciled.
+pub fn has_side_file(path: &Path) -> bool {
+    let dir = path
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    fs::read_dir(dir).is_ok_and(|entries| {
+        entries
+            .filter_map(|e| e.ok())
+            .any(|e| side_file_number(path, &e.file_name().to_string_lossy()).is_some())
+    })
+}
+
 /// The number of the side file of `path` called `name`, if it is one.
 fn side_file_number(path: &Path, name: &str) -> Option<u32> {
     let file_name = |n| {

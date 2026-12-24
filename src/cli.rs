@@ -14,7 +14,8 @@ use crate::diff::{self, State};
 use crate::edit;
 use crate::format::MetaKey;
 use crate::init;
-use crate::manifest::MANIFEST_NAME;
+use crate::manifest::{MANIFEST_NAME, Place};
+use crate::rename;
 use crate::project::{Project, Rollup};
 use crate::report::{self, ProjectSummary, TreeRow};
 use crate::workspace::{self, Location};
@@ -104,6 +105,28 @@ pub enum Command {
         /// Print the notes as machine-readable JSON
         #[arg(long, conflicts_with = "text")]
         json: bool,
+    },
+    /// Move a piece to another place in the project's order
+    #[command(group(clap::ArgGroup::new("place").required(true).args(["to", "before", "after"])))]
+    Reorder {
+        /// The piece: its manifest entry, a path to it, or its file name
+        piece: String,
+        /// Its new number, as `list` counts them (from 1)
+        #[arg(long, value_name = "N")]
+        to: Option<usize>,
+        /// Put it before this piece
+        #[arg(long, value_name = "PIECE")]
+        before: Option<String>,
+        /// Put it after this piece
+        #[arg(long, value_name = "PIECE")]
+        after: Option<String>,
+    },
+    /// Rename or move a piece, updating the manifest and `include::` lines
+    Rename {
+        /// The piece: its manifest entry, a path to it, or its file name
+        piece: String,
+        /// The new name or path. A folder keeps the file name; no extension keeps the old one
+        new: String,
     },
     /// Leave a piece out of counts and builds (it stays listed)
     Exclude {
@@ -224,6 +247,30 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
         Command::Note { piece, text, json } => {
             let mut project = load(&project_root(&location)?)?;
             note(&mut out, &mut project, &start, piece, text, *json)
+        }
+        Command::Reorder {
+            piece,
+            to,
+            before,
+            after,
+        } => {
+            let mut project = load(&project_root(&location)?)?;
+            reorder(&mut out, &mut project, &start, piece, *to, before, after)
+        }
+        Command::Rename { piece, new } => {
+            let mut project = load(&project_root(&location)?)?;
+            let index = project
+                .find_piece(piece, &start)
+                .map_err(anyhow::Error::msg)?;
+            let done = rename::rename(&mut project, index, new, &start)?;
+            for warning in &done.warnings {
+                eprintln!("warning: {warning}");
+            }
+            writeln!(out, "Renamed {} to {}", done.old, done.new)?;
+            if !done.updated.is_empty() {
+                writeln!(out, "Updated includes in {}", done.updated.join(", "))?;
+            }
+            Ok(())
         }
         Command::Exclude { piece } | Command::Include { piece } => {
             let excluded = matches!(command, Command::Exclude { .. });
@@ -784,6 +831,55 @@ fn word_diff(
     };
     writeln!(out)?;
     writeln!(out, "total: {} {unit}{caveat}", signed(report.change))?;
+    Ok(())
+}
+
+fn reorder(
+    out: &mut impl Write,
+    project: &mut Project,
+    cwd: &Path,
+    piece: &str,
+    to: Option<usize>,
+    before: &Option<String>,
+    after: &Option<String>,
+) -> Result<()> {
+    let find = |query: &str| {
+        project
+            .find_piece(query, cwd)
+            .map(|i| (i, project.pieces[i].file.clone()))
+            .map_err(anyhow::Error::msg)
+    };
+    let (index, file) = find(piece)?;
+    let other = before
+        .as_deref()
+        .or(after.as_deref())
+        .map(find)
+        .transpose()?;
+    let place = match (to, &other) {
+        (Some(n), _) if (1..=project.pieces.len()).contains(&n) => Place::At(n - 1),
+        (Some(n), _) => bail!("there is no place {n}: use 1 to {}", project.pieces.len()),
+        (None, Some((_, name))) if before.is_some() => Place::Before(name),
+        (None, Some((_, name))) => Place::After(name),
+        (None, None) => bail!("say where: --to, --before or --after"),
+    };
+    let outcome = edit::reorder(project, index, place)?;
+    let number = project
+        .pieces
+        .iter()
+        .position(|p| p.file == file)
+        .map_or(0, |i| i + 1);
+    match outcome {
+        WriteOutcome::SideFile { .. } => {
+            eprintln!("{}", edit::describe(&outcome, "order"));
+            std::process::exit(3);
+        }
+        WriteOutcome::Unchanged(_) => writeln!(out, "{file} is already there")?,
+        WriteOutcome::Written(_) => writeln!(
+            out,
+            "{file} is now number {number} of {}",
+            project.pieces.len()
+        )?,
+    }
     Ok(())
 }
 

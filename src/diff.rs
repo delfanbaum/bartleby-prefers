@@ -280,7 +280,7 @@ impl Head {
 }
 
 /// Removes `.` and `..` without touching the disk. `None` if the path climbs above its start.
-fn normalize(path: &Path) -> Option<PathBuf> {
+pub(crate) fn normalize(path: &Path) -> Option<PathBuf> {
     let mut out = PathBuf::new();
     for part in path.components() {
         match part {

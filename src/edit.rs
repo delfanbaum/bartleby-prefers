@@ -1,7 +1,7 @@
 //! Changes to pieces. Every change goes through `write::update_file`.
 
 use crate::format::MetaKey;
-use crate::manifest::{MANIFEST_NAME, with_excluded, without_piece};
+use crate::manifest::{MANIFEST_NAME, Place, reordered, with_excluded, without_piece};
 use crate::project::Project;
 use crate::status::Statuses;
 use crate::write::{WriteError, WriteOutcome, update_file};
@@ -104,6 +104,22 @@ pub fn set_excluded(
         }
     } else {
         project.manifest.exclude.retain(|e| *e != file);
+    }
+    Ok(outcome)
+}
+
+/// Moves piece `index` to `place` in the manifest's order, then reloads the project. Only the
+/// manifest changes. If it's open in an editor, the order on disk (and here) stays as it was.
+pub fn reorder(
+    project: &mut Project,
+    index: usize,
+    place: Place,
+) -> Result<WriteOutcome, WriteError> {
+    let file = project.pieces[index].file.clone();
+    let path = project.root.join(MANIFEST_NAME);
+    let outcome = update_file(&project.root, &path, |src| reordered(src, &file, place))?;
+    if matches!(outcome, WriteOutcome::Written(_)) {
+        *project = Project::load(&project.root).map_err(|e| WriteError::Transform(e.to_string()))?;
     }
     Ok(outcome)
 }

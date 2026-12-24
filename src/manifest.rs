@@ -275,6 +275,163 @@ pub fn without_piece(text: &str, file: &str) -> Result<String, String> {
     Ok(doc.to_string())
 }
 
+/// Where `reordered` puts a piece.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place<'a> {
+    /// At this index in `pieces`, counting from 0. Past the end means last.
+    At(usize),
+    Before(&'a str),
+    After(&'a str),
+}
+
+/// Returns the manifest text with `file` moved to `place` in `pieces`. Comments move with the
+/// entry they're beside or above. The text comes back unchanged if the order wouldn't change.
+pub fn reordered(text: &str, file: &str, place: Place) -> Result<String, String> {
+    let mut doc: DocumentMut = text
+        .parse()
+        .map_err(|e: toml_edit::TomlError| e.message().to_string())?;
+    let unlisted = |name: &str| format!("`{name}` is not listed under `pieces`");
+    let arr = doc
+        .get_mut("pieces")
+        .and_then(Item::as_array_mut)
+        .ok_or_else(|| unlisted(file))?;
+    let index_of = |arr: &Array, name: &str| {
+        arr.iter()
+            .position(|v| v.as_str() == Some(name))
+            .ok_or_else(|| unlisted(name))
+    };
+    let from = index_of(arr, file)?;
+    let to = match place {
+        Place::At(i) => i.min(arr.len() - 1),
+        // Indexes as they are once `file` has been taken out.
+        Place::Before(other) | Place::After(other) => {
+            if other == file {
+                return Ok(text.to_string());
+            }
+            let at = index_of(arr, other)?;
+            let at = if at > from { at - 1 } else { at };
+            at + usize::from(matches!(place, Place::After(_)))
+        }
+    };
+    if to == from {
+        return Ok(text.to_string());
+    }
+
+    let raw = |s: Option<&toml_edit::RawString>| s.and_then(|s| s.as_str()).unwrap_or("").to_string();
+    let mut values: Vec<Value> = arr.iter().cloned().collect();
+    let prefixes: Vec<String> = values.iter().map(|v| raw(v.decor().prefix())).collect();
+    let suffixes: Vec<String> = values.iter().map(|v| raw(v.decor().suffix())).collect();
+    let trailing = arr.trailing().as_str().unwrap_or("").to_string();
+    let multiline = prefixes
+        .iter()
+        .chain(&suffixes)
+        .chain([&trailing])
+        .any(|s| s.contains('\n'));
+
+    if !multiline {
+        // Spacing belongs to the position.
+        let value = values.remove(from);
+        values.insert(to, value);
+        for (i, v) in values.iter_mut().enumerate() {
+            v.decor_mut().set_prefix(prefixes[i].clone());
+            v.decor_mut().set_suffix(suffixes[i].clone());
+        }
+    } else {
+        // A comment on an entry's line is stored with whatever follows the entry: the next
+        // entry's prefix, or for the last one the array's trailing text (or its own suffix,
+        // with no trailing comma). Take each entry apart into what's on its line and above it.
+        let split = |s: &str| {
+            let at = s.find('\n').unwrap_or(s.len());
+            (s[..at].to_string(), s[at..].to_string())
+        };
+        let last = values.len() - 1;
+        let (last_line, closing) = if arr.trailing_comma() {
+            split(&trailing)
+        } else {
+            let (line, rest) = split(&suffixes[last]);
+            (line, rest + &trailing)
+        };
+        let (opening, first_above) = split(&prefixes[0]);
+        // A first entry on the bracket's line has no line break to split on.
+        let (opening, first_above) = if first_above.is_empty() {
+            (String::new(), opening)
+        } else {
+            (opening, first_above)
+        };
+        let mut entries: Vec<(String, Value, String)> = Vec::new();
+        for (i, v) in values.into_iter().enumerate() {
+            let above = if i == 0 {
+                first_above.clone()
+            } else {
+                split(&prefixes[i]).1
+            };
+            let above = if above.is_empty() {
+                prefixes[i].clone()
+            } else {
+                above
+            };
+            let beside = if i == last {
+                last_line.clone()
+            } else {
+                let (head, rest) = split(&prefixes[i + 1]);
+                if rest.is_empty() { String::new() } else { head }
+            };
+            entries.push((above, v, beside));
+        }
+        let entry = entries.remove(from);
+        entries.insert(to, entry);
+
+        let mut before = opening;
+        values = Vec::new();
+        for (above, mut v, beside) in entries {
+            // Nothing may follow a comment on the same line.
+            let line_break = if before.contains('#') && !above.starts_with('\n') {
+                "\n  "
+            } else {
+                ""
+            };
+            v.decor_mut()
+                .set_prefix(format!("{before}{line_break}{above}"));
+            v.decor_mut().set_suffix("");
+            values.push(v);
+            before = beside;
+        }
+        let closing = if closing.starts_with('\n') {
+            closing
+        } else {
+            format!("\n{closing}")
+        };
+        arr.set_trailing(format!("{before}{closing}"));
+        arr.set_trailing_comma(true);
+    }
+
+    arr.clear();
+    for v in values {
+        arr.push_formatted(v);
+    }
+    Ok(doc.to_string())
+}
+
+/// Returns the manifest text with every `old` entry in `pieces` and `exclude` renamed to `new`.
+/// Comments and layout are kept.
+pub fn renamed(text: &str, old: &str, new: &str) -> Result<String, String> {
+    let mut doc: DocumentMut = text
+        .parse()
+        .map_err(|e: toml_edit::TomlError| e.message().to_string())?;
+    for key in ["pieces", "exclude"] {
+        if let Some(arr) = doc.get_mut(key).and_then(Item::as_array_mut) {
+            for v in arr.iter_mut() {
+                if v.as_str() == Some(old) {
+                    let decor = v.decor().clone();
+                    *v = Value::from(new);
+                    *v.decor_mut() = decor;
+                }
+            }
+        }
+    }
+    Ok(doc.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -378,6 +535,49 @@ doctype = "book"
         assert!(out.contains("# back matter: just a piece"));
         assert!(out.contains("title = \"The Salt Year\""));
         assert!(without_piece(EXAMPLE, "nope.adoc").is_err());
+    }
+
+    const COMMENTED: &str = "pieces = [ # in order\n  \"a\", # first\n  # part two\n  \"b\",\n  \"c\", # last\n  # more to come\n]\n";
+
+    #[test]
+    fn reordering_takes_comments_along() {
+        let out = reordered(COMMENTED, "c", Place::At(0)).unwrap();
+        assert_eq!(
+            out,
+            "pieces = [ # in order\n  \"c\", # last\n  \"a\", # first\n  # part two\n  \"b\",\n  # more to come\n]\n"
+        );
+        let back = reordered(&out, "c", Place::At(9)).unwrap();
+        assert_eq!(back, COMMENTED);
+        assert_eq!(
+            reordered(COMMENTED, "a", Place::After("b")).unwrap(),
+            "pieces = [ # in order\n  # part two\n  \"b\",\n  \"a\", # first\n  \"c\", # last\n  # more to come\n]\n"
+        );
+    }
+
+    #[test]
+    fn reordering_without_a_trailing_comma() {
+        let out = reordered("pieces = [\n  \"a\",\n  \"b\" # end\n]\n", "b", Place::Before("a")).unwrap();
+        assert_eq!(out, "pieces = [\n  \"b\", # end\n  \"a\",\n]\n");
+    }
+
+    #[test]
+    fn reordering_a_single_line_list_keeps_its_spacing() {
+        let src = "pieces = [\"a\", \"b\", \"c\"]\n";
+        assert_eq!(
+            reordered(src, "c", Place::Before("b")).unwrap(),
+            "pieces = [\"a\", \"c\", \"b\"]\n"
+        );
+        for place in [Place::At(0), Place::Before("b"), Place::Before("a")] {
+            assert_eq!(reordered(src, "a", place).unwrap(), src);
+        }
+        assert!(reordered(src, "x", Place::At(0)).is_err());
+        assert!(reordered(src, "a", Place::After("x")).is_err());
+    }
+
+    #[test]
+    fn renaming_changes_both_lists_and_keeps_comments() {
+        let out = renamed(EXAMPLE, "03-cut-dream.adoc", "cut/dream.adoc").unwrap();
+        assert_eq!(out, EXAMPLE.replace("03-cut-dream.adoc", "cut/dream.adoc"));
     }
 
     #[test]

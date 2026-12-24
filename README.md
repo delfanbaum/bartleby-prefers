@@ -41,6 +41,8 @@ bart outline         # a document listing each piece's title, description, statu
 bart set <piece> --status revision --description "Mara finds the letters." --target 4000
 bart note <piece> "the letters need a date"   # leave off where you can pick up again
 bart note <piece>    # read its notes
+bart reorder <piece> --before <other>   # or --after <other>, or --to 3
+bart rename <piece> <new-name>          # or into a folder: part-one/
 ```
 
 `init` writes a `_book.toml` listing the `.adoc` and `.asciidoc` files in the
@@ -195,6 +197,18 @@ The last one is the current note: `bart list` shows it, as does the TUI for the 
 `bart note <piece>` prints them all, oldest first. `bart` never removes a note, so prune them by
 hand when you like, or write your own: any line starting `// bart-next:` outside a code or
 comment block counts. Notes are comments, so they are never counted or built.
+
+### Reordering and renaming
+
+`bart reorder` changes only the order of `pieces` in the manifest; comments move with the entry
+they're on or above. In the TUI, `J` and `K` move the selected piece.
+
+`bart rename` renames or moves a piece within its project. It updates the manifest and every
+`include::` that points at the piece, in any AsciiDoc file in the project, and if the piece
+changes folder, the includes inside it. It never overwrites a file. If anything it would change
+is open in an editor, it changes nothing and says which file to close. Includes whose path uses
+an attribute, such as `include::{parts}/a.adoc[]`, are reported for you to check. Cross
+references (`xref:`), image paths and includes from outside the project are not updated.
 
 ### Word counts
 
