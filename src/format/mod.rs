@@ -86,6 +86,13 @@ pub trait Format: Send + Sync {
     /// with no value. Keys already there are left as they are.
     fn scaffold_metadata(&self, source: &str, keys: &[MetaKey]) -> String;
 
+    /// The piece's "next time" notes, oldest first.
+    fn notes(&self, source: &str) -> Vec<String>;
+
+    /// Returns `source` with a "next time" note added at the end. Every byte already there is
+    /// preserved, and so is whether the file ends with a newline. `note` is a single line.
+    fn append_note(&self, source: &str, note: &str) -> Result<String, String>;
+
     /// Parses the piece for its title and word count. `path` is used to resolve includes.
     fn analyze(&self, path: &Path, source: &str) -> Result<Analysis, String>;
 

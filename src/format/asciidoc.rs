@@ -73,6 +73,43 @@ impl Format for AsciiDoc {
         })
     }
 
+    fn notes(&self, source: &str) -> Vec<String> {
+        scan_notes(&split_lines(source)).notes
+    }
+
+    fn append_note(&self, source: &str, note: &str) -> Result<String, String> {
+        let lines = split_lines(source);
+        if let Some(line) = scan_notes(&lines).open_block {
+            // A comment there would be part of the block, and could end up in a build.
+            return Err(format!(
+                "the block opened on line {line} is never closed, so a note at the end would be \
+                 inside it"
+            ));
+        }
+        let newline = match lines.first().map(|l| terminator(l)) {
+            Some("\r\n") => "\r\n",
+            _ => "\n",
+        };
+        let ends_with_newline = source.ends_with('\n');
+        let mut out = source.to_string();
+        if let Some(last) = lines.last() {
+            if !ends_with_newline {
+                out.push_str(newline);
+            }
+            // Notes stack; the first one is set off from the text by a blank line.
+            if !is_blank(last) && parse_note(last).is_none() {
+                out.push_str(newline);
+            }
+        }
+        out.push_str(NOTE_MARKER);
+        out.push(' ');
+        out.push_str(note);
+        if ends_with_newline || source.is_empty() {
+            out.push_str(newline);
+        }
+        Ok(out)
+    }
+
     fn analyze(&self, path: &Path, source: &str) -> Result<Analysis, String> {
         let origin = PathBuf::from(path);
         let src = source.to_string();
@@ -173,6 +210,57 @@ impl Format for AsciiDoc {
             Ok(r) => r,
             Err(_) => Err("the AsciiDoc renderer crashed on this document".to_string()),
         }
+    }
+}
+
+/// What starts a "next time" note, at the beginning of a line.
+const NOTE_MARKER: &str = "// bart-next:";
+
+fn parse_note(line: &str) -> Option<&str> {
+    content(line).strip_prefix(NOTE_MARKER).map(str::trim)
+}
+
+/// Whether `line` opens a block whose contents are taken as they are (listing, literal,
+/// passthrough, comment or fenced code).
+fn opens_verbatim_block(line: &str) -> bool {
+    let repeated = |c: char| line.len() >= 4 && line.chars().all(|ch| ch == c);
+    ['-', '.', '+', '/'].into_iter().any(repeated) || line.starts_with("```")
+}
+
+struct Notes {
+    notes: Vec<String>,
+    /// The line (from 1) of a verbatim block still open at the end of the file.
+    open_block: Option<usize>,
+}
+
+/// Finds the notes. A marker inside a verbatim block is text, not a note.
+fn scan_notes(lines: &[&str]) -> Notes {
+    let mut notes = Vec::new();
+    // The open block's closing line, and where it started.
+    let mut block: Option<(&str, usize)> = None;
+    for (i, line) in lines.iter().enumerate() {
+        let text = content(line).trim_end();
+        match block {
+            Some((close, _)) => {
+                if text == close {
+                    block = None;
+                }
+            }
+            None if opens_verbatim_block(text) => {
+                // A fence closes without the language that may follow its opening.
+                let close = if text.starts_with("```") { "```" } else { text };
+                block = Some((close, i + 1));
+            }
+            None => {
+                if let Some(note) = parse_note(line).filter(|n| !n.is_empty()) {
+                    notes.push(note.to_string());
+                }
+            }
+        }
+    }
+    Notes {
+        notes,
+        open_block: block.map(|(_, line)| line),
     }
 }
 
@@ -741,5 +829,65 @@ mod tests {
             AsciiDoc.set_metadata(source, MetaKey::Status, "revision"),
             source.replace("done", "revision")
         );
+    }
+
+    fn note(source: &str, text: &str) -> String {
+        AsciiDoc.append_note(source, text).unwrap()
+    }
+
+    #[test]
+    fn notes_stack_at_the_end_and_change_nothing_else() {
+        let src = "= T\n\nBody.\n";
+        let one = note(src, "first");
+        assert_eq!(one, "= T\n\nBody.\n\n// bart-next: first\n");
+        let two = note(&one, "second");
+        assert_eq!(two, format!("{one}// bart-next: second\n"));
+        assert_eq!(AsciiDoc.notes(&two), ["first", "second"]);
+    }
+
+    #[test]
+    fn notes_keep_line_endings_and_a_missing_final_newline() {
+        assert_eq!(note("Body.", "x"), "Body.\n\n// bart-next: x");
+        assert_eq!(
+            note("Body.\r\nMore.\r\n", "x"),
+            "Body.\r\nMore.\r\n\r\n// bart-next: x\r\n"
+        );
+        assert_eq!(note("Body.\n\n", "x"), "Body.\n\n// bart-next: x\n");
+        assert_eq!(note("", "x"), "// bart-next: x\n");
+    }
+
+    #[test]
+    fn markers_inside_verbatim_blocks_are_not_notes() {
+        let src = "----\n// bart-next: code\n----\n\n```sh\n// bart-next: fenced\n```\n\n\
+                   ////\n// bart-next: commented out\n////\n// bart-next: real\n";
+        assert_eq!(AsciiDoc.notes(src), ["real"]);
+    }
+
+    #[test]
+    fn no_note_goes_into_an_unclosed_block() {
+        let err = AsciiDoc.append_note("Text.\n\n----\ncode\n", "x");
+        assert!(err.unwrap_err().contains("line 3"));
+    }
+
+    #[test]
+    fn notes_are_neither_counted_nor_built() {
+        for body in ["Some words.", "* one\n* two", "[quote]\n____\nSaid.\n____"] {
+            let src = format!("= T\n\n{body}\n");
+            let noted = note(&note(&src, "many more words here"), "and more");
+            let path = Path::new("piece.adoc");
+            let words = |s: &str| AsciiDoc.analyze(path, s).unwrap().words;
+            assert_eq!(words(&noted), words(&src), "{body}");
+            let html = |s: &str| {
+                AsciiDoc
+                    .render(path, s, OutputFormat::Html, false)
+                    .unwrap()
+                    .bytes
+            };
+            assert_eq!(
+                String::from_utf8(html(&noted)).unwrap(),
+                String::from_utf8(html(&src)).unwrap(),
+                "{body}"
+            );
+        }
     }
 }

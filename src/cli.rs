@@ -95,6 +95,16 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Leave yourself a note on where to pick a piece up, or read the notes it has
+    Note {
+        /// The piece: its manifest entry, a path to it, or its file name
+        piece: String,
+        /// The note to add (default: show the notes, oldest first)
+        text: Vec<String>,
+        /// Print the notes as machine-readable JSON
+        #[arg(long, conflicts_with = "text")]
+        json: bool,
+    },
     /// Leave a piece out of counts and builds (it stays listed)
     Exclude {
         /// The piece: its manifest entry, a path to it, or its file name
@@ -210,6 +220,10 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(anyhow::Error::msg)?;
             word_diff(&mut out, &project, &selected, *json)
+        }
+        Command::Note { piece, text, json } => {
+            let mut project = load(&project_root(&location)?)?;
+            note(&mut out, &mut project, &start, piece, text, *json)
         }
         Command::Exclude { piece } | Command::Include { piece } => {
             let excluded = matches!(command, Command::Exclude { .. });
@@ -651,6 +665,8 @@ fn list(out: &mut impl Write, project: &Project, json: bool) -> Result<()> {
             },
         );
     }
+    // The notes column only appears once there is something to put in it.
+    let noted = project.pieces.iter().any(|p| p.next_note.is_some());
     let mut rows = vec![vec![
         "#".to_string(),
         "file".into(),
@@ -659,6 +675,9 @@ fn list(out: &mut impl Write, project: &Project, json: bool) -> Result<()> {
         "words".into(),
         "description".into(),
     ]];
+    if noted {
+        rows[0].push("next".into());
+    }
     for (i, p) in project.pieces.iter().enumerate() {
         let num = if p.excluded {
             "x".to_string()
@@ -681,6 +700,9 @@ fn list(out: &mut impl Write, project: &Project, json: bool) -> Result<()> {
             words,
             p.description.clone().unwrap_or_default(),
         ]);
+        if noted && let Some(row) = rows.last_mut() {
+            row.push(p.next_note.clone().unwrap_or_default());
+        }
     }
     print_table(out, &rows)?;
     let r = project.rollup();
@@ -762,6 +784,56 @@ fn word_diff(
     };
     writeln!(out)?;
     writeln!(out, "total: {} {unit}{caveat}", signed(report.change))?;
+    Ok(())
+}
+
+#[derive(Serialize)]
+struct NoteReport<'a> {
+    file: &'a str,
+    /// Oldest first.
+    notes: &'a [String],
+}
+
+fn note(
+    out: &mut impl Write,
+    project: &mut Project,
+    cwd: &Path,
+    piece: &str,
+    text: &[String],
+    json: bool,
+) -> Result<()> {
+    let index = project.find_piece(piece, cwd).map_err(anyhow::Error::msg)?;
+    if !text.is_empty() {
+        let outcome = edit::add_note(project, index, &text.join(" "))?;
+        if matches!(outcome, WriteOutcome::SideFile { .. }) {
+            eprintln!("{}", edit::describe(&outcome, "note"));
+            std::process::exit(3);
+        }
+        writeln!(out, "Added a note to {}", project.pieces[index].file)?;
+        return Ok(());
+    }
+    let piece = &project.pieces[index];
+    // A file that can't be read has no notes to show, which isn't the same as having none.
+    if piece.words.is_none()
+        && let Err(e) = std::fs::read_to_string(&piece.path)
+    {
+        bail!("cannot read {}: {e}", piece.file);
+    }
+    if json {
+        return print_json(
+            out,
+            &NoteReport {
+                file: &piece.file,
+                notes: &piece.notes,
+            },
+        );
+    }
+    if piece.notes.is_empty() {
+        writeln!(out, "No notes in {}.", piece.file)?;
+    }
+    for note in &piece.notes {
+        writeln!(out, "- {note}")?;
+    }
     Ok(())
 }
 

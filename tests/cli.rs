@@ -1133,3 +1133,58 @@ fn a_project_can_have_its_own_statuses() {
         predicate::str::is_match("idea \\d+ · drafting \\d+ · revision \\d+ · sent out 1").unwrap(),
     );
 }
+
+#[test]
+fn note_appends_to_the_piece_and_shows_the_history() {
+    let f = Fixture::new();
+    let piece = f.novel().join("01-arrival.adoc");
+    let before = fs::read_to_string(&piece).unwrap();
+    f.bart(&f.novel())
+        .args(["note", "01-arrival.adoc"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("No notes"));
+
+    f.bart(&f.novel())
+        .args(["note", "01-arrival.adoc", "date the", "letters"])
+        .assert()
+        .success();
+    f.bart(&f.novel())
+        .args(["note", "01-arrival.adoc", "then the boat"])
+        .assert()
+        .success();
+    let after = fs::read_to_string(&piece).unwrap();
+    assert!(after.starts_with(&before));
+    assert!(after.ends_with("// bart-next: date the letters\n// bart-next: then the boat\n"));
+
+    let history = f.json(&f.novel(), &["note", "01-arrival.adoc"]);
+    assert_eq!(history["notes"][0], "date the letters");
+    assert_eq!(history["notes"][1], "then the boat");
+    let list = f.json(&f.novel(), &["list"]);
+    assert_eq!(list["pieces"][0]["next_note"], "then the boat");
+    f.bart(&f.novel())
+        .arg("list")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("then the boat"));
+
+    f.bart(&f.novel())
+        .args(["note", "01-arrival.adoc", "  "])
+        .assert()
+        .failure();
+}
+
+#[test]
+fn note_writes_a_side_file_when_the_piece_is_open() {
+    let f = Fixture::new();
+    let piece = f.novel().join("01-arrival.adoc");
+    let before = fs::read_to_string(&piece).unwrap();
+    fs::write(f.novel().join(".01-arrival.adoc.swp"), "").unwrap();
+    f.bart(&f.novel())
+        .args(["note", "01-arrival.adoc", "later"])
+        .assert()
+        .code(3);
+    assert_eq!(fs::read_to_string(&piece).unwrap(), before);
+    let side = fs::read_to_string(f.novel().join("01-arrival.bart.swap.adoc")).unwrap();
+    assert!(side.ends_with("// bart-next: later\n"));
+}

@@ -275,6 +275,9 @@ fn draw_piece_detail(frame: &mut Frame, area: Rect, pv: &ProjectView) {
             if p.excluded {
                 spans.push("  excluded".dim());
             }
+            if let Some(note) = &p.next_note {
+                spans.push(format!("  next: {note}").into());
+            }
             if !p.problems.is_empty() {
                 spans.push(
                     format!(

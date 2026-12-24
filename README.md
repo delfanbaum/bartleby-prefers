@@ -39,6 +39,8 @@ bart list            # the current project's pieces
 bart build           # build the project into build/ (html by default)
 bart outline         # a document listing each piece's title, description, status and count
 bart set <piece> --status revision --description "Mara finds the letters." --target 4000
+bart note <piece> "the letters need a date"   # leave off where you can pick up again
+bart note <piece>    # read its notes
 ```
 
 `init` writes a `_book.toml` listing the `.adoc` and `.asciidoc` files in the
@@ -179,6 +181,20 @@ The list replaces the defaults, so include any of them you want to keep. Put it 
   nine.
 
 Removing or renaming a status doesn't change any piece: `bart check` shows which ones to update.
+
+### "Next time" notes
+
+`bart note <piece> "..."` adds a comment at the end of the piece:
+
+```asciidoc
+// bart-next: check what Mara already knows
+// bart-next: the letters need a date
+```
+
+The last one is the current note: `bart list` shows it, as does the TUI for the selected piece.
+`bart note <piece>` prints them all, oldest first. `bart` never removes a note, so prune them by
+hand when you like, or write your own: any line starting `// bart-next:` outside a code or
+comment block counts. Notes are comments, so they are never counted or built.
 
 ### Word counts
 

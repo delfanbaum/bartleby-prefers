@@ -62,6 +62,29 @@ pub fn set_meta_scaffolded(
     Ok(outcome)
 }
 
+/// Adds a "next time" note to the end of piece `index`, then reloads that piece. Line breaks
+/// in `note` become spaces.
+pub fn add_note(
+    project: &mut Project,
+    index: usize,
+    note: &str,
+) -> Result<WriteOutcome, WriteError> {
+    let note = note
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    if note.is_empty() {
+        return Err(WriteError::Transform("the note is empty".to_string()));
+    }
+    let fmt = project.format();
+    let path = project.pieces[index].path.clone();
+    let outcome = update_file(&project.root, &path, |src| fmt.append_note(src, &note))?;
+    project.reload_piece(index);
+    Ok(outcome)
+}
+
 /// Adds piece `index` to the manifest's `exclude` list, or removes it, in one write. Only the
 /// manifest changes, never the piece.
 pub fn set_excluded(
