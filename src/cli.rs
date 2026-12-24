@@ -135,7 +135,7 @@ pub enum Command {
     Set {
         /// The piece: its manifest entry, a path to it, or its file name
         piece: String,
-        /// drafting, revision or done
+        /// One of the project's statuses (by default drafting, revision or done)
         #[arg(short, long)]
         status: Option<String>,
         /// One-line description
@@ -608,7 +608,7 @@ fn project_status(out: &mut impl Write, project: &Project, json: bool) -> Result
     let words_by = r
         .words_by_status
         .iter()
-        .map(|(s, w)| format!("{s} {}", report::thousands(*w)))
+        .map(|(s, w)| format!("{s} {}", report::thousands(w)))
         .collect::<Vec<_>>()
         .join(" · ");
     writeln!(out, "         {words_by}")?;
@@ -667,7 +667,7 @@ fn list(out: &mut impl Write, project: &Project, json: bool) -> Result<()> {
         };
         let status = match &p.unknown_status {
             Some(raw) => format!("{raw}?"),
-            None => p.status.to_string(),
+            None => p.status.clone(),
         };
         let words = match p.words {
             Some(w) => report::count_against(w, p.target),

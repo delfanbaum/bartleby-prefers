@@ -13,7 +13,6 @@ use crate::edit;
 use crate::format::MetaKey;
 use crate::project::Project;
 use crate::report::{self, TreeRow, WorkspaceReport};
-use crate::status::Status;
 use crate::workspace::Location;
 
 pub fn run(location: Location) -> Result<()> {
@@ -174,14 +173,18 @@ impl App {
             },
             KeyCode::Char('s') => {
                 if let Some(i) = pv.state.selected() {
-                    let next = pv.project.pieces[i].status.next();
-                    self.set(i, MetaKey::Status, next.as_str());
+                    let statuses = &pv.project.manifest.statuses;
+                    let next = statuses.next(&pv.project.pieces[i].status).to_string();
+                    self.set(i, MetaKey::Status, &next);
                 }
             }
-            KeyCode::Char(c @ '1'..='3') => {
-                if let Some(i) = pv.state.selected() {
-                    let status = Status::ALL[(c as u8 - b'1') as usize];
-                    self.set(i, MetaKey::Status, status.as_str());
+            KeyCode::Char(c @ '1'..='9') => {
+                let index = (c as u8 - b'1') as usize;
+                if let Some(i) = pv.state.selected()
+                    && let Some(status) = pv.project.manifest.statuses.get(index)
+                {
+                    let status = status.to_string();
+                    self.set(i, MetaKey::Status, &status);
                 }
             }
             KeyCode::Char('d') => self.start_input(MetaKey::Description),
@@ -201,7 +204,7 @@ impl App {
         let buffer = match key {
             MetaKey::Description => piece.description.clone().unwrap_or_default(),
             MetaKey::Target => piece.target.map(|t| t.to_string()).unwrap_or_default(),
-            MetaKey::Status => piece.status.to_string(),
+            MetaKey::Status => piece.status.clone(),
         };
         self.input = Some(Input {
             key,

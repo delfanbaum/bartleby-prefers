@@ -3,16 +3,17 @@
 use crate::format::MetaKey;
 use crate::manifest::{MANIFEST_NAME, with_excluded, without_piece};
 use crate::project::Project;
-use crate::status::Status;
+use crate::status::Statuses;
 use crate::write::{WriteError, WriteOutcome, update_file};
 
 /// Validates and normalizes a value for `key`.
-pub fn normalize(key: MetaKey, value: &str) -> Result<String, String> {
+pub fn normalize(key: MetaKey, value: &str, statuses: &Statuses) -> Result<String, String> {
     let v = value.trim();
     match key {
-        MetaKey::Status => Status::parse(v)
-            .map(|s| s.as_str().to_string())
-            .ok_or_else(|| format!("`{v}` is not a status (use drafting, revision or done)")),
+        MetaKey::Status => statuses
+            .parse(v)
+            .map(str::to_string)
+            .ok_or_else(|| format!("`{v}` is not a status (use {})", statuses.choices())),
         MetaKey::Target => v
             .replace([',', '_'], "")
             .parse::<u64>()
@@ -42,7 +43,7 @@ pub fn set_meta_scaffolded(
 ) -> Result<WriteOutcome, WriteError> {
     let changes = changes
         .iter()
-        .map(|(k, v)| normalize(*k, v).map(|v| (*k, v)))
+        .map(|(k, v)| normalize(*k, v, &project.manifest.statuses).map(|v| (*k, v)))
         .collect::<Result<Vec<_>, _>>()
         .map_err(WriteError::Transform)?;
     let fmt = project.format();

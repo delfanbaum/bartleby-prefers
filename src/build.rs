@@ -87,7 +87,7 @@ pub fn outline(project: &Project, config: &ResolvedBuild) -> Result<BuildOutput>
             n + 1,
             cell(&piece.title),
             cell(piece.description.as_deref().unwrap_or("")),
-            piece.status,
+            cell(&piece.status),
             words
         ));
     }

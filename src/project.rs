@@ -1,13 +1,12 @@
 //! Projects, pieces and their rollups.
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
 use crate::format::{self, Format};
 use crate::manifest::{MANIFEST_NAME, Manifest};
-use crate::status::Status;
+use crate::status::Statuses;
 
 /// What kind of thing went wrong with a piece. `check` reports these by kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,7 +15,7 @@ pub enum ProblemKind {
     Missing,
     /// The file exists but can't be read.
     Unreadable,
-    /// A status that isn't `drafting`, `revision` or `done`.
+    /// A status the project doesn't have.
     BadStatus,
     /// A target that isn't a whole number.
     BadTarget,
@@ -62,8 +61,9 @@ pub struct Piece {
     pub path: PathBuf,
     pub title: String,
     pub description: Option<String>,
-    pub status: Status,
-    /// The status as written, when it isn't a known value (it then counts as drafting).
+    /// One of the project's statuses.
+    pub status: String,
+    /// The status as written, when it isn't one of them (it then counts as the first).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unknown_status: Option<String>,
     pub target: Option<u64>,
@@ -87,15 +87,42 @@ pub struct Project {
     pub manifest: Manifest,
 }
 
+/// A number for each status, in the project's order. Serialized as a map.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Tally(Vec<(String, usize)>);
+
+impl Tally {
+    fn new(statuses: &Statuses) -> Tally {
+        Tally(statuses.iter().map(|s| (s.to_string(), 0)).collect())
+    }
+
+    fn add(&mut self, status: &str, n: usize) {
+        match self.0.iter_mut().find(|(s, _)| s == status) {
+            Some((_, total)) => *total += n,
+            None => self.0.push((status.to_string(), n)),
+        }
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (&str, usize)> {
+        self.0.iter().map(|(s, n)| (s.as_str(), *n))
+    }
+}
+
+impl Serialize for Tally {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_map(self.iter())
+    }
+}
+
 /// Counts over a project's included pieces. Excluded pieces are never counted.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Rollup {
     pub pieces: usize,
     pub excluded: usize,
-    pub by_status: BTreeMap<Status, usize>,
+    pub by_status: Tally,
     pub words: usize,
     /// Words by status.
-    pub words_by_status: BTreeMap<Status, usize>,
+    pub words_by_status: Tally,
     /// Included pieces whose count could not be computed.
     pub uncounted: usize,
 }
@@ -116,7 +143,10 @@ impl Project {
         let pieces = manifest
             .pieces
             .iter()
-            .map(|file| load_piece(root, file, manifest.is_excluded(file), fmt))
+            .map(|file| {
+                let excluded = manifest.is_excluded(file);
+                load_piece(root, file, excluded, fmt, &manifest.statuses)
+            })
             .collect();
         let title = manifest.title.clone().unwrap_or_else(|| folder_name(root));
         Ok(Project {
@@ -134,22 +164,22 @@ impl Project {
     }
 
     pub fn rollup(&self) -> Rollup {
-        let mut r = Rollup::default();
-        for s in Status::ALL {
-            r.by_status.insert(s, 0);
-            r.words_by_status.insert(s, 0);
-        }
+        let mut r = Rollup {
+            by_status: Tally::new(&self.manifest.statuses),
+            words_by_status: Tally::new(&self.manifest.statuses),
+            ..Rollup::default()
+        };
         for p in &self.pieces {
             if p.excluded {
                 r.excluded += 1;
                 continue;
             }
             r.pieces += 1;
-            *r.by_status.entry(p.status).or_default() += 1;
+            r.by_status.add(&p.status, 1);
             match p.words {
                 Some(w) => {
                     r.words += w;
-                    *r.words_by_status.entry(p.status).or_default() += w;
+                    r.words_by_status.add(&p.status, w);
                 }
                 None => r.uncounted += 1,
             }
@@ -192,7 +222,13 @@ impl Project {
     pub fn reload_piece(&mut self, index: usize) {
         let fmt = self.format();
         let old = &self.pieces[index];
-        self.pieces[index] = load_piece(&self.root, &old.file.clone(), old.excluded, fmt);
+        self.pieces[index] = load_piece(
+            &self.root,
+            &old.file.clone(),
+            old.excluded,
+            fmt,
+            &self.manifest.statuses,
+        );
     }
 }
 
@@ -211,8 +247,14 @@ fn file_stem(file: &str) -> String {
 
 /// Loads one piece. An excluded piece is still read for its title and count, but it is not
 /// checked: whatever is wrong with its metadata or includes is not recorded.
-pub fn load_piece(root: &Path, file: &str, excluded: bool, fmt: &dyn Format) -> Piece {
-    let mut piece = read_piece(root, file, excluded, fmt);
+pub fn load_piece(
+    root: &Path,
+    file: &str,
+    excluded: bool,
+    fmt: &dyn Format,
+    statuses: &Statuses,
+) -> Piece {
+    let mut piece = read_piece(root, file, excluded, fmt, statuses);
     if excluded {
         piece.problems.clear();
         piece.unknown_status = None;
@@ -220,14 +262,20 @@ pub fn load_piece(root: &Path, file: &str, excluded: bool, fmt: &dyn Format) -> 
     piece
 }
 
-fn read_piece(root: &Path, file: &str, excluded: bool, fmt: &dyn Format) -> Piece {
+fn read_piece(
+    root: &Path,
+    file: &str,
+    excluded: bool,
+    fmt: &dyn Format,
+    statuses: &Statuses,
+) -> Piece {
     let path = root.join(file);
     let mut piece = Piece {
         file: file.to_string(),
         path: path.clone(),
         title: file_stem(file),
         description: None,
-        status: Status::Drafting,
+        status: statuses.first().to_string(),
         unknown_status: None,
         target: None,
         words: None,
@@ -255,8 +303,8 @@ fn read_piece(root: &Path, file: &str, excluded: bool, fmt: &dyn Format) -> Piec
     let meta = fmt.read_metadata(&source);
     piece.description = meta.description.filter(|d| !d.is_empty());
     if let Some(raw) = meta.status.filter(|s| !s.is_empty()) {
-        match Status::parse(&raw) {
-            Some(s) => piece.status = s,
+        match statuses.parse(&raw) {
+            Some(s) => piece.status = s.to_string(),
             None => {
                 piece.problems.push(Problem::new(
                     ProblemKind::BadStatus,

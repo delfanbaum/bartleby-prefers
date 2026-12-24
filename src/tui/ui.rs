@@ -6,9 +6,9 @@ use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table};
 
 use super::{App, ProjectView, WorkspaceView};
 use crate::format::MetaKey;
-use crate::project::Piece;
+use crate::project::{Piece, Rollup};
 use crate::report::{self, TreeRow};
-use crate::status::Status;
+use crate::status::Statuses;
 
 pub(super) fn draw(frame: &mut Frame, app: &mut App) {
     let [header, body, detail, footer] = Layout::vertical([
@@ -31,12 +31,33 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App) {
     draw_footer(frame, footer, app);
 }
 
-fn status_style(status: Status) -> Style {
-    match status {
-        Status::Drafting => Style::new().fg(Color::Yellow),
-        Status::Revision => Style::new().fg(Color::Cyan),
-        Status::Done => Style::new().fg(Color::Green),
-    }
+/// Colors by position: the first status is yellow, the last green, the ones between take turns.
+fn status_style(index: usize, count: usize) -> Style {
+    const BETWEEN: [Color; 3] = [Color::Cyan, Color::Magenta, Color::Blue];
+    let color = if index == 0 {
+        Color::Yellow
+    } else if index + 1 >= count {
+        Color::Green
+    } else {
+        BETWEEN[(index - 1) % BETWEEN.len()]
+    };
+    Style::new().fg(color)
+}
+
+/// `drafting 2  revision 1  done 0`, each in its color. `zeros` keeps the empty ones.
+fn tally_spans(r: &Rollup, zeros: bool) -> Vec<Span<'static>> {
+    let count = r.by_status.iter().count();
+    r.by_status
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, n))| zeros || *n > 0)
+        .flat_map(|(i, (s, n))| {
+            [
+                Span::styled(format!("{s} {n}"), status_style(i, count)),
+                Span::raw("  "),
+            ]
+        })
+        .collect()
 }
 
 fn selected_style() -> Style {
@@ -89,15 +110,12 @@ fn draw_workspace(frame: &mut Frame, area: Rect, ws: &mut WorkspaceView) {
                 ]);
             }
             let r = &p.rollup;
-            let n = |s| r.by_status.get(&s).copied().unwrap_or(0).to_string();
             Row::new(vec![
                 name,
                 Cell::from(p.title.clone()),
                 Cell::from(p.kind.clone().unwrap_or_default()).dim(),
                 Cell::from(report::piece_count(r)),
-                Cell::from(n(Status::Drafting)).style(status_style(Status::Drafting)),
-                Cell::from(n(Status::Revision)).style(status_style(Status::Revision)),
-                Cell::from(n(Status::Done)).style(status_style(Status::Done)),
+                Cell::from(Line::from(tally_spans(r, false))),
                 Cell::from(report::count_against(r.words, p.target)),
             ])
         }
@@ -109,16 +127,12 @@ fn draw_workspace(frame: &mut Frame, area: Rect, ws: &mut WorkspaceView) {
             Constraint::Fill(3),
             Constraint::Length(12),
             Constraint::Length(22),
-            Constraint::Length(8),
-            Constraint::Length(8),
-            Constraint::Length(5),
+            Constraint::Fill(5),
             Constraint::Length(24),
         ],
     )
     .header(
-        Row::new([
-            "project", "title", "type", "pieces", "drafting", "revision", "done", "words",
-        ])
+        Row::new(["project", "title", "type", "pieces", "status", "words"])
         .style(Style::new().dim()),
     )
     .row_highlight_style(selected_style())
@@ -157,11 +171,7 @@ fn draw_project_header(frame: &mut Frame, area: Rect, pv: &ProjectView) {
         title.push(format!("  {kind}").dim());
     }
     let mut stats: Vec<Span> = vec![Span::raw(format!("{}  ·  ", report::piece_count(&r)))];
-    for s in Status::ALL {
-        let n = r.by_status.get(&s).copied().unwrap_or(0);
-        stats.push(Span::styled(format!("{s} {n}"), status_style(s)));
-        stats.push(Span::raw("  "));
-    }
+    stats.extend(tally_spans(&r, true));
     stats.push(Span::raw(format!(
         "·  words {}",
         report::count_against(r.words, p.target)
@@ -173,7 +183,7 @@ fn draw_project_header(frame: &mut Frame, area: Rect, pv: &ProjectView) {
     );
 }
 
-fn piece_row(i: usize, piece: &Piece) -> Row<'static> {
+fn piece_row(i: usize, piece: &Piece, statuses: &Statuses) -> Row<'static> {
     let num = if piece.excluded {
         "x".to_string()
     } else {
@@ -185,7 +195,10 @@ fn piece_row(i: usize, piece: &Piece) -> Row<'static> {
     }
     let status = match &piece.unknown_status {
         Some(raw) => Cell::from(format!("{raw}?").red()),
-        None => Cell::from(piece.status.to_string()).style(status_style(piece.status)),
+        None => {
+            let index = statuses.position(&piece.status).unwrap_or(0);
+            Cell::from(piece.status.clone()).style(status_style(index, statuses.len()))
+        }
     };
     let words = match piece.words {
         Some(w) => report::count_against(w, piece.target),
@@ -216,18 +229,32 @@ fn draw_project(frame: &mut Frame, area: Rect, pv: &mut ProjectView) {
         );
         return;
     }
+    let statuses = &pv.project.manifest.statuses;
+    // Wide enough for the longest name, and the `?` of an unknown one.
+    let status_width = pv
+        .project
+        .pieces
+        .iter()
+        .map(|p| match &p.unknown_status {
+            Some(raw) => raw.chars().count() + 1,
+            None => p.status.chars().count(),
+        })
+        .chain(statuses.iter().map(|s| s.chars().count()))
+        .max()
+        .unwrap_or(0)
+        .clamp(6, 24) as u16;
     let rows = pv
         .project
         .pieces
         .iter()
         .enumerate()
-        .map(|(i, p)| piece_row(i, p));
+        .map(|(i, p)| piece_row(i, p, statuses));
     let table = Table::new(
         rows,
         [
             Constraint::Length(3),
             Constraint::Fill(2),
-            Constraint::Length(9),
+            Constraint::Length(status_width),
             Constraint::Length(22),
             Constraint::Fill(3),
         ],
@@ -299,14 +326,19 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
         frame.render_widget(Paragraph::new(Span::styled(msg.text.clone(), style)), area);
         return;
     }
-    let help = if app.project.is_some() {
+    let help = if let Some(pv) = &app.project {
         let back = if app.workspace.is_some() {
             "esc back · "
         } else {
             ""
         };
+        let statuses = &pv.project.manifest.statuses;
+        let numbers = match statuses.len().min(9) {
+            1 => "1".to_string(),
+            n => format!("1-{n}"),
+        };
         format!(
-            "j/k move · s cycle status · 1/2/3 drafting/revision/done · d description · t target · r reload · {back}q quit"
+            "j/k move · s cycle status · {numbers} set status · d description · t target · r reload · {back}q quit"
         )
     } else {
         "j/k move · enter open · r reload · q quit".to_string()

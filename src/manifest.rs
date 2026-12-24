@@ -8,6 +8,7 @@ use std::path::Path;
 use toml_edit::{Array, DocumentMut, Item, Value, value};
 
 use crate::config::{BuildConfig, OutputFormat};
+use crate::status::Statuses;
 
 pub const MANIFEST_NAME: &str = "_book.toml";
 
@@ -17,6 +18,8 @@ pub struct Manifest {
     pub kind: Option<String>,
     /// Source format (`format = "asciidoc"`). Defaults to AsciiDoc.
     pub format: Option<String>,
+    /// The statuses a piece can have (`statuses`), or the default three.
+    pub statuses: Statuses,
     /// Project word target.
     pub target: Option<u64>,
     /// Piece filenames, in order, relative to the project root.
@@ -96,6 +99,20 @@ impl Manifest {
             }
         };
 
+        let statuses = match doc.get("statuses") {
+            None => Statuses::default(),
+            Some(item) => {
+                let not_names = || field_err("statuses", "must be a list of names");
+                let names = item
+                    .as_array()
+                    .ok_or_else(not_names)?
+                    .iter()
+                    .map(|v| v.as_str().map(str::to_string).ok_or_else(not_names))
+                    .collect::<Result<Vec<_>, _>>()?;
+                Statuses::new(names).map_err(|m| field_err("statuses", &m))?
+            }
+        };
+
         let target = match doc.get("target") {
             None => None,
             Some(item) => match item.as_integer() {
@@ -159,6 +176,7 @@ impl Manifest {
         Ok(Manifest {
             kind: get_str(doc.get("type"), "type")?,
             format: get_str(doc.get("format"), "format")?,
+            statuses,
             target,
             pieces: get_list("pieces")?,
             exclude: get_list("exclude")?,
@@ -371,6 +389,15 @@ doctype = "book"
     #[test]
     fn empty_manifest_is_valid() {
         assert_eq!(Manifest::parse("", "x").unwrap(), Manifest::default());
+    }
+
+    #[test]
+    fn reads_statuses() {
+        let m = Manifest::parse("statuses = [\"idea\", \"sent\"]", "x").unwrap();
+        assert_eq!(m.statuses.iter().collect::<Vec<_>>(), ["idea", "sent"]);
+        assert!(Manifest::parse("statuses = \"idea\"", "x").is_err());
+        assert!(Manifest::parse("statuses = [1]", "x").is_err());
+        assert!(Manifest::parse("statuses = []", "x").is_err());
     }
 
     #[test]

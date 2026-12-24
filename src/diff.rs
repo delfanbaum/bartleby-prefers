@@ -14,6 +14,7 @@ use serde::Serialize;
 use crate::format::{self, Format};
 use crate::manifest::{MANIFEST_NAME, Manifest};
 use crate::project::{Piece, ProblemKind, Project, load_piece};
+use crate::status::Statuses;
 
 #[derive(Debug, Serialize)]
 pub struct DiffReport {
@@ -233,7 +234,8 @@ impl Head {
                 break;
             }
         }
-        Ok(load_piece(&root, file, excluded, fmt))
+        // A diff only looks at counts, so which statuses the project has doesn't matter.
+        Ok(load_piece(&root, file, excluded, fmt, &Statuses::default()))
     }
 
     /// Copies one file out of `HEAD`, following symlinks. `true` if this call added it.

@@ -1102,3 +1102,36 @@ fn diff_needs_a_commit() {
         .failure()
         .stderr(predicate::str::contains("no commits yet"));
 }
+
+#[test]
+fn a_project_can_have_its_own_statuses() {
+    let f = Fixture::new();
+    let manifest = f.novel().join("_book.toml");
+    let text = fs::read_to_string(&manifest).unwrap();
+    fs::write(
+        &manifest,
+        format!("statuses = [\"idea\", \"drafting\", \"revision\", \"sent out\"]\n{text}"),
+    )
+    .unwrap();
+
+    f.bart(&f.novel())
+        .args(["set", "01-arrival.adoc", "--status", "Sent Out"])
+        .assert()
+        .success();
+    let piece = fs::read_to_string(f.novel().join("01-arrival.adoc")).unwrap();
+    assert!(piece.contains(":status: sent out\n"));
+
+    f.bart(&f.novel())
+        .args(["set", "01-arrival.adoc", "--status", "done"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains(
+            "use idea, drafting, revision or sent out",
+        ));
+
+    f.bart(&f.novel())
+        .arg("status")
+        .assert()
+        .success()
+        .stdout(predicate::str::is_match("idea \\d+ · drafting \\d+ · revision \\d+ · sent out 1").unwrap());
+}

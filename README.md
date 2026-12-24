@@ -105,7 +105,7 @@ output = "dist"
 `status` and `list` take `--json`. `-C <dir>` runs as if started in `<dir>`.
 
 In the TUI, `j`/`k` move, `enter` opens a project and `esc` goes back.
-In the project view, `s` cycles status (`1`/`2`/`3` set it directly),
+In the project view, `s` cycles status (number keys set it directly),
 `d` edits the description, `t` edits the target, `r` reloads and `q` quits.
 
 ## Conventions
@@ -131,6 +131,8 @@ pieces = [              # order matters; paths are relative to this file
 
 exclude = ["03-cut-dream.adoc"]   # listed and shown, but not counted or built
 
+# statuses = ["idea", "drafting", "revision", "submitted", "done"]   # see below
+
 [front]
 title = "The Salt Year"
 author = "A. Writer"
@@ -151,14 +153,32 @@ Metadata goes in the document header as plain attribute entries:
 The body starts after the first blank line.
 ```
 
-- `status` is `drafting`, `revision` or `done`. A piece with no status counts as
-  `drafting`.
+- `status` is `drafting`, `revision` or `done`, unless the project has its own (below). A
+  piece with no status counts as the first one.
 - `target` is a word count.
 - The title is the document title, then the first heading, then the filename.
 - All three entries are optional, and you can write them by hand.
 
 When `bart` sets a value, it changes only that one header line, or adds it.
 Nothing else in the file changes, byte for byte.
+
+### Statuses
+
+A project can replace the three default statuses with its own, in order:
+
+```toml
+statuses = ["idea", "drafting", "revision", "submitted", "done"]
+```
+
+The list replaces the defaults, so include any of them you want to keep. Put it above the first
+`[table]` in the manifest. Names can contain spaces, and case doesn't matter when matching.
+
+- The first status is what a piece with no status counts as.
+- A status that isn't in the list is flagged (`check` reports it) and counts as the first.
+- Breakdowns follow the list's order, and so does `s` in the TUI. Number keys set the first
+  nine.
+
+Removing or renaming a status doesn't change any piece: `bart check` shows which ones to update.
 
 ### Word counts
 
