@@ -911,16 +911,15 @@ mod tests {
             let words = |s: &str| AsciiDoc.analyze(path, s).unwrap().words;
             assert_eq!(words(&noted), words(&src), "{body}");
             let html = |s: &str| {
-                AsciiDoc
-                    .render(path, s, OutputFormat::Html, false)
-                    .unwrap()
-                    .bytes
+                let out = AsciiDoc.render(path, s, OutputFormat::Html, false);
+                let page = String::from_utf8(out.unwrap().bytes).unwrap();
+                // The footer holds the time of the render, which can differ between the two.
+                page.lines()
+                    .filter(|l| !l.starts_with("Last updated "))
+                    .collect::<Vec<_>>()
+                    .join("\n")
             };
-            assert_eq!(
-                String::from_utf8(html(&noted)).unwrap(),
-                String::from_utf8(html(&src)).unwrap(),
-                "{body}"
-            );
+            assert_eq!(html(&noted), html(&src), "{body}");
         }
     }
 }
