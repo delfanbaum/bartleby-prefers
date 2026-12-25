@@ -23,8 +23,8 @@ use crate::notes;
 use crate::progress;
 use crate::project::{Project, Rollup};
 use crate::rename;
-use crate::session::{self, Session};
 use crate::report::{self, ProjectSummary, TreeRow};
+use crate::session::{self, Session};
 use crate::workspace::{self, Location};
 use crate::write::WriteOutcome;
 
@@ -1024,7 +1024,11 @@ fn word_diff(
         " (not counting pieces marked !)"
     };
     writeln!(out)?;
-    writeln!(out, "total: {} {unit}{caveat}", report::signed(report.change))?;
+    writeln!(
+        out,
+        "total: {} {unit}{caveat}",
+        report::signed(report.change)
+    )?;
     Ok(())
 }
 
@@ -1315,7 +1319,12 @@ fn show_progress(
     writeln!(out, "today:     {}", report::signed(progress.today.change))?;
     writeln!(out, "this week: {}", report::signed(progress.week.change))?;
     if let Some(period) = &progress.custom {
-        writeln!(out, "since {}: {}", period.since, report::signed(period.change))?;
+        writeln!(
+            out,
+            "since {}: {}",
+            period.since,
+            report::signed(period.change)
+        )?;
     }
     if let Some(pace) = &progress.pace {
         let left = report::thousands(pace.words_left);
