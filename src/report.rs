@@ -157,6 +157,16 @@ pub fn thousands(n: usize) -> String {
     out
 }
 
+/// `+1,200`, `-30` or `0`.
+pub fn signed(n: i64) -> String {
+    let size = thousands(n.unsigned_abs() as usize);
+    match n {
+        0 => size,
+        n if n > 0 => format!("+{size}"),
+        _ => format!("-{size}"),
+    }
+}
+
 /// `52,310 / 90,000 (58%)`, or just the count with no target.
 pub fn count_against(words: usize, target: Option<u64>) -> String {
     match target {

@@ -23,6 +23,7 @@ use crate::notes;
 use crate::progress;
 use crate::project::{Project, Rollup};
 use crate::rename;
+use crate::session::{self, Session};
 use crate::report::{self, ProjectSummary, TreeRow};
 use crate::workspace::{self, Location};
 use crate::write::WriteOutcome;
@@ -836,7 +837,7 @@ fn workspace_status(out: &mut impl Write, root: &Path, json: bool) -> Result<()>
                         cells.push(p.kind.clone().unwrap_or_else(|| "-".into()));
                         cells.extend(rollup_cells(&p.rollup, p.target));
                         if let Some(n) = p.words_this_week.filter(|n| *n != 0) {
-                            cells.push(format!("{} this week", signed(n)));
+                            cells.push(format!("{} this week", report::signed(n)));
                         }
                     }
                 }
@@ -872,7 +873,7 @@ fn project_status(out: &mut impl Write, project: &Project, json: bool) -> Result
         .join(" · ");
     writeln!(out, "         {words_by}")?;
     if let Some(n) = summary.words_this_week {
-        writeln!(out, "week:    {}", signed(n))?;
+        writeln!(out, "week:    {}", report::signed(n))?;
     }
     print_problems(out, project)
 }
@@ -1007,7 +1008,7 @@ fn word_diff(
             p.file.clone(),
             side(p.head, p.state == State::New),
             side(p.now, p.state == State::Removed),
-            p.change.map_or_else(|| "!".into(), signed),
+            p.change.map_or_else(|| "!".into(), report::signed),
             note.into(),
         ]);
     }
@@ -1023,7 +1024,7 @@ fn word_diff(
         " (not counting pieces marked !)"
     };
     writeln!(out)?;
-    writeln!(out, "total: {} {unit}{caveat}", signed(report.change))?;
+    writeln!(out, "total: {} {unit}{caveat}", report::signed(report.change))?;
     Ok(())
 }
 
@@ -1204,6 +1205,12 @@ fn edit_file(
     Ok(())
 }
 
+fn warn(warning: Option<String>) {
+    if let Some(warning) = warning {
+        eprintln!("warning: {warning}");
+    }
+}
+
 fn edit_piece(
     out: &mut impl Write,
     project: Project,
@@ -1211,31 +1218,25 @@ fn edit_piece(
     editor: &str,
     no_prompt: bool,
 ) -> Result<()> {
-    let record = |project: &Project| {
-        if let Err(e) = history::record(project) {
-            eprintln!("warning: progress not recorded: {e}");
-        }
-    };
-    let file = project.pieces[index].file.clone();
-    let before = project.pieces[index].words;
-    // Before as well as after, so that the log shows what this session added.
-    record(&project);
+    let (session, warning) = Session::begin(&project, index);
+    warn(warning);
     out.flush()?;
-    let status = editor::open(editor, &project.pieces[index].path)?;
+    let status = editor::open(editor, &session.path())?;
 
-    // Anything may have changed, the manifest included.
-    let mut project = load(&project.root)?;
-    record(&project);
-    let Some(index) = project.pieces.iter().position(|p| p.file == file) else {
+    let finished = session.finish()?;
+    warn(finished.warning);
+    let mut project = finished.project;
+    let file = session.file();
+    let Some(index) = finished.index else {
         writeln!(out, "{file} is no longer a piece.")?;
         return Ok(());
     };
     let piece = &project.pieces[index];
-    match (before, piece.words) {
-        (Some(before), Some(now)) => writeln!(
+    match finished.change.zip(piece.words) {
+        Some((change, now)) => writeln!(
             out,
             "{file}: {} words ({})",
-            signed(now as i64 - before as i64),
+            report::signed(change),
             report::count_against(now, piece.target)
         )?,
         _ => {
@@ -1276,34 +1277,18 @@ fn edit_piece(
     })?;
 
     let mut side_files = false;
-    let mut tell = |outcome: WriteOutcome, what: &str| {
+    let written = session::wrap_up(&mut project, index, new_status.as_deref(), note.as_deref())?;
+    for (outcome, what) in written {
         if matches!(outcome, WriteOutcome::SideFile { .. }) {
             eprintln!("{}", edit::describe(&outcome, what));
             side_files = true;
         }
-    };
-    if let Some(status) = new_status.filter(|s| *s != current) {
-        let outcome = edit::set_meta(&mut project, index, &[(MetaKey::Status, &status)])?;
-        tell(outcome, "status");
-    }
-    if let Some(note) = note {
-        tell(edit::add_note(&mut project, index, &note)?, "note");
     }
     if side_files {
         out.flush()?;
         std::process::exit(3);
     }
     Ok(())
-}
-
-/// `+1,200`, `-30` or `0`.
-fn signed(n: i64) -> String {
-    let size = report::thousands(n.unsigned_abs() as usize);
-    match n {
-        0 => size,
-        n if n > 0 => format!("+{size}"),
-        _ => format!("-{size}"),
-    }
 }
 
 fn show_progress(
@@ -1327,10 +1312,10 @@ fn show_progress(
         "words:     {}",
         report::count_against(progress.words, progress.target)
     )?;
-    writeln!(out, "today:     {}", signed(progress.today.change))?;
-    writeln!(out, "this week: {}", signed(progress.week.change))?;
+    writeln!(out, "today:     {}", report::signed(progress.today.change))?;
+    writeln!(out, "this week: {}", report::signed(progress.week.change))?;
     if let Some(period) = &progress.custom {
-        writeln!(out, "since {}: {}", period.since, signed(period.change))?;
+        writeln!(out, "since {}: {}", period.since, report::signed(period.change))?;
     }
     if let Some(pace) = &progress.pace {
         let left = report::thousands(pace.words_left);
@@ -1360,7 +1345,7 @@ fn show_progress(
         let rows: Vec<_> = progress
             .pieces
             .iter()
-            .map(|p| vec![p.file.clone(), signed(p.change)])
+            .map(|p| vec![p.file.clone(), report::signed(p.change)])
             .collect();
         print_table(out, &rows)?;
     }
