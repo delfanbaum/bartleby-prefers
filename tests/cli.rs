@@ -1382,7 +1382,10 @@ fn remove_takes_a_piece_out_of_the_manifest_and_keeps_the_file() {
         .assert()
         .success()
         .stdout(predicate::str::contains("the file is still there"));
-    assert_eq!(fs::read_to_string(novel.join("03-cut-dream.adoc")).unwrap(), text);
+    assert_eq!(
+        fs::read_to_string(novel.join("03-cut-dream.adoc")).unwrap(),
+        text
+    );
     let manifest = fs::read_to_string(novel.join("_book.toml")).unwrap();
     assert!(!manifest.contains("03-cut-dream"));
 }

@@ -286,7 +286,8 @@ pub fn without_piece(text: &str, file: &str) -> Result<String, String> {
 
 /// Removes entry `i`. A comment on its line goes with it; other comments stay.
 fn remove_entry(arr: &mut Array, i: usize) {
-    let raw = |s: Option<&toml_edit::RawString>| s.and_then(|s| s.as_str()).unwrap_or("").to_string();
+    let raw =
+        |s: Option<&toml_edit::RawString>| s.and_then(|s| s.as_str()).unwrap_or("").to_string();
     // Splits at the first line break: what's left on the line, and everything below it.
     let split = |s: &str| {
         let at = s.find('\n').unwrap_or(s.len());
@@ -744,11 +745,20 @@ doctype = "book"
             without("pieces = [\n  \"a\", # one\n  \"b\" # two\n]\n", "b"),
             "pieces = [\n  \"a\", # one\n]\n"
         );
-        assert_eq!(without("pieces = [\"a\", \"b\"]\n", "a"), "pieces = [\"b\"]\n");
-        assert_eq!(without("pieces = [\"a\", \"b\"]\n", "b"), "pieces = [\"a\"]\n");
+        assert_eq!(
+            without("pieces = [\"a\", \"b\"]\n", "a"),
+            "pieces = [\"b\"]\n"
+        );
+        assert_eq!(
+            without("pieces = [\"a\", \"b\"]\n", "b"),
+            "pieces = [\"a\"]\n"
+        );
         for only in ["pieces = [\"a\"]\n", "pieces = [\n  \"a\",\n]\n"] {
             let out = without(only, "a");
-            assert!(Manifest::parse(&out, "x").unwrap().pieces.is_empty(), "{out}");
+            assert!(
+                Manifest::parse(&out, "x").unwrap().pieces.is_empty(),
+                "{out}"
+            );
         }
     }
 

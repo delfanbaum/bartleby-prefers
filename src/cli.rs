@@ -1020,7 +1020,11 @@ fn remove(
         eprintln!("{}", edit::describe(&outcome, "list of pieces"));
         std::process::exit(3);
     }
-    let kept = if present { "; the file is still there" } else { "" };
+    let kept = if present {
+        "; the file is still there"
+    } else {
+        ""
+    };
     writeln!(out, "Removed {file} from the project{kept}")?;
     // `check` reports source files at the top of a project that aren't pieces.
     if present && !file.contains('/') {
