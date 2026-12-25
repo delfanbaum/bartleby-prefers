@@ -2,6 +2,9 @@
 
 mod ui;
 
+#[cfg(test)]
+mod tests;
+
 use std::path::PathBuf;
 
 use anyhow::Result;
