@@ -1371,3 +1371,50 @@ fn add_refuses_without_leaving_anything_behind() {
         manifest
     );
 }
+
+#[test]
+fn remove_takes_a_piece_out_of_the_manifest_and_keeps_the_file() {
+    let f = Fixture::new();
+    let novel = f.novel();
+    let text = fs::read_to_string(novel.join("03-cut-dream.adoc")).unwrap();
+    f.bart(&novel)
+        .args(["remove", "03-cut-dream.adoc"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("the file is still there"));
+    assert_eq!(fs::read_to_string(novel.join("03-cut-dream.adoc")).unwrap(), text);
+    let manifest = fs::read_to_string(novel.join("_book.toml")).unwrap();
+    assert!(!manifest.contains("03-cut-dream"));
+}
+
+#[test]
+fn remove_can_move_the_file_to_sketches() {
+    let f = Fixture::new();
+    let novel = f.novel();
+    fs::write(novel.join("04-tide.adoc"), "include::01-arrival.adoc[]\n").unwrap();
+    f.bart(&novel)
+        .args(["remove", "01-arrival.adoc", "--sketch"])
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("still included by 04-tide.adoc"));
+    assert!(!novel.join("01-arrival.adoc").exists());
+    assert!(novel.join("sketches/01-arrival.adoc").is_file());
+    assert_eq!(
+        fs::read_to_string(novel.join("04-tide.adoc")).unwrap(),
+        "include::sketches/01-arrival.adoc[]\n"
+    );
+    let manifest = fs::read_to_string(novel.join("_book.toml")).unwrap();
+    assert!(!manifest.contains("01-arrival"));
+
+    // A sketch of the same name is never overwritten.
+    fs::write(novel.join("sketches/02-the-house.adoc"), "old\n").unwrap();
+    f.bart(&novel)
+        .args(["remove", "02-the-house.adoc", "--sketch"])
+        .assert()
+        .failure();
+    assert!(novel.join("02-the-house.adoc").is_file());
+    assert_eq!(
+        fs::read_to_string(novel.join("_book.toml")).unwrap(),
+        manifest
+    );
+}

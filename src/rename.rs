@@ -1,4 +1,4 @@
-//! Renaming or moving a piece: the file, the manifest and the `include::` lines that point at it.
+//! Renaming, moving or shelving a piece: the file, the manifest and the `include::` lines that point at it.
 //!
 //! All the new contents are worked out first. If any file that has to change is open in an
 //! editor, nothing is changed: a side file would leave the project pointing at both names. If a
@@ -11,7 +11,7 @@ use anyhow::{Context, Result, bail};
 
 use crate::add::piece_path;
 use crate::diff::normalize;
-use crate::manifest::{MANIFEST_NAME, renamed};
+use crate::manifest::{MANIFEST_NAME, renamed, without_piece};
 use crate::project::Project;
 use crate::workspace;
 use crate::write::{ProjectLock, SIDE_FILE_MARKER, atomic_write, find_editor_lock, has_side_file};
@@ -26,6 +26,9 @@ pub struct Renamed {
     /// Includes that may need changing by hand.
     pub warnings: Vec<String>,
 }
+
+/// Where removed pieces can go.
+const SKETCHES: &str = "sketches";
 
 /// A file to rewrite: where it is once the piece has moved, and its text before and after.
 struct Change {
@@ -45,18 +48,95 @@ pub fn rename(project: &mut Project, index: usize, target: &str, cwd: &Path) -> 
         bail!("{old} is missing, so there is nothing to rename");
     }
     let (to, new) = destination(project, &from, target, cwd)?;
+    let (updated, warnings) = relocate(project, &old, &from, &to, |manifest| {
+        renamed(manifest, &old, &new)
+    })?;
+    *project = Project::load(&root)?;
+    Ok(Renamed {
+        old,
+        new,
+        updated,
+        warnings,
+    })
+}
 
+/// Takes piece `index` out of the manifest and moves its file into `sketches/`, keeping the
+/// includes that point at it working. Nothing is deleted or overwritten.
+pub fn shelve(project: &mut Project, index: usize) -> Result<Renamed> {
+    let root = project.root.clone();
+    let _lock = ProjectLock::acquire(&root)?;
+    let old = project.pieces[index].file.clone();
+    let from = normalize(&root.join(&old)).context("the piece's path leaves the file system")?;
+    if !from.is_file() {
+        bail!("{old} is missing, so there is nothing to move");
+    }
+    let name = from.file_name().and_then(|n| n.to_str());
+    let name = name.context("the piece's name is not valid UTF-8")?;
+    let new = format!("{SKETCHES}/{name}");
+    let to = normalize(&root.join(&new)).context("bad project path")?;
+    if to == from {
+        bail!("{old} is already in {SKETCHES}/");
+    }
+    if to.symlink_metadata().is_ok() {
+        bail!("{new} already exists; rename the piece first. Nothing was changed.");
+    }
+    let (updated, warnings) = relocate(project, &old, &from, &to, |manifest| {
+        without_piece(manifest, &old)
+    })?;
+    *project = Project::load(&root)?;
+    Ok(Renamed {
+        old,
+        new,
+        updated,
+        warnings,
+    })
+}
+
+/// The pieces that pull `file` in with an `include::` of their own.
+pub fn included_by(project: &Project, file: &str) -> Vec<String> {
+    let Some(wanted) = normalize(&project.root.join(file)) else {
+        return Vec::new();
+    };
+    project
+        .pieces
+        .iter()
+        .filter(|p| p.file != file)
+        .filter(|p| {
+            let folder = p.path.parent().unwrap_or(&project.root);
+            fs::read_to_string(&p.path).is_ok_and(|text| {
+                text.lines().any(|line| {
+                    line.strip_prefix("include::")
+                        .and_then(|l| l.split_once('['))
+                        .and_then(|(target, _)| normalize(&folder.join(target)))
+                        .is_some_and(|found| found == wanted)
+                })
+            })
+        })
+        .map(|p| p.file.clone())
+        .collect()
+}
+
+/// Moves `from` to `to`, rewriting the includes affected and the manifest. Returns the files
+/// whose includes changed, and any warnings.
+fn relocate(
+    project: &Project,
+    old: &str,
+    from: &Path,
+    to: &Path,
+    edit_manifest: impl FnOnce(&str) -> Result<String, String>,
+) -> Result<(Vec<String>, Vec<String>)> {
+    let root = &project.root;
     let mut changes = Vec::new();
     let mut warnings = Vec::new();
     let moved_folder = from.parent() != to.parent();
     let mut sources = Vec::new();
-    find_sources(&root, project.format().extensions(), &mut sources);
-    if !sources.contains(&from) {
-        sources.push(from.clone());
+    find_sources(root, project.format().extensions(), &mut sources);
+    if !sources.iter().any(|s| s == from) {
+        sources.push(from.to_path_buf());
     }
     for path in sources {
         let is_piece = path == from;
-        let shown = relative(&root, &path);
+        let shown = relative(root, &path);
         let text = match fs::read_to_string(&path) {
             Ok(text) => text,
             Err(e) if !is_piece => {
@@ -68,8 +148,8 @@ pub fn rename(project: &mut Project, index: usize, target: &str, cwd: &Path) -> 
         let after = retarget(
             &text,
             &Move {
-                from: &from,
-                to: &to,
+                from,
+                to,
                 file: &path,
                 moved_folder,
             },
@@ -78,16 +158,17 @@ pub fn rename(project: &mut Project, index: usize, target: &str, cwd: &Path) -> 
         );
         if after != text {
             changes.push(Change {
-                path: if is_piece { to.clone() } else { path },
+                path: if is_piece { to.to_path_buf() } else { path },
                 before: text,
                 after,
             });
         }
     }
+    let updated = changes.iter().map(|c| relative(root, &c.path)).collect();
 
     let manifest = root.join(MANIFEST_NAME);
     let before = fs::read_to_string(&manifest).context("cannot read the manifest")?;
-    let after = renamed(&before, &old, &new).map_err(anyhow::Error::msg)?;
+    let after = edit_manifest(&before).map_err(anyhow::Error::msg)?;
     changes.push(Change {
         path: manifest,
         before,
@@ -97,35 +178,23 @@ pub fn rename(project: &mut Project, index: usize, target: &str, cwd: &Path) -> 
     // Refuse before touching anything.
     let touched = changes
         .iter()
-        .map(|c| if c.path == to { &from } else { &c.path })
-        .chain([&from]);
+        .map(|c| if c.path == to { from } else { &c.path })
+        .chain([from]);
     for path in touched {
         if let Some(lock) = find_editor_lock(path) {
             bail!(
-                "{} is open in an editor ({}). Close it and rename again; nothing was changed.",
-                relative(&root, path),
+                "{} is open in an editor ({}). Close it and try again; nothing was changed.",
+                relative(root, path),
                 lock.display()
             );
         }
     }
-    if has_side_file(&from) {
+    if has_side_file(from) {
         bail!("{old} has a side file waiting; reconcile it first. Nothing was changed.");
     }
 
-    apply(&from, &to, &changes)?;
-
-    let updated = changes
-        .iter()
-        .filter(|c| c.path.file_name().is_none_or(|n| n != MANIFEST_NAME))
-        .map(|c| relative(&root, &c.path))
-        .collect();
-    *project = Project::load(&root)?;
-    Ok(Renamed {
-        old,
-        new,
-        updated,
-        warnings,
-    })
+    apply(from, to, &changes)?;
+    Ok((updated, warnings))
 }
 
 /// The new absolute path and manifest entry.

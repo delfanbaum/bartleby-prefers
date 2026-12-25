@@ -42,6 +42,7 @@ bart set <piece> --status revision --description "Mara finds the letters." --tar
 bart note <piece> "the letters need a date"   # leave off where you can pick up again
 bart note <piece>    # read its notes
 bart add 05-the-flood                   # create a piece, or list an existing file
+bart remove <piece>                     # take it out of the project; --sketch moves the file too
 bart reorder <piece> --before <other>   # or --after <other>, or --to 3
 bart rename <piece> <new-name>          # or into a folder: part-one/
 ```
@@ -205,6 +206,14 @@ comment block counts. Notes are comments, so they are never counted or built.
 `--to`. If there's no such file, it is created with a title and empty `:status:`,
 `:description:` and `:target:` entries. The title is `--title`, or else comes from the file name
 (`05-the-flood` becomes "The flood"). A file that's already there is only listed, never changed.
+
+### Removing pieces
+
+`bart remove <piece>` takes a piece out of the manifest. It never deletes the file. In a
+terminal it asks whether to move the file into `sketches/` as well; `--sketch` and `--keep`
+answer in advance, and without a terminal the file stays put. Moving updates the `include::`
+lines that point at it, as `rename` does, and never overwrites a sketch of the same name. A file
+left at the top of the project is reported by `bart check` until you move it.
 
 ### Reordering and renaming
 

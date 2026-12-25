@@ -269,10 +269,70 @@ pub fn without_piece(text: &str, file: &str) -> Result<String, String> {
     }
     for key in ["pieces", "exclude"] {
         if let Some(arr) = doc.get_mut(key).and_then(Item::as_array_mut) {
-            arr.retain(|v| v.as_str() != Some(file));
+            // Last first, so the indexes still to come don't shift.
+            let found: Vec<usize> = arr
+                .iter()
+                .enumerate()
+                .filter(|(_, v)| v.as_str() == Some(file))
+                .map(|(i, _)| i)
+                .collect();
+            for i in found.into_iter().rev() {
+                remove_entry(arr, i);
+            }
         }
     }
     Ok(doc.to_string())
+}
+
+/// Removes entry `i`. A comment on its line goes with it; other comments stay.
+fn remove_entry(arr: &mut Array, i: usize) {
+    let raw = |s: Option<&toml_edit::RawString>| s.and_then(|s| s.as_str()).unwrap_or("").to_string();
+    // Splits at the first line break: what's left on the line, and everything below it.
+    let split = |s: &str| {
+        let at = s.find('\n').unwrap_or(s.len());
+        (s[..at].to_string(), s[at..].to_string())
+    };
+    let prefix = raw(arr.get(i).and_then(|v| v.decor().prefix()));
+    let suffix = raw(arr.get(i).and_then(|v| v.decor().suffix()));
+    let trailing = arr.trailing().as_str().unwrap_or("").to_string();
+    // What shares the line before this entry, and the comment lines above it.
+    let (before, above) = match prefix.find('\n') {
+        Some(_) => split(&prefix),
+        None => (String::new(), prefix.clone()),
+    };
+    let comments = match above.rfind('\n') {
+        Some(end) if above.contains('#') => &above[..end],
+        _ => "",
+    };
+    let last = i + 1 == arr.len();
+    arr.remove(i);
+
+    if !last {
+        let next = arr.get_mut(i).expect("there was an entry after it");
+        let next_prefix = raw(next.decor().prefix());
+        if next_prefix.contains('\n') {
+            let (_, next_above) = split(&next_prefix);
+            next.decor_mut()
+                .set_prefix(format!("{before}{comments}{next_above}"));
+        } else if i == 0 {
+            // A list on one line: the new first entry takes the first one's spacing.
+            next.decor_mut().set_prefix(prefix);
+        }
+        return;
+    }
+    let (_, closing) = if arr.trailing_comma() {
+        split(&trailing)
+    } else {
+        split(&(suffix.clone() + &trailing))
+    };
+    if prefix.contains('\n') || trailing.contains('\n') || suffix.contains('\n') {
+        arr.set_trailing(format!("{before}{comments}{closing}"));
+        // The comma goes before any comment on the new last entry's line.
+        arr.set_trailing_comma(true);
+    }
+    if arr.is_empty() {
+        arr.set_trailing_comma(false);
+    }
 }
 
 /// Where `reordered` puts a piece.
@@ -671,6 +731,25 @@ doctype = "book"
     fn renaming_changes_both_lists_and_keeps_comments() {
         let out = renamed(EXAMPLE, "03-cut-dream.adoc", "cut/dream.adoc").unwrap();
         assert_eq!(out, EXAMPLE.replace("03-cut-dream.adoc", "cut/dream.adoc"));
+    }
+
+    #[test]
+    fn removing_keeps_the_other_comments() {
+        let out = |file| without_piece(COMMENTED, file).unwrap();
+        assert_eq!(out("a"), COMMENTED.replace("\n  \"a\", # first", ""));
+        assert_eq!(out("b"), COMMENTED.replace("\n  \"b\",", ""));
+        assert_eq!(out("c"), COMMENTED.replace("\n  \"c\", # last", ""));
+        let without = |src: &str, file| without_piece(src, file).unwrap();
+        assert_eq!(
+            without("pieces = [\n  \"a\", # one\n  \"b\" # two\n]\n", "b"),
+            "pieces = [\n  \"a\", # one\n]\n"
+        );
+        assert_eq!(without("pieces = [\"a\", \"b\"]\n", "a"), "pieces = [\"b\"]\n");
+        assert_eq!(without("pieces = [\"a\", \"b\"]\n", "b"), "pieces = [\"a\"]\n");
+        for only in ["pieces = [\"a\"]\n", "pieces = [\n  \"a\",\n]\n"] {
+            let out = without(only, "a");
+            assert!(Manifest::parse(&out, "x").unwrap().pieces.is_empty(), "{out}");
+        }
     }
 
     #[test]

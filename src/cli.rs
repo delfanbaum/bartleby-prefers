@@ -140,6 +140,17 @@ pub enum Command {
         #[arg(long, value_name = "PIECE")]
         after: Option<String>,
     },
+    /// Take a piece out of the project. Its file is never deleted
+    Remove {
+        /// The piece: its manifest entry, a path to it, or its file name
+        piece: String,
+        /// Also move the file into sketches/
+        #[arg(long, conflicts_with = "keep")]
+        sketch: bool,
+        /// Leave the file where it is, without asking
+        #[arg(long)]
+        keep: bool,
+    },
     /// Rename or move a piece, updating the manifest and `include::` lines
     Rename {
         /// The piece: its manifest entry, a path to it, or its file name
@@ -309,6 +320,14 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
         } => {
             let mut project = load(&project_root(&location)?)?;
             reorder(&mut out, &mut project, &start, piece, *to, before, after)
+        }
+        Command::Remove {
+            piece,
+            sketch,
+            keep,
+        } => {
+            let mut project = load(&project_root(&location)?)?;
+            remove(&mut out, &mut project, &start, piece, *sketch, *keep)
         }
         Command::Rename { piece, new } => {
             let mut project = load(&project_root(&location)?)?;
@@ -957,6 +976,72 @@ fn reorder(
         )?,
     }
     Ok(())
+}
+
+fn remove(
+    out: &mut impl Write,
+    project: &mut Project,
+    cwd: &Path,
+    piece: &str,
+    sketch: bool,
+    keep: bool,
+) -> Result<()> {
+    let index = project.find_piece(piece, cwd).map_err(anyhow::Error::msg)?;
+    let file = project.pieces[index].file.clone();
+    let present = project.pieces[index].path.is_file();
+    let sketched = file.starts_with("sketches/");
+    let sketch = sketch
+        || (!keep
+            && present
+            && !sketched
+            && std::io::stdin().is_terminal()
+            && std::io::stdout().is_terminal()
+            && ask_yes(&format!("Also move {file} into sketches/?")));
+
+    if sketch {
+        let done = rename::shelve(project, index)?;
+        for warning in &done.warnings {
+            eprintln!("warning: {warning}");
+        }
+        writeln!(
+            out,
+            "Removed {} from the project and moved it to {}",
+            done.old, done.new
+        )?;
+        if !done.updated.is_empty() {
+            writeln!(out, "Updated includes in {}", done.updated.join(", "))?;
+        }
+        warn_included(project, &done.new);
+        return Ok(());
+    }
+
+    let outcome = edit::remove_piece(project, index)?;
+    if matches!(outcome, WriteOutcome::SideFile { .. }) {
+        eprintln!("{}", edit::describe(&outcome, "list of pieces"));
+        std::process::exit(3);
+    }
+    let kept = if present { "; the file is still there" } else { "" };
+    writeln!(out, "Removed {file} from the project{kept}")?;
+    // `check` reports source files at the top of a project that aren't pieces.
+    if present && !file.contains('/') {
+        writeln!(
+            out,
+            "`bart check` will report it until it's moved out of the project folder."
+        )?;
+    }
+    warn_included(project, &file);
+    Ok(())
+}
+
+/// A removed file that a piece still includes is still counted and built as part of it.
+fn warn_included(project: &Project, file: &str) {
+    let by = rename::included_by(project, file);
+    if !by.is_empty() {
+        eprintln!(
+            "warning: still included by {}, so its words are still counted and built there",
+            by.join(", ")
+        );
+    }
 }
 
 #[derive(Serialize)]
