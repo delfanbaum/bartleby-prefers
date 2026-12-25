@@ -1615,3 +1615,21 @@ fn progress_shows_the_pace_a_deadline_asks_for() {
         .assert()
         .failure();
 }
+
+#[test]
+fn status_shows_this_weeks_words_without_writing_to_the_log() {
+    let f = Fixture::new();
+    let log = "2020-01-01T12:00:00Z\tcount\t1\t01-arrival.adoc\n";
+    fs::write(f.novel().join(".project.log"), log).unwrap();
+    f.bart(&f.root)
+        .arg("status")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("this week"));
+    let v = f.json(&f.novel(), &["status"]);
+    assert!(v["words_this_week"].as_i64().unwrap() > 0);
+    assert_eq!(
+        fs::read_to_string(f.novel().join(".project.log")).unwrap(),
+        log
+    );
+}

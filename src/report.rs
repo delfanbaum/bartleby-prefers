@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use crate::history::{self, History};
+use crate::progress;
 use crate::project::{Project, Rollup};
 use crate::workspace;
 
@@ -19,6 +21,9 @@ pub struct ProjectSummary {
     pub target: Option<u64>,
     #[serde(flatten)]
     pub rollup: Rollup,
+    /// Net words written since Monday, for a project with a progress log.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub words_this_week: Option<i64>,
     /// Set when the project could not be loaded at all (e.g. a broken manifest).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -34,10 +39,18 @@ impl ProjectSummary {
             kind: project.kind.clone(),
             target: project.target,
             rollup: project.rollup(),
+            words_this_week: words_this_week(project),
             error: None,
             root: project.root.clone(),
         }
     }
+}
+
+/// Read from the log without adding to it.
+fn words_this_week(project: &Project) -> Option<i64> {
+    let history = History::load(&project.root);
+    let start = progress::week_start(history::today());
+    (!history.is_empty()).then(|| progress::change_since(project, &history, start))
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -66,6 +79,7 @@ pub fn workspace_report(root: &Path) -> WorkspaceReport {
                     kind: None,
                     target: None,
                     rollup: Rollup::default(),
+                    words_this_week: None,
                     error: Some(e.to_string()),
                     root: dir,
                 },
@@ -183,6 +197,7 @@ mod tests {
             kind: None,
             target: None,
             rollup: Rollup::default(),
+            words_this_week: None,
             error: None,
             root: PathBuf::new(),
         }

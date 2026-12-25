@@ -820,6 +820,9 @@ fn workspace_status(out: &mut impl Write, root: &Path, json: bool) -> Result<()>
                     None => {
                         cells.push(p.kind.clone().unwrap_or_else(|| "-".into()));
                         cells.extend(rollup_cells(&p.rollup, p.target));
+                        if let Some(n) = p.words_this_week.filter(|n| *n != 0) {
+                            cells.push(format!("{} this week", signed(n)));
+                        }
                     }
                 }
                 rows.push(cells);
@@ -853,6 +856,9 @@ fn project_status(out: &mut impl Write, project: &Project, json: bool) -> Result
         .collect::<Vec<_>>()
         .join(" · ");
     writeln!(out, "         {words_by}")?;
+    if let Some(n) = summary.words_this_week {
+        writeln!(out, "week:    {}", signed(n))?;
+    }
     print_problems(out, project)
 }
 

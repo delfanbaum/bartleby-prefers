@@ -201,6 +201,8 @@ each time you run `bart progress`.
 so anything written since that record is included, even if some of it is older than the period.
 Run it at the end of a session to keep the days apart. Renaming a piece keeps its history.
 
+`bart status` also shows each project's words this week, without adding to the log.
+
 Add a deadline to the manifest, beside `target`, to see the words a day it takes:
 
 ```toml
