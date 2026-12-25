@@ -83,7 +83,10 @@ pub(super) fn read(source: &str) -> ProjectNotes {
                 continue;
             };
             let mut text = first.to_string();
-            for more in lines[i + 1..section.end].iter().take_while(|l| continues_item(l)) {
+            for more in lines[i + 1..section.end]
+                .iter()
+                .take_while(|l| continues_item(l))
+            {
                 text.push(' ');
                 text.push_str(content(more).trim());
             }
@@ -128,8 +131,7 @@ fn append_to_section(source: &str, title: &str, entry: &[&str]) -> Result<String
     let lines = split_lines(source);
     check_closed(&lines)?;
     // Headings and block delimiters would change what the rest of the file means.
-    if entry.iter().any(|l| heading_level(l).is_some())
-        || plain_lines(entry).0.len() != entry.len()
+    if entry.iter().any(|l| heading_level(l).is_some()) || plain_lines(entry).0.len() != entry.len()
     {
         return Err("the text can't contain headings or block delimiters".to_string());
     }
@@ -214,7 +216,10 @@ mod tests {
     #[test]
     fn adds_to_each_section() {
         let one = add_note(EMPTY, "An idea.").unwrap();
-        assert_eq!(one, "= Project notes\n\n== Notes\n\nAn idea.\n\n== To-dos\n");
+        assert_eq!(
+            one,
+            "= Project notes\n\n== Notes\n\nAn idea.\n\n== To-dos\n"
+        );
         let two = add_note(&one, "Another.").unwrap();
         assert_eq!(
             two,
@@ -222,7 +227,10 @@ mod tests {
         );
         let todo = add_todo(&two, "first").unwrap();
         assert_eq!(todo, format!("{two}\n* [ ] first\n"));
-        assert_eq!(add_todo(&todo, "second").unwrap(), format!("{todo}* [ ] second\n"));
+        assert_eq!(
+            add_todo(&todo, "second").unwrap(),
+            format!("{todo}* [ ] second\n")
+        );
         assert_eq!(read(&todo).notes, "An idea.\n\nAnother.");
     }
 

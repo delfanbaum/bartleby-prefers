@@ -1428,12 +1428,22 @@ fn todos_come_from_the_notes_file_and_the_pieces() {
     let novel = f.novel();
     let piece = novel.join("01-arrival.adoc");
     let text = fs::read_to_string(&piece).unwrap();
-    fs::write(&piece, format!("{text}\n// TODO: name the boat\ninclude::scenes/letters.adoc[]\n"))
-        .unwrap();
+    fs::write(
+        &piece,
+        format!("{text}\n// TODO: name the boat\ninclude::scenes/letters.adoc[]\n"),
+    )
+    .unwrap();
     fs::write(novel.join("scenes/letters.adoc"), "// TODO: date them\n").unwrap();
 
     f.bart(&novel)
-        .args(["todo", "add", "check the", "dates", "--piece", "02-the-house.adoc"])
+        .args([
+            "todo",
+            "add",
+            "check the",
+            "dates",
+            "--piece",
+            "02-the-house.adoc",
+        ])
         .assert()
         .success();
     f.bart(&novel)
@@ -1498,11 +1508,11 @@ fn notes_are_added_and_shown_with_the_todos() {
     // With the file open, the change goes beside it.
     let before = fs::read_to_string(novel.join("_notes.adoc")).unwrap();
     fs::write(novel.join("._notes.adoc.swp"), "").unwrap();
-    f.bart(&novel)
-        .args(["notes", "later"])
-        .assert()
-        .code(3);
-    assert_eq!(fs::read_to_string(novel.join("_notes.adoc")).unwrap(), before);
+    f.bart(&novel).args(["notes", "later"]).assert().code(3);
+    assert_eq!(
+        fs::read_to_string(novel.join("_notes.adoc")).unwrap(),
+        before
+    );
     assert!(novel.join("_notes.bart.swap.adoc").is_file());
 }
 
@@ -1511,7 +1521,13 @@ fn renaming_a_piece_keeps_its_todos() {
     let f = Fixture::new();
     let novel = f.novel();
     f.bart(&novel)
-        .args(["todo", "add", "check the dates", "--piece", "02-the-house.adoc"])
+        .args([
+            "todo",
+            "add",
+            "check the dates",
+            "--piece",
+            "02-the-house.adoc",
+        ])
         .assert()
         .success();
     f.bart(&novel)

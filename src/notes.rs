@@ -88,9 +88,7 @@ pub fn retarget_todos(project: &Project, text: &str, old: &str, new: &str) -> St
                 return line.to_string();
             };
             match tail.trim_start().split_once(": ") {
-                Some((name, rest))
-                    if entry_named(&project.manifest.pieces, name) == Some(old) =>
-                {
+                Some((name, rest)) if entry_named(&project.manifest.pieces, name) == Some(old) => {
                     format!("{head}] {new}: {rest}")
                 }
                 _ => line.to_string(),

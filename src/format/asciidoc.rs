@@ -22,9 +22,7 @@ use asciidocr::graph::inlines::Inline;
 use asciidocr::parser::{Parser, UnresolvedInclude};
 use asciidocr::scanner::Scanner;
 
-use super::{
-    Analysis, BuildFront, Format, MetaKey, Metadata, ProjectNotes, Rendered, TodoMarker,
-};
+use super::{Analysis, BuildFront, Format, MetaKey, Metadata, ProjectNotes, Rendered, TodoMarker};
 use crate::config::OutputFormat;
 
 mod project_notes;

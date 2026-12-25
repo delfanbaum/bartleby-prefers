@@ -8,7 +8,6 @@ use clap::{Parser, Subcommand};
 use serde::Serialize;
 
 use crate::add;
-use crate::notes;
 use crate::build;
 use crate::check::{self, ProjectCheck, Severity};
 use crate::config::{self, BuildConfig, OutputFormat, ResolvedBuild};
@@ -17,6 +16,7 @@ use crate::edit;
 use crate::format::MetaKey;
 use crate::init;
 use crate::manifest::{MANIFEST_NAME, Place};
+use crate::notes;
 use crate::project::{Project, Rollup};
 use crate::rename;
 use crate::report::{self, ProjectSummary, TreeRow};
