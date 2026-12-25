@@ -97,3 +97,55 @@ fn a_number_sets_the_status_of_the_selected_piece() {
     keys(&mut app, "3");
     assert!(f.read("01-arrival.adoc").contains(":status: done"));
 }
+
+/// An exit status as an editor would give it.
+fn exit(command: &str) -> std::process::ExitStatus {
+    std::process::Command::new(command).status().unwrap()
+}
+
+fn write_more(path: &Path) -> anyhow::Result<std::process::ExitStatus> {
+    let text = fs::read_to_string(path)?;
+    fs::write(path, format!("{text}\nThree more words.\n"))?;
+    Ok(exit("true"))
+}
+
+#[test]
+fn editing_asks_for_a_status_and_a_note() {
+    let f = Fixture::new();
+    let mut app = f.project();
+    app.edit_piece(0, write_more);
+    let shown = screen(&mut app, 100, 20);
+    assert!(shown.contains("+3 words this session"), "{shown}");
+    press(&mut app, KeyCode::Char('3'));
+    keys(&mut app, "read it 2 times");
+    press(&mut app, KeyCode::Enter);
+    assert!(app.modal.is_none());
+    let piece = f.read("01-arrival.adoc");
+    assert!(piece.contains(":status: done"), "{piece}");
+    assert!(
+        piece.ends_with("// bart-next: read it 2 times\n"),
+        "{piece}"
+    );
+}
+
+#[test]
+fn skipping_or_accepting_the_panel_as_it_is_writes_nothing() {
+    let f = Fixture::new();
+    for key in [KeyCode::Esc, KeyCode::Enter] {
+        let mut app = f.project();
+        app.edit_piece(0, |_| Ok(exit("true")));
+        let before = f.read("01-arrival.adoc");
+        press(&mut app, key);
+        assert!(app.modal.is_none());
+        assert_eq!(f.read("01-arrival.adoc"), before);
+    }
+}
+
+#[test]
+fn a_failing_editor_skips_the_panel() {
+    let f = Fixture::new();
+    let mut app = f.project();
+    app.edit_piece(0, |_| Ok(exit("false")));
+    assert!(app.modal.is_none());
+    assert!(app.message.is_some_and(|m| m.warn));
+}

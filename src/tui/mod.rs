@@ -1,5 +1,6 @@
 //! The TUI: a workspace overview and a project view.
 
+mod edit_loop;
 mod ui;
 
 #[cfg(test)]
@@ -11,6 +12,8 @@ use anyhow::Result;
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::widgets::TableState;
+
+use self::edit_loop::{Action, Review};
 
 use crate::edit;
 use crate::format::MetaKey;
@@ -42,6 +45,14 @@ pub(crate) struct Input {
     pub buffer: String,
 }
 
+/// What has the keyboard, besides the view itself.
+pub(crate) enum Modal {
+    /// Editing a description or target.
+    Input(Input),
+    /// Asking how an editing session went.
+    Review(Review),
+}
+
 pub(crate) struct Message {
     pub text: String,
     pub warn: bool,
@@ -51,7 +62,9 @@ pub(crate) struct App {
     /// `None` when bart was started inside a project.
     pub workspace: Option<WorkspaceView>,
     pub project: Option<ProjectView>,
-    pub input: Option<Input>,
+    pub modal: Option<Modal>,
+    /// Something that needs the terminal, for the run loop to do.
+    action: Option<Action>,
     pub message: Option<Message>,
     quit: bool,
 }
@@ -61,7 +74,8 @@ impl App {
         let mut app = App {
             workspace: None,
             project: None,
-            input: None,
+            modal: None,
+            action: None,
             message: None,
             quit: false,
         };
@@ -81,6 +95,9 @@ impl App {
                 && key.kind == KeyEventKind::Press
             {
                 self.handle_key(key);
+            }
+            if let Some(action) = self.action.take() {
+                self.perform(action, terminal)?;
             }
         }
         Ok(())
@@ -105,9 +122,10 @@ impl App {
             self.quit = true;
             return;
         }
-        if self.input.is_some() {
-            self.handle_input_key(key);
-            return;
+        match self.modal {
+            Some(Modal::Input(_)) => return self.handle_input_key(key),
+            Some(Modal::Review(_)) => return self.handle_review_key(key),
+            None => {}
         }
         self.message = None;
         if self.project.is_some() {
@@ -191,6 +209,12 @@ impl App {
                     self.set(i, MetaKey::Status, &status);
                 }
             }
+            KeyCode::Char('e') => {
+                if let Some(i) = pv.state.selected() {
+                    self.action = Some(Action::EditPiece(i));
+                }
+            }
+            KeyCode::Char('E') => self.action = Some(Action::EditNotes),
             KeyCode::Char('J') => self.shift(1),
             KeyCode::Char('K') => self.shift(-1),
             KeyCode::Char('d') => self.start_input(MetaKey::Description),
@@ -235,21 +259,23 @@ impl App {
             MetaKey::Target => piece.target.map(|t| t.to_string()).unwrap_or_default(),
             MetaKey::Status => piece.status.clone(),
         };
-        self.input = Some(Input {
+        self.modal = Some(Modal::Input(Input {
             key,
             piece: i,
             buffer,
-        });
+        }));
     }
 
     fn handle_input_key(&mut self, key: KeyEvent) {
-        let Some(input) = self.input.as_mut() else {
+        let Some(Modal::Input(input)) = self.modal.as_mut() else {
             return;
         };
         match key.code {
-            KeyCode::Esc => self.input = None,
+            KeyCode::Esc => self.modal = None,
             KeyCode::Enter => {
-                let input = self.input.take().expect("checked above");
+                let Some(Modal::Input(input)) = self.modal.take() else {
+                    return;
+                };
                 self.set(input.piece, input.key, &input.buffer);
             }
             KeyCode::Backspace => {

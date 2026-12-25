@@ -4,18 +4,21 @@ use ratatui::style::{Color, Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table};
 
-use super::{App, ProjectView, WorkspaceView};
+use super::edit_loop::Review;
+use super::{App, Modal, ProjectView, WorkspaceView};
 use crate::format::MetaKey;
 use crate::project::{Piece, Rollup};
 use crate::report::{self, TreeRow};
 use crate::status::Statuses;
 
 pub(super) fn draw(frame: &mut Frame, app: &mut App) {
+    // The panel after an editing session takes the place of the detail and footer lines.
+    let reviewing = matches!(app.modal, Some(Modal::Review(_)));
     let [header, body, detail, footer] = Layout::vertical([
         Constraint::Length(3),
         Constraint::Min(3),
-        Constraint::Length(2),
-        Constraint::Length(1),
+        Constraint::Length(if reviewing { 0 } else { 2 }),
+        Constraint::Length(if reviewing { 5 } else { 1 }),
     ])
     .areas(frame.area());
 
@@ -28,7 +31,83 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App) {
         draw_workspace(frame, body, ws);
         draw_workspace_detail(frame, detail, ws);
     }
-    draw_footer(frame, footer, app);
+    match (&app.modal, &app.project) {
+        (Some(Modal::Review(review)), Some(pv)) => draw_review(frame, footer, review, pv),
+        _ => draw_footer(frame, footer, app),
+    }
+}
+
+/// The end of `text` that fits in `width` columns, so that typing stays in view.
+fn tail(text: &str, width: usize) -> &str {
+    let mut start = 0;
+    let mut rest = text;
+    while Line::from(rest).width() > width {
+        start += rest.chars().next().map_or(0, char::len_utf8);
+        rest = &text[start..];
+    }
+    rest
+}
+
+/// One line of typing after `prompt`, with the cursor at its end.
+fn draw_typing(frame: &mut Frame, area: Rect, prompt: &str, text: &str, hint: &str) {
+    let used = Line::from(prompt).width();
+    let shown = tail(text, (area.width as usize).saturating_sub(used + 1));
+    let x = area.x + (used + Line::from(shown).width()) as u16;
+    frame.render_widget(
+        Paragraph::new(Line::from(vec![
+            Span::from(prompt.to_string()).bold(),
+            Span::from(shown.to_string()),
+            format!("   {hint}").dim(),
+        ])),
+        area,
+    );
+    frame.set_cursor_position((x.min(area.right().saturating_sub(1)), area.y));
+}
+
+fn draw_review(frame: &mut Frame, area: Rect, review: &Review, pv: &ProjectView) {
+    let block = Block::new().borders(Borders::TOP);
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    let [summary, status, note, help] = Layout::vertical([Constraint::Length(1); 4]).areas(inner);
+
+    let change = match review.change {
+        Some(n) => format!("{} words this session", report::signed(n)),
+        None => "words couldn't be counted".to_string(),
+    };
+    frame.render_widget(
+        Paragraph::new(Line::from(vec![
+            Span::from(review.title.clone()).bold(),
+            format!(": {change}").into(),
+        ])),
+        summary,
+    );
+
+    let statuses = &pv.project.manifest.statuses;
+    let mut choices = vec![Span::from("status  ").bold()];
+    for (i, name) in statuses.iter().enumerate() {
+        let style = status_style(i, statuses.len());
+        let number = if i < 9 {
+            format!("{} ", i + 1)
+        } else {
+            String::new()
+        };
+        choices.push(if i == review.status {
+            Span::styled(
+                format!("[{number}{name}]"),
+                style.add_modifier(Modifier::BOLD),
+            )
+        } else {
+            Span::styled(format!(" {number}{name} "), style)
+        });
+        choices.push(Span::from("  "));
+    }
+    frame.render_widget(Paragraph::new(Line::from(choices)), status);
+
+    draw_typing(frame, note, "next time: ", &review.note, "");
+    frame.render_widget(
+        Paragraph::new("tab or a number: status · enter save · esc skip both".dim()),
+        help,
+    );
 }
 
 /// Colors by position: the first status is yellow, the last green, the ones between take turns.
@@ -301,23 +380,19 @@ fn draw_piece_detail(frame: &mut Frame, area: Rect, pv: &ProjectView) {
 }
 
 fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
-    if let Some(input) = &app.input {
+    if let Some(Modal::Input(input)) = &app.modal {
         let label = match input.key {
             MetaKey::Description => "description",
             MetaKey::Target => "target (words)",
             MetaKey::Status => "status",
         };
-        let prompt = format!("{label}: ");
-        let x = area.x + (prompt.chars().count() + input.buffer.chars().count()) as u16;
-        frame.render_widget(
-            Paragraph::new(Line::from(vec![
-                prompt.bold(),
-                Span::raw(input.buffer.clone()),
-                "   enter save · esc cancel · ctrl-u clear".dim(),
-            ])),
+        draw_typing(
+            frame,
             area,
+            &format!("{label}: "),
+            &input.buffer,
+            "enter save · esc cancel · ctrl-u clear",
         );
-        frame.set_cursor_position((x.min(area.right().saturating_sub(1)), area.y));
         return;
     }
     if let Some(msg) = &app.message {
@@ -341,7 +416,7 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
             n => format!("1-{n}"),
         };
         format!(
-            "j/k move · J/K reorder · s cycle status · {numbers} set status · d description · t target · r reload · {back}q quit"
+            "j/k move · J/K reorder · e edit · s cycle status · {numbers} set status · d description · t target · r reload · {back}q quit"
         )
     } else {
         "j/k move · enter open · r reload · q quit".to_string()
