@@ -11,6 +11,8 @@ use anyhow::{Context, Result, bail};
 
 use crate::add::piece_path;
 use crate::diff::normalize;
+use crate::init::NOTES_NAME;
+use crate::notes;
 use crate::manifest::{MANIFEST_NAME, renamed, without_piece};
 use crate::project::Project;
 use crate::workspace;
@@ -21,7 +23,7 @@ pub struct Renamed {
     /// The manifest entries, before and after.
     pub old: String,
     pub new: String,
-    /// Files whose `include::` lines changed, relative to the project root.
+    /// Files whose `include::` lines or to-dos changed, relative to the project root.
     pub updated: Vec<String>,
     /// Includes that may need changing by hand.
     pub warnings: Vec<String>,
@@ -145,7 +147,7 @@ fn relocate(
             }
             Err(e) => return Err(e).with_context(|| format!("cannot read {shown}")),
         };
-        let after = retarget(
+        let mut after = retarget(
             &text,
             &Move {
                 from,
@@ -156,6 +158,10 @@ fn relocate(
             &mut warnings,
             &shown,
         );
+        if path == root.join(NOTES_NAME) {
+            let new = relative(root, to).replace('\\', "/");
+            after = notes::retarget_todos(project, &after, old, &new);
+        }
         if after != text {
             changes.push(Change {
                 path: if is_piece { to.to_path_buf() } else { path },

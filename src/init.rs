@@ -16,7 +16,7 @@ use crate::write::{SIDE_FILE_MARKER, WriteOutcome};
 /// The default project-notes file. Not yet configurable (FR-J1).
 pub const NOTES_NAME: &str = "_notes.adoc";
 
-const NOTES_TEMPLATE: &str = "= Project notes\n\n== Notes\n\n== To-dos\n";
+pub(crate) const NOTES_TEMPLATE: &str = "= Project notes\n\n== Notes\n\n== To-dos\n";
 
 /// The project types `init` offers. The first is not special; `generic` is the default.
 pub const TYPES: [&str; 5] = [

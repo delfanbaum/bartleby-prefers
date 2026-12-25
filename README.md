@@ -41,6 +41,9 @@ bart outline         # a document listing each piece's title, description, statu
 bart set <piece> --status revision --description "Mara finds the letters." --target 4000
 bart note <piece> "the letters need a date"   # leave off where you can pick up again
 bart note <piece>    # read its notes
+bart notes           # project notes and to-dos; `bart notes "..."` adds a note
+bart todo add "check the dates" --piece <piece>
+bart todo done 1     # check off the first
 bart add 05-the-flood                   # create a piece, or list an existing file
 bart remove <piece>                     # take it out of the project; --sketch moves the file too
 bart reorder <piece> --before <other>   # or --after <other>, or --to 3
@@ -226,6 +229,32 @@ changes folder, the includes inside it. It never overwrites a file. If anything 
 is open in an editor, it changes nothing and says which file to close. Includes whose path uses
 an attribute, such as `include::{parts}/a.adoc[]`, are reported for you to check. Cross
 references (`xref:`), image paths and includes from outside the project are not updated.
+
+### Project notes and to-dos
+
+Each project has a `_notes.adoc` with two sections:
+
+```asciidoc
+= Project notes
+
+== Notes
+
+Anything, in any shape.
+
+== To-dos
+
+* [ ] 02-the-house.adoc: check the dates
+* [x] decide on a title
+```
+
+To-dos are checklist items. One that starts with a piece's file name and `: ` is about that
+piece, and `bart rename` keeps the name current. `bart` also collects lines starting `// TODO:`
+from the pieces and the files they include, and shows them with their file and line.
+
+`bart todo` lists open to-dos (`--all` for finished ones too, `--piece` for one piece's), and
+`bart notes` shows them under your notes. Numbers follow the file's order, including finished
+items, and are what `todo done` takes. Inline comments have no number: delete the line when
+you've dealt with it. `bart` only ever adds to `_notes.adoc` or ticks a box there.
 
 ### Word counts
 

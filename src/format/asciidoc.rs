@@ -22,8 +22,12 @@ use asciidocr::graph::inlines::Inline;
 use asciidocr::parser::{Parser, UnresolvedInclude};
 use asciidocr::scanner::Scanner;
 
-use super::{Analysis, BuildFront, Format, MetaKey, Metadata, Rendered};
+use super::{
+    Analysis, BuildFront, Format, MetaKey, Metadata, ProjectNotes, Rendered, TodoMarker,
+};
 use crate::config::OutputFormat;
+
+mod project_notes;
 
 pub struct AsciiDoc;
 
@@ -114,6 +118,26 @@ impl Format for AsciiDoc {
             out.push_str(newline);
         }
         Ok(out)
+    }
+
+    fn project_notes(&self, source: &str) -> ProjectNotes {
+        project_notes::read(source)
+    }
+
+    fn add_project_note(&self, source: &str, note: &str) -> Result<String, String> {
+        project_notes::add_note(source, note)
+    }
+
+    fn add_todo(&self, source: &str, text: &str) -> Result<String, String> {
+        project_notes::add_todo(source, text)
+    }
+
+    fn complete_todo(&self, source: &str, line: usize) -> String {
+        project_notes::complete_todo(source, line)
+    }
+
+    fn todo_markers(&self, source: &str) -> Vec<TodoMarker> {
+        project_notes::todo_markers(source)
     }
 
     fn analyze(&self, path: &Path, source: &str) -> Result<Analysis, String> {
@@ -239,9 +263,10 @@ struct Notes {
     open_block: Option<usize>,
 }
 
-/// Finds the notes. A marker inside a verbatim block is text, not a note.
-fn scan_notes(lines: &[&str]) -> Notes {
-    let mut notes = Vec::new();
+/// The indexes of the lines that are outside verbatim blocks (delimiters excluded), and the
+/// line (from 1) of a block still open at the end.
+fn plain_lines(lines: &[&str]) -> (Vec<usize>, Option<usize>) {
+    let mut plain = Vec::new();
     // The open block's closing line, and where it started.
     let mut block: Option<(&str, usize)> = None;
     for (i, line) in lines.iter().enumerate() {
@@ -257,17 +282,21 @@ fn scan_notes(lines: &[&str]) -> Notes {
                 let close = if text.starts_with("```") { "```" } else { text };
                 block = Some((close, i + 1));
             }
-            None => {
-                if let Some(note) = parse_note(line).filter(|n| !n.is_empty()) {
-                    notes.push(note.to_string());
-                }
-            }
+            None => plain.push(i),
         }
     }
-    Notes {
-        notes,
-        open_block: block.map(|(_, line)| line),
-    }
+    (plain, block.map(|(_, line)| line))
+}
+
+/// Finds the notes. A marker inside a verbatim block is text, not a note.
+fn scan_notes(lines: &[&str]) -> Notes {
+    let (plain, open_block) = plain_lines(lines);
+    let notes = plain
+        .into_iter()
+        .filter_map(|i| parse_note(lines[i]).filter(|n| !n.is_empty()))
+        .map(str::to_string)
+        .collect();
+    Notes { notes, open_block }
 }
 
 /// The text of a title, or `None` if it is empty.

@@ -1421,3 +1421,104 @@ fn remove_can_move_the_file_to_sketches() {
         manifest
     );
 }
+
+#[test]
+fn todos_come_from_the_notes_file_and_the_pieces() {
+    let f = Fixture::new();
+    let novel = f.novel();
+    let piece = novel.join("01-arrival.adoc");
+    let text = fs::read_to_string(&piece).unwrap();
+    fs::write(&piece, format!("{text}\n// TODO: name the boat\ninclude::scenes/letters.adoc[]\n"))
+        .unwrap();
+    fs::write(novel.join("scenes/letters.adoc"), "// TODO: date them\n").unwrap();
+
+    f.bart(&novel)
+        .args(["todo", "add", "check the", "dates", "--piece", "02-the-house.adoc"])
+        .assert()
+        .success();
+    f.bart(&novel)
+        .args(["todo", "add", "decide on a title"])
+        .assert()
+        .success();
+    let todos = f.json(&novel, &["todo"])["todos"].clone();
+    assert_eq!(todos[0]["number"], 1);
+    assert_eq!(todos[0]["piece"], "02-the-house.adoc");
+    assert_eq!(todos[0]["text"], "check the dates");
+    assert_eq!(todos[1]["piece"], Value::Null);
+    // The fixture has a comment of its own in the first piece.
+    assert_eq!(todos[2]["text"], "who is on the dock?");
+    assert_eq!(todos[3]["text"], "name the boat");
+    let included = todos
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["text"] == "date them" && t["piece"] == "01-arrival.adoc")
+        .unwrap();
+    assert_eq!(included["file"], "scenes/letters.adoc");
+
+    let about = f.json(&novel, &["todo", "--piece", "02-the-house.adoc"]);
+    // The piece also includes the letters, so their comment counts as its own.
+    assert_eq!(about["todos"].as_array().unwrap().len(), 2);
+    assert_eq!(about["todos"][1]["file"], "scenes/letters.adoc");
+
+    f.bart(&novel)
+        .args(["todo", "done", "1"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("check the dates"));
+    let open = f.json(&novel, &["todo"])["todos"].clone();
+    // Numbers don't shift when an earlier one is finished.
+    assert_eq!(open[0]["number"], 2);
+    assert_eq!(f.json(&novel, &["todo", "--all"])["todos"][0]["done"], true);
+    f.bart(&novel)
+        .args(["todo", "done", "9"])
+        .assert()
+        .failure();
+}
+
+#[test]
+fn notes_are_added_and_shown_with_the_todos() {
+    let f = Fixture::new();
+    let novel = f.novel();
+    f.bart(&novel)
+        .args(["notes", "the sea is", "a character"])
+        .assert()
+        .success();
+    f.bart(&novel)
+        .args(["todo", "add", "read about tides"])
+        .assert()
+        .success();
+    f.bart(&novel)
+        .arg("notes")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("the sea is a character"))
+        .stdout(predicate::str::contains("[ ] read about tides"));
+
+    // With the file open, the change goes beside it.
+    let before = fs::read_to_string(novel.join("_notes.adoc")).unwrap();
+    fs::write(novel.join("._notes.adoc.swp"), "").unwrap();
+    f.bart(&novel)
+        .args(["notes", "later"])
+        .assert()
+        .code(3);
+    assert_eq!(fs::read_to_string(novel.join("_notes.adoc")).unwrap(), before);
+    assert!(novel.join("_notes.bart.swap.adoc").is_file());
+}
+
+#[test]
+fn renaming_a_piece_keeps_its_todos() {
+    let f = Fixture::new();
+    let novel = f.novel();
+    f.bart(&novel)
+        .args(["todo", "add", "check the dates", "--piece", "02-the-house.adoc"])
+        .assert()
+        .success();
+    f.bart(&novel)
+        .args(["rename", "02-the-house.adoc", "02-the-home"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("_notes.adoc"));
+    let todos = f.json(&novel, &["todo"])["todos"].clone();
+    assert_eq!(todos[0]["piece"], "02-the-home.adoc");
+}

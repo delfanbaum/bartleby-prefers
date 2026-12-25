@@ -69,6 +69,32 @@ pub struct Rendered {
     pub warnings: Vec<String>,
 }
 
+/// What the project notes file holds.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProjectNotes {
+    /// The text of the Notes section, as written.
+    pub notes: String,
+    /// The checklist items of the To-dos section, in order.
+    pub todos: Vec<Todo>,
+}
+
+/// One checklist item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Todo {
+    pub done: bool,
+    pub text: String,
+    /// The line (from 1) holding its box.
+    pub line: usize,
+}
+
+/// An inline TODO comment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TodoMarker {
+    pub text: String,
+    /// From 1.
+    pub line: usize,
+}
+
 pub trait Format: Send + Sync {
     fn name(&self) -> &'static str;
 
@@ -95,6 +121,21 @@ pub trait Format: Send + Sync {
     /// Returns `source` with a "next time" note added at the end. Every byte already there is
     /// preserved, and so is whether the file ends with a newline. `note` is a single line.
     fn append_note(&self, source: &str, note: &str) -> Result<String, String>;
+
+    /// Reads the project notes file.
+    fn project_notes(&self, source: &str) -> ProjectNotes;
+
+    /// Returns the notes file with `note` added at the end of its Notes section.
+    fn add_project_note(&self, source: &str, note: &str) -> Result<String, String>;
+
+    /// Returns the notes file with an open item added at the end of its To-dos section.
+    fn add_todo(&self, source: &str, text: &str) -> Result<String, String>;
+
+    /// Returns the notes file with the item on `line` (from 1) checked off.
+    fn complete_todo(&self, source: &str, line: usize) -> String;
+
+    /// The inline TODO comments in a piece or a file it includes.
+    fn todo_markers(&self, source: &str) -> Vec<TodoMarker>;
 
     /// Parses the piece for its title and word count. `path` is used to resolve includes.
     fn analyze(&self, path: &Path, source: &str) -> Result<Analysis, String>;

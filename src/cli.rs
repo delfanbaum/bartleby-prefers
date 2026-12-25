@@ -8,6 +8,7 @@ use clap::{Parser, Subcommand};
 use serde::Serialize;
 
 use crate::add;
+use crate::notes;
 use crate::build;
 use crate::check::{self, ProjectCheck, Severity};
 use crate::config::{self, BuildConfig, OutputFormat, ResolvedBuild};
@@ -93,6 +94,35 @@ pub enum Command {
     Diff {
         /// Pieces to compare (default: every piece that changed)
         pieces: Vec<String>,
+        /// Print machine-readable JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show the project's notes and to-dos, or add a note
+    Notes {
+        /// The note to add (default: show the notes and to-dos)
+        text: Vec<String>,
+        /// Only the to-dos about this piece
+        #[arg(long, conflicts_with = "text")]
+        piece: Option<String>,
+        /// Show finished to-dos too
+        #[arg(long, conflicts_with = "text")]
+        all: bool,
+        /// Print machine-readable JSON
+        #[arg(long, conflicts_with = "text")]
+        json: bool,
+    },
+    /// List the project's to-dos, add one or check one off
+    #[command(args_conflicts_with_subcommands = true)]
+    Todo {
+        #[command(subcommand)]
+        action: Option<TodoCommand>,
+        /// Only the to-dos about this piece
+        #[arg(long)]
+        piece: Option<String>,
+        /// Show finished to-dos too
+        #[arg(long)]
+        all: bool,
         /// Print machine-readable JSON
         #[arg(long)]
         json: bool,
@@ -213,6 +243,23 @@ pub enum Command {
     },
 }
 
+#[derive(Debug, Subcommand)]
+pub enum TodoCommand {
+    /// Add a to-do to the notes file
+    Add {
+        #[arg(required = true)]
+        text: Vec<String>,
+        /// The piece it's about
+        #[arg(long)]
+        piece: Option<String>,
+    },
+    /// Check off a to-do
+    Done {
+        /// Its number in the list
+        number: usize,
+    },
+}
+
 impl Cli {
     /// The directory to act from, as an absolute path.
     pub fn start_dir(&self) -> Result<PathBuf> {
@@ -273,6 +320,48 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(anyhow::Error::msg)?;
             word_diff(&mut out, &project, &selected, *json)
+        }
+        Command::Notes {
+            text,
+            piece,
+            all,
+            json,
+        } => {
+            let project = load(&project_root(&location)?)?;
+            if text.is_empty() {
+                let filter = piece_entry(&project, &start, piece)?;
+                show_notes(&mut out, &project, filter.as_deref(), *all, *json, true)
+            } else {
+                let outcome = notes::add_note(&project, &text.join(" "))?;
+                report_notes_write(&mut out, &outcome, "Added a note to")
+            }
+        }
+        Command::Todo {
+            action,
+            piece,
+            all,
+            json,
+        } => {
+            let project = load(&project_root(&location)?)?;
+            match action {
+                None => {
+                    let filter = piece_entry(&project, &start, piece)?;
+                    show_notes(&mut out, &project, filter.as_deref(), *all, *json, false)
+                }
+                Some(TodoCommand::Add { text, piece }) => {
+                    let about = piece_entry(&project, &start, piece)?;
+                    let outcome = notes::add_todo(&project, &text.join(" "), about.as_deref())?;
+                    report_notes_write(&mut out, &outcome, "Added a to-do to")
+                }
+                Some(TodoCommand::Done { number }) => {
+                    let (outcome, text) = notes::complete(&project, *number)?;
+                    if matches!(outcome, WriteOutcome::Unchanged(_)) {
+                        writeln!(out, "Already done: {text}")?;
+                        return Ok(());
+                    }
+                    report_notes_write(&mut out, &outcome, &format!("Done: {text}. Updated"))
+                }
+            }
         }
         Command::Note { piece, text, json } => {
             let mut project = load(&project_root(&location)?)?;
@@ -340,7 +429,7 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
             }
             writeln!(out, "Renamed {} to {}", done.old, done.new)?;
             if !done.updated.is_empty() {
-                writeln!(out, "Updated includes in {}", done.updated.join(", "))?;
+                writeln!(out, "Updated references in {}", done.updated.join(", "))?;
             }
             Ok(())
         }
@@ -1009,7 +1098,7 @@ fn remove(
             done.old, done.new
         )?;
         if !done.updated.is_empty() {
-            writeln!(out, "Updated includes in {}", done.updated.join(", "))?;
+            writeln!(out, "Updated references in {}", done.updated.join(", "))?;
         }
         warn_included(project, &done.new);
         return Ok(());
@@ -1046,6 +1135,73 @@ fn warn_included(project: &Project, file: &str) {
             by.join(", ")
         );
     }
+}
+
+/// The manifest entry of the piece a `--piece` option names.
+fn piece_entry(project: &Project, cwd: &Path, query: &Option<String>) -> Result<Option<String>> {
+    query
+        .as_deref()
+        .map(|q| {
+            project
+                .find_piece(q, cwd)
+                .map(|i| project.pieces[i].file.clone())
+                .map_err(anyhow::Error::msg)
+        })
+        .transpose()
+}
+
+fn report_notes_write(out: &mut impl Write, outcome: &WriteOutcome, done: &str) -> Result<()> {
+    if matches!(outcome, WriteOutcome::SideFile { .. }) {
+        eprintln!("{}", edit::describe(outcome, "notes"));
+        std::process::exit(3);
+    }
+    writeln!(out, "{done} {}", init::NOTES_NAME)?;
+    Ok(())
+}
+
+/// Prints the to-dos, and the notes with them if `with_notes` and no piece is asked for.
+fn show_notes(
+    out: &mut impl Write,
+    project: &Project,
+    piece: Option<&str>,
+    all: bool,
+    json: bool,
+    with_notes: bool,
+) -> Result<()> {
+    let mut report = notes::report(project)?;
+    report
+        .todos
+        .retain(|t| (all || !t.done) && piece.is_none_or(|p| t.piece.as_deref() == Some(p)));
+    let with_notes = with_notes && piece.is_none();
+    if !with_notes {
+        report.notes.clear();
+    }
+    if json {
+        return print_json(out, &report);
+    }
+    if with_notes && !report.notes.is_empty() {
+        writeln!(out, "Notes:\n\n{}\n", report.notes)?;
+        writeln!(out, "To-dos:\n")?;
+    }
+    if report.todos.is_empty() {
+        writeln!(out, "No {}to-dos.", if all { "" } else { "open " })?;
+        return Ok(());
+    }
+    for item in &report.todos {
+        match item.number {
+            Some(n) => {
+                let mark = if item.done { "x" } else { " " };
+                let about = item
+                    .piece
+                    .as_deref()
+                    .map(|p| format!("{p}: "))
+                    .unwrap_or_default();
+                writeln!(out, "{n:>3}. [{mark}] {about}{}", item.text)?;
+            }
+            None => writeln!(out, "  -  [ ] {}:{}: {}", item.file, item.line, item.text)?,
+        }
+    }
+    Ok(())
 }
 
 #[derive(Serialize)]
