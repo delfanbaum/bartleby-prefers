@@ -95,16 +95,21 @@ fn changes(project: &Project, history: &History, start: Date) -> Vec<PieceProgre
 
 /// The project's net change since `start` began.
 pub fn change_since(project: &Project, history: &History, start: Date) -> i64 {
-    changes(project, history, start).iter().map(|p| p.change).sum()
+    changes(project, history, start)
+        .iter()
+        .map(|p| p.change)
+        .sum()
 }
 
 fn pace(words: usize, target: u64, deadline: Date, today: Date) -> Pace {
     let days_left = today
         .until(deadline)
         .map_or(0, |span| i64::from(span.get_days()) + 1);
-    let words_left = usize::try_from(target).unwrap_or(usize::MAX).saturating_sub(words);
-    let words_per_day = (words_left > 0 && days_left > 0)
-        .then(|| words_left.div_ceil(days_left as usize));
+    let words_left = usize::try_from(target)
+        .unwrap_or(usize::MAX)
+        .saturating_sub(words);
+    let words_per_day =
+        (words_left > 0 && days_left > 0).then(|| words_left.div_ceil(days_left as usize));
     Pace {
         deadline,
         days_left,
@@ -113,7 +118,12 @@ fn pace(words: usize, target: u64, deadline: Date, today: Date) -> Pace {
     }
 }
 
-pub fn progress(project: &Project, history: &History, today: Date, since: Option<Date>) -> Progress {
+pub fn progress(
+    project: &Project,
+    history: &History,
+    today: Date,
+    since: Option<Date>,
+) -> Progress {
     let period = |start| Period {
         since: start,
         change: change_since(project, history, start),
@@ -159,9 +169,18 @@ mod tests {
         assert_eq!((p.days_left, p.words_per_day), (3, Some(300)));
         let p = pace(99, 1000, day("2027-01-02"), day("2026-12-31"));
         assert_eq!(p.words_per_day, Some(301));
-        assert_eq!(pace(0, 10, day("2026-01-01"), day("2026-01-01")).days_left, 1);
-        assert_eq!(pace(0, 10, day("2026-01-01"), day("2026-01-02")).words_per_day, None);
-        assert_eq!(pace(20, 10, day("2027-01-01"), day("2026-01-02")).words_left, 0);
+        assert_eq!(
+            pace(0, 10, day("2026-01-01"), day("2026-01-01")).days_left,
+            1
+        );
+        assert_eq!(
+            pace(0, 10, day("2026-01-01"), day("2026-01-02")).words_per_day,
+            None
+        );
+        assert_eq!(
+            pace(20, 10, day("2027-01-01"), day("2026-01-02")).words_left,
+            0
+        );
     }
 
     #[test]

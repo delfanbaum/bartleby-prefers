@@ -4,22 +4,22 @@ use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use jiff::civil::Date;
 use clap::{Parser, Subcommand};
+use jiff::civil::Date;
 use serde::Serialize;
 
 use crate::add;
-use crate::history::{self, History};
-use crate::progress;
 use crate::build;
 use crate::check::{self, ProjectCheck, Severity};
 use crate::config::{self, BuildConfig, OutputFormat, ResolvedBuild};
 use crate::diff::{self, State};
 use crate::edit;
 use crate::format::MetaKey;
+use crate::history::{self, History};
 use crate::init;
 use crate::manifest::{MANIFEST_NAME, Place};
 use crate::notes;
+use crate::progress;
 use crate::project::{Project, Rollup};
 use crate::rename;
 use crate::report::{self, ProjectSummary, TreeRow};

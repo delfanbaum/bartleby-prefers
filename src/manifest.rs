@@ -805,7 +805,11 @@ doctype = "book"
             let m = Manifest::parse(text, "x").unwrap();
             assert_eq!(m.deadline.unwrap().to_string(), "2027-06-01");
         }
-        for bad in ["deadline = \"June\"", "deadline = 3", "deadline = 2027-13-01"] {
+        for bad in [
+            "deadline = \"June\"",
+            "deadline = 3",
+            "deadline = 2027-13-01",
+        ] {
             assert!(Manifest::parse(bad, "x").is_err(), "{bad}");
         }
     }
