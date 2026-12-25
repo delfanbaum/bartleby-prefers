@@ -1569,3 +1569,49 @@ fn the_progress_log_starts_with_new_pieces_and_follows_renames() {
         &["rename", "05-the-flood.adoc", "05-the-tide.adoc"]
     );
 }
+
+#[test]
+fn progress_counts_from_the_log_and_records_the_counts() {
+    let f = Fixture::new();
+    let novel = f.novel();
+    // Long ago, the first piece had one word.
+    fs::write(
+        novel.join(".project.log"),
+        "2020-01-01T12:00:00Z\tcount\t1\t01-arrival.adoc\n",
+    )
+    .unwrap();
+    let v = f.json(&novel, &["progress"]);
+    let words = f.json(&novel, &["list"])["pieces"][0]["words"]
+        .as_i64()
+        .unwrap();
+    assert_eq!(v["week"]["change"], words - 1);
+    assert_eq!(v["pieces"][0]["file"], "01-arrival.adoc");
+    assert_eq!(v["records_from"], "2020-01-01");
+    assert!(v.get("pace").is_none());
+
+    // Other pieces were recorded just now, so only new writing counts for them.
+    let piece = novel.join("02-the-house.adoc");
+    let text = fs::read_to_string(&piece).unwrap();
+    fs::write(&piece, format!("{text}\nThree more words.\n")).unwrap();
+    let again = f.json(&novel, &["progress"]);
+    assert_eq!(again["week"]["change"], words - 1 + 3);
+}
+
+#[test]
+fn progress_shows_the_pace_a_deadline_asks_for() {
+    let f = Fixture::new();
+    let novel = f.novel();
+    let manifest = novel.join("_book.toml");
+    let text = fs::read_to_string(&manifest).unwrap();
+    fs::write(&manifest, format!("deadline = 2999-01-01\n{text}")).unwrap();
+    f.bart(&novel)
+        .args(["progress", "--since", "2020-01-01"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("words a day"))
+        .stdout(predicate::str::contains("since 2020-01-01: 0"));
+    f.bart(&novel)
+        .args(["progress", "--since", "lately"])
+        .assert()
+        .failure();
+}

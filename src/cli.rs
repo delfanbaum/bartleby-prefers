@@ -4,10 +4,13 @@ use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
+use jiff::civil::Date;
 use clap::{Parser, Subcommand};
 use serde::Serialize;
 
 use crate::add;
+use crate::history::{self, History};
+use crate::progress;
 use crate::build;
 use crate::check::{self, ProjectCheck, Severity};
 use crate::config::{self, BuildConfig, OutputFormat, ResolvedBuild};
@@ -94,6 +97,15 @@ pub enum Command {
     Diff {
         /// Pieces to compare (default: every piece that changed)
         pieces: Vec<String>,
+        /// Print machine-readable JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Record today's word counts and show how much has been written
+    Progress {
+        /// Also count from this day (YYYY-MM-DD)
+        #[arg(long, value_name = "DATE")]
+        since: Option<Date>,
         /// Print machine-readable JSON
         #[arg(long)]
         json: bool,
@@ -320,6 +332,10 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(anyhow::Error::msg)?;
             word_diff(&mut out, &project, &selected, *json)
+        }
+        Command::Progress { since, json } => {
+            let project = load(&project_root(&location)?)?;
+            show_progress(&mut out, &project, *since, *json)
         }
         Command::Notes {
             text,
@@ -945,14 +961,6 @@ fn word_diff(
         writeln!(out, "No word count changes since the last commit.")?;
         return Ok(());
     }
-    let signed = |n: i64| {
-        let size = report::thousands(n.unsigned_abs() as usize);
-        match n {
-            0 => size,
-            n if n > 0 => format!("+{size}"),
-            _ => format!("-{size}"),
-        }
-    };
     let mut rows = vec![vec![
         "file".to_string(),
         "HEAD".into(),
@@ -1138,6 +1146,77 @@ fn warn_included(project: &Project, file: &str) {
             by.join(", ")
         );
     }
+}
+
+/// `+1,200`, `-30` or `0`.
+fn signed(n: i64) -> String {
+    let size = report::thousands(n.unsigned_abs() as usize);
+    match n {
+        0 => size,
+        n if n > 0 => format!("+{size}"),
+        _ => format!("-{size}"),
+    }
+}
+
+fn show_progress(
+    out: &mut impl Write,
+    project: &Project,
+    since: Option<Date>,
+    json: bool,
+) -> Result<()> {
+    // Recording is how work done in another editor gets into the log.
+    if let Err(e) = history::record(project) {
+        eprintln!("warning: progress not recorded: {e}");
+    }
+    let history = History::load(&project.root);
+    let progress = progress::progress(project, &history, history::today(), since);
+    if json {
+        return print_json(out, &progress);
+    }
+    writeln!(out, "{}", progress.title)?;
+    writeln!(
+        out,
+        "words:     {}",
+        report::count_against(progress.words, progress.target)
+    )?;
+    writeln!(out, "today:     {}", signed(progress.today.change))?;
+    writeln!(out, "this week: {}", signed(progress.week.change))?;
+    if let Some(period) = &progress.custom {
+        writeln!(out, "since {}: {}", period.since, signed(period.change))?;
+    }
+    if let Some(pace) = &progress.pace {
+        let left = report::thousands(pace.words_left);
+        match pace.words_per_day {
+            Some(per_day) => writeln!(
+                out,
+                "pace:      {} words a day, to write {left} more by {} ({})",
+                report::thousands(per_day),
+                pace.deadline,
+                plural(pace.days_left as usize, "day")
+            )?,
+            None if pace.words_left == 0 => writeln!(out, "pace:      target reached")?,
+            None => writeln!(
+                out,
+                "pace:      {} has passed, {left} words short",
+                pace.deadline
+            )?,
+        }
+    }
+    // A period that starts before the records do can only count from the first one.
+    let start = since.unwrap_or(progress.week.since);
+    if let Some(first) = progress.records_from.filter(|first| *first > start) {
+        writeln!(out, "(records start on {first})")?;
+    }
+    if !progress.pieces.is_empty() {
+        writeln!(out)?;
+        let rows: Vec<_> = progress
+            .pieces
+            .iter()
+            .map(|p| vec![p.file.clone(), signed(p.change)])
+            .collect();
+        print_table(out, &rows)?;
+    }
+    Ok(())
 }
 
 /// The manifest entry of the piece a `--piece` option names.

@@ -5,6 +5,7 @@
 
 use std::path::Path;
 
+use jiff::civil::Date;
 use toml_edit::{Array, DocumentMut, Item, Value, value};
 
 use crate::config::{BuildConfig, OutputFormat};
@@ -20,6 +21,8 @@ pub struct Manifest {
     pub format: Option<String>,
     /// The statuses a piece can have (`statuses`), or the default three.
     pub statuses: Statuses,
+    /// The day the target is due (`deadline = 2027-06-01`).
+    pub deadline: Option<Date>,
     /// Project word target.
     pub target: Option<u64>,
     /// Piece filenames, in order, relative to the project root.
@@ -113,6 +116,19 @@ impl Manifest {
             }
         };
 
+        let deadline = match doc.get("deadline") {
+            None => None,
+            Some(item) => {
+                // A TOML date, or the same in quotes.
+                let text = item
+                    .as_datetime()
+                    .map(ToString::to_string)
+                    .or_else(|| item.as_str().map(str::to_string));
+                let date = text.filter(|t| t.len() == 10).and_then(|t| t.parse().ok());
+                Some(date.ok_or_else(|| field_err("deadline", "must be a date, like 2027-06-01"))?)
+            }
+        };
+
         let target = match doc.get("target") {
             None => None,
             Some(item) => match item.as_integer() {
@@ -177,6 +193,7 @@ impl Manifest {
             kind: get_str(doc.get("type"), "type")?,
             format: get_str(doc.get("format"), "format")?,
             statuses,
+            deadline,
             target,
             pieces: get_list("pieces")?,
             exclude: get_list("exclude")?,
@@ -780,6 +797,17 @@ doctype = "book"
         assert!(Manifest::parse("statuses = \"idea\"", "x").is_err());
         assert!(Manifest::parse("statuses = [1]", "x").is_err());
         assert!(Manifest::parse("statuses = []", "x").is_err());
+    }
+
+    #[test]
+    fn reads_a_deadline() {
+        for text in ["deadline = 2027-06-01", "deadline = \"2027-06-01\""] {
+            let m = Manifest::parse(text, "x").unwrap();
+            assert_eq!(m.deadline.unwrap().to_string(), "2027-06-01");
+        }
+        for bad in ["deadline = \"June\"", "deadline = 3", "deadline = 2027-13-01"] {
+            assert!(Manifest::parse(bad, "x").is_err(), "{bad}");
+        }
     }
 
     #[test]

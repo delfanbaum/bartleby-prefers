@@ -15,6 +15,7 @@ use std::fs;
 use std::path::Path;
 
 use jiff::Timestamp;
+use jiff::civil::Date;
 use jiff::tz::TimeZone;
 
 use crate::project::Project;
@@ -68,10 +69,40 @@ impl History {
         self.counts.is_empty()
     }
 
+    /// The count of `file` as `start` began: the last one recorded before that day, or failing
+    /// that the first one recorded at all. `None` if it has never been recorded.
+    pub fn baseline(&self, file: &str, start: Date) -> Option<usize> {
+        let series = self.of(file);
+        series
+            .iter()
+            .rev()
+            .find(|(at, _)| local_date(*at) < start)
+            .or_else(|| series.first())
+            .map(|(_, words)| *words)
+    }
+
+    /// The day of the earliest record.
+    pub fn first_day(&self) -> Option<Date> {
+        self.counts
+            .values()
+            .filter_map(|series| series.first())
+            .map(|(at, _)| local_date(*at))
+            .min()
+    }
+
     /// The counts recorded for `file`, oldest first.
     pub fn of(&self, file: &str) -> &[(Timestamp, usize)] {
         self.counts.get(file).map_or(&[], Vec::as_slice)
     }
+}
+
+/// Today, where the computer is.
+pub fn today() -> Date {
+    local_date(Timestamp::now())
+}
+
+fn local_date(at: Timestamp) -> Date {
+    at.to_zoned_datetime(TimeZone::system()).date()
 }
 
 /// Records the count of every piece whose count has changed since it was last recorded.

@@ -12,6 +12,7 @@ pub mod history;
 pub mod init;
 pub mod manifest;
 pub mod notes;
+pub mod progress;
 pub mod project;
 pub mod rename;
 pub mod report;

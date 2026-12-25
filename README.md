@@ -35,6 +35,7 @@ bart init            # make the current folder a project
 bart                 # open the TUI (workspace overview, or the project you're in)
 bart check           # what is wrong with a project (or every project below)
 bart status          # workspace tree, or a summary of the current project
+bart progress        # words today and this week, and the pace for a deadline
 bart list            # the current project's pieces
 bart build           # build the project into build/ (html by default)
 bart outline         # a document listing each piece's title, description, status and count
@@ -188,6 +189,24 @@ The list replaces the defaults, so include any of them you want to keep. Put it 
   nine.
 
 Removing or renaming a status doesn't change any piece: `bart check` shows which ones to update.
+
+### Progress
+
+`bart` keeps a log of word counts in `.project.log`, a plain-text file in the project that is
+safe to commit. A count is added when it has changed: at `bart init`, when a piece is added, and
+each time you run `bart progress`.
+
+`bart progress` shows the net words written today and this week (from Monday), and since
+`--since YYYY-MM-DD`. It compares the counts now with the last ones recorded before the period,
+so anything written since that record is included, even if some of it is older than the period.
+Run it at the end of a session to keep the days apart. Renaming a piece keeps its history.
+
+Add a deadline to the manifest, beside `target`, to see the words a day it takes:
+
+```toml
+target = 90000
+deadline = 2027-06-01
+```
 
 ### "Next time" notes
 
