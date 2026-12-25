@@ -54,6 +54,8 @@ pub(crate) enum Modal {
     Review(Review),
     /// Asking for the name of a piece to add.
     Add(String),
+    /// The list of keys. Any key closes it.
+    Help,
 }
 
 pub(crate) struct Message {
@@ -129,6 +131,10 @@ impl App {
             Some(Modal::Input(_)) => return self.handle_input_key(key),
             Some(Modal::Review(_)) => return self.handle_review_key(key),
             Some(Modal::Add(_)) => return self.handle_add_key(key),
+            Some(Modal::Help) => {
+                self.modal = None;
+                return;
+            }
             None => {}
         }
         self.message = None;
@@ -219,6 +225,7 @@ impl App {
                 }
             }
             KeyCode::Char('E') => self.action = Some(Action::EditNotes),
+            KeyCode::Char('?') => self.modal = Some(Modal::Help),
             KeyCode::Char('a') => self.modal = Some(Modal::Add(String::new())),
             KeyCode::Char('x') => self.toggle_excluded(),
             KeyCode::Char('J') => self.shift(1),

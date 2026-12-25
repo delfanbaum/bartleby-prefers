@@ -2,11 +2,13 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table};
+use ratatui::widgets::{Block, Borders, Cell, Clear, Paragraph, Row, Table};
 
 use super::edit_loop::Review;
 use super::{App, Modal, ProjectView, WorkspaceView};
 use crate::format::MetaKey;
+use crate::history::{self, History};
+use crate::progress::{self, Progress};
 use crate::project::{Piece, Rollup};
 use crate::report::{self, TreeRow};
 use crate::status::Statuses;
@@ -14,17 +16,31 @@ use crate::status::Statuses;
 pub(super) fn draw(frame: &mut Frame, app: &mut App) {
     // The panel after an editing session takes the place of the detail and footer lines.
     let reviewing = matches!(app.modal, Some(Modal::Review(_)));
+    // Worked out on each draw, so that it can't fall behind the project.
+    let progress = app.project.as_ref().map(|pv| {
+        let history = History::load(&pv.project.root);
+        let progress = progress::progress(&pv.project, &history, history::today(), None);
+        let line = progress_line(&progress, history.is_empty());
+        (progress, line)
+    });
+    let header_height = match &progress {
+        Some((_, Some(_))) => 4,
+        _ => 3,
+    };
+    let detail_height = if app.project.is_some() { 3 } else { 2 };
     let [header, body, detail, footer] = Layout::vertical([
-        Constraint::Length(3),
+        Constraint::Length(header_height),
         Constraint::Min(3),
-        Constraint::Length(if reviewing { 0 } else { 2 }),
+        Constraint::Length(if reviewing { 0 } else { detail_height }),
         Constraint::Length(if reviewing { 5 } else { 1 }),
     ])
     .areas(frame.area());
 
-    if let Some(pv) = app.project.as_mut() {
-        draw_project_header(frame, header, pv);
-        draw_project(frame, body, pv);
+    if let Some(pv) = app.project.as_mut()
+        && let Some((progress, line)) = progress
+    {
+        draw_project_header(frame, header, pv, line);
+        draw_project(frame, body, pv, &progress);
         draw_piece_detail(frame, detail, pv);
     } else if let Some(ws) = app.workspace.as_mut() {
         draw_workspace_header(frame, header, ws);
@@ -35,6 +51,79 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App) {
         (Some(Modal::Review(review)), Some(pv)) => draw_review(frame, footer, review, pv),
         _ => draw_footer(frame, footer, app),
     }
+    if matches!(app.modal, Some(Modal::Help)) {
+        draw_help(frame, app);
+    }
+}
+
+/// `today +412  ·  this week +1,070  ·  521 a day to reach 90,000 by 2027-06-01`
+fn progress_line(progress: &Progress, no_history: bool) -> Option<String> {
+    let mut parts = Vec::new();
+    if !no_history {
+        parts.push(format!("today {}", report::signed(progress.today.change)));
+        parts.push(format!(
+            "this week {}",
+            report::signed(progress.week.change)
+        ));
+    }
+    if let (Some(pace), Some(target)) = (&progress.pace, progress.target) {
+        let target = report::thousands(target as usize);
+        parts.push(match pace.words_per_day {
+            Some(n) => format!(
+                "{} a day to reach {target} by {}",
+                report::thousands(n),
+                pace.deadline
+            ),
+            None if pace.words_left == 0 => "target reached".to_string(),
+            None => format!("the deadline, {}, has passed", pace.deadline),
+        });
+    }
+    (!parts.is_empty()).then(|| parts.join("  ·  "))
+}
+
+const HELP: [(&str, &str); 14] = [
+    ("j k  g G", "move"),
+    ("J K", "reorder"),
+    ("e", "edit the piece"),
+    ("a", "add a piece"),
+    ("x", "exclude or include"),
+    ("E", "edit the notes file"),
+    ("s", "cycle status"),
+    ("1-9", "set status"),
+    ("d", "description"),
+    ("t", "target"),
+    ("r", "reload"),
+    ("esc", "back"),
+    ("?", "this list"),
+    ("q", "quit"),
+];
+
+fn draw_help(frame: &mut Frame, app: &App) {
+    let area = frame.area();
+    let width = 36.min(area.width);
+    let height = (HELP.len() as u16 + 2).min(area.height);
+    let popup = Rect {
+        x: area.x + (area.width - width) / 2,
+        y: area.y + (area.height - height) / 2,
+        width,
+        height,
+    };
+    let lines: Vec<Line> = HELP
+        .iter()
+        // There's nowhere to go back to when bart was started in the project.
+        .filter(|(key, _)| *key != "esc" || app.workspace.is_some())
+        .map(|(key, what)| {
+            Line::from(vec![
+                Span::from(format!(" {key:<11}")).bold(),
+                Span::from(*what),
+            ])
+        })
+        .collect();
+    frame.render_widget(Clear, popup);
+    frame.render_widget(
+        Paragraph::new(lines).block(Block::bordered().title(" keys ")),
+        popup,
+    );
 }
 
 /// The end of `text` that fits in `width` columns, so that typing stays in view.
@@ -145,6 +234,17 @@ fn selected_style() -> Style {
 
 fn draw_workspace_header(frame: &mut Frame, area: Rect, ws: &WorkspaceView) {
     let n = ws.report.projects.len();
+    let week: Vec<i64> = ws
+        .report
+        .projects
+        .iter()
+        .filter_map(|p| p.words_this_week)
+        .collect();
+    let week = if week.is_empty() {
+        String::new()
+    } else {
+        format!(" · {} this week", report::signed(week.iter().sum()))
+    };
     let text = vec![
         Line::from(vec![
             "bart".bold(),
@@ -152,7 +252,7 @@ fn draw_workspace_header(frame: &mut Frame, area: Rect, ws: &WorkspaceView) {
             Span::raw(ws.root.display().to_string()),
         ]),
         Line::from(format!(
-            "{n} project{} · {} words",
+            "{n} project{} · {} words{week}",
             if n == 1 { "" } else { "s" },
             report::thousands(ws.report.words)
         )),
@@ -193,26 +293,57 @@ fn draw_workspace(frame: &mut Frame, area: Rect, ws: &mut WorkspaceView) {
                 name,
                 Cell::from(p.title.clone()),
                 Cell::from(p.kind.clone().unwrap_or_default()).dim(),
-                Cell::from(report::piece_count(r)),
+                Cell::from(if r.excluded > 0 {
+                    format!("{} (+{})", r.pieces, r.excluded)
+                } else {
+                    r.pieces.to_string()
+                }),
                 Cell::from(Line::from(tally_spans(r, false))),
                 Cell::from(report::count_against(r.words, p.target)),
+                week_cell(p.words_this_week),
             ])
+        }
+    });
+    // Each column is as wide as what's in it; the status breakdown takes what's left.
+    let widest = |texts: &mut dyn Iterator<Item = String>, min: usize, max: usize| {
+        let width = texts.map(|t| Line::from(t).width()).max().unwrap_or(0);
+        Constraint::Length(width.clamp(min, max) as u16)
+    };
+    let projects = &ws.report.projects;
+    let mut names = ws.rows.iter().map(|row| match row {
+        TreeRow::Folder { name, depth } | TreeRow::Project { name, depth, .. } => {
+            format!("{}{name}/", "  ".repeat(*depth))
         }
     });
     let table = Table::new(
         rows,
         [
-            Constraint::Fill(2),
-            Constraint::Fill(3),
-            Constraint::Length(12),
-            Constraint::Length(22),
-            Constraint::Fill(5),
-            Constraint::Length(24),
+            widest(&mut names, 7, 28),
+            widest(&mut projects.iter().map(|p| p.title.clone()), 5, 28),
+            widest(&mut projects.iter().filter_map(|p| p.kind.clone()), 4, 16),
+            Constraint::Length(6),
+            Constraint::Fill(1),
+            widest(
+                &mut projects
+                    .iter()
+                    .map(|p| report::count_against(p.rollup.words, p.target)),
+                5,
+                24,
+            ),
+            Constraint::Length(7),
         ],
     )
     .header(
-        Row::new(["project", "title", "type", "pieces", "status", "words"])
-            .style(Style::new().dim()),
+        Row::new([
+            Cell::from("project"),
+            Cell::from("title"),
+            Cell::from("type"),
+            Cell::from("pieces"),
+            Cell::from("status"),
+            Cell::from("words"),
+            Cell::from(Line::from("week").right_aligned()),
+        ])
+        .style(Style::new().dim()),
     )
     .row_highlight_style(selected_style())
     .column_spacing(2);
@@ -242,7 +373,12 @@ fn draw_workspace_detail(frame: &mut Frame, area: Rect, ws: &WorkspaceView) {
     );
 }
 
-fn draw_project_header(frame: &mut Frame, area: Rect, pv: &ProjectView) {
+fn week_cell(change: Option<i64>) -> Cell<'static> {
+    let text = change.map(report::signed).unwrap_or_default();
+    Cell::from(Line::from(text).right_aligned())
+}
+
+fn draw_project_header(frame: &mut Frame, area: Rect, pv: &ProjectView, progress: Option<String>) {
     let p = &pv.project;
     let r = p.rollup();
     let mut title = vec![Span::raw(p.title.clone()).bold()];
@@ -255,14 +391,15 @@ fn draw_project_header(frame: &mut Frame, area: Rect, pv: &ProjectView) {
         "·  words {}",
         report::count_against(r.words, p.target)
     )));
+    let mut lines = vec![Line::from(title), Line::from(stats)];
+    lines.extend(progress.map(Line::from));
     frame.render_widget(
-        Paragraph::new(vec![Line::from(title), Line::from(stats)])
-            .block(Block::new().borders(Borders::BOTTOM)),
+        Paragraph::new(lines).block(Block::new().borders(Borders::BOTTOM)),
         area,
     );
 }
 
-fn piece_row(i: usize, piece: &Piece, statuses: &Statuses) -> Row<'static> {
+fn piece_row(i: usize, piece: &Piece, statuses: &Statuses, week: Option<i64>) -> Row<'static> {
     let num = if piece.excluded {
         "x".to_string()
     } else {
@@ -288,6 +425,7 @@ fn piece_row(i: usize, piece: &Piece, statuses: &Statuses) -> Row<'static> {
         Cell::from(Line::from(title)),
         status,
         Cell::from(words),
+        week_cell(week),
         Cell::from(piece.description.clone().unwrap_or_default()).dim(),
     ]);
     if piece.excluded {
@@ -297,7 +435,16 @@ fn piece_row(i: usize, piece: &Piece, statuses: &Statuses) -> Row<'static> {
     }
 }
 
-fn draw_project(frame: &mut Frame, area: Rect, pv: &mut ProjectView) {
+/// Words written in `file` this week, if any.
+fn week_of(progress: &Progress, file: &str) -> Option<i64> {
+    progress
+        .pieces
+        .iter()
+        .find(|p| p.file == file)
+        .map(|p| p.change)
+}
+
+fn draw_project(frame: &mut Frame, area: Rect, pv: &mut ProjectView, progress: &Progress) {
     if pv.project.pieces.is_empty() {
         frame.render_widget(
             Paragraph::new(vec![
@@ -327,7 +474,7 @@ fn draw_project(frame: &mut Frame, area: Rect, pv: &mut ProjectView) {
         .pieces
         .iter()
         .enumerate()
-        .map(|(i, p)| piece_row(i, p, statuses));
+        .map(|(i, p)| piece_row(i, p, statuses, week_of(progress, &p.file)));
     let table = Table::new(
         rows,
         [
@@ -335,46 +482,46 @@ fn draw_project(frame: &mut Frame, area: Rect, pv: &mut ProjectView) {
             Constraint::Fill(2),
             Constraint::Length(status_width),
             Constraint::Length(22),
+            Constraint::Length(7),
             Constraint::Fill(3),
         ],
     )
-    .header(Row::new(["#", "title", "status", "words", "description"]).style(Style::new().dim()))
+    .header(
+        Row::new([
+            Cell::from("#"),
+            Cell::from("title"),
+            Cell::from("status"),
+            Cell::from("words"),
+            Cell::from(Line::from("week").right_aligned()),
+            Cell::from("description"),
+        ])
+        .style(Style::new().dim()),
+    )
     .row_highlight_style(selected_style())
     .column_spacing(2);
     frame.render_stateful_widget(table, area, &mut pv.state);
 }
 
 fn draw_piece_detail(frame: &mut Frame, area: Rect, pv: &ProjectView) {
-    let line = pv
+    let lines = pv
         .state
         .selected()
         .and_then(|i| pv.project.pieces.get(i))
         .map(|p| {
-            let mut spans = vec![Span::raw(p.file.clone()).dim()];
+            let mut file = vec![Span::raw(p.file.clone()).dim()];
             if p.excluded {
-                spans.push("  excluded".dim());
-            }
-            if let Some(note) = &p.next_note {
-                spans.push(format!("  next: {note}").into());
+                file.push("  excluded".dim());
             }
             if !p.problems.is_empty() {
-                spans.push(
-                    format!(
-                        "  {}",
-                        p.problems
-                            .iter()
-                            .map(|p| p.message.as_str())
-                            .collect::<Vec<_>>()
-                            .join("; ")
-                    )
-                    .red(),
-                );
+                let problems: Vec<&str> = p.problems.iter().map(|p| p.message.as_str()).collect();
+                file.push(format!("  {}", problems.join("; ")).red());
             }
-            Line::from(spans)
+            let next = p.next_note.as_ref().map(|note| format!("next: {note}"));
+            vec![Line::from(file), Line::from(next.unwrap_or_default())]
         })
         .unwrap_or_default();
     frame.render_widget(
-        Paragraph::new(line).block(Block::new().borders(Borders::TOP)),
+        Paragraph::new(lines).block(Block::new().borders(Borders::TOP)),
         area,
     );
 }
@@ -419,22 +566,10 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
         frame.render_widget(Paragraph::new(Span::styled(msg.text.clone(), style)), area);
         return;
     }
-    let help = if let Some(pv) = &app.project {
-        let back = if app.workspace.is_some() {
-            "esc back · "
-        } else {
-            ""
-        };
-        let statuses = &pv.project.manifest.statuses;
-        let numbers = match statuses.len().min(9) {
-            1 => "1".to_string(),
-            n => format!("1-{n}"),
-        };
-        format!(
-            "j/k move · J/K reorder · e edit · a add · x exclude · s status · {numbers} set status · d description · t target · r reload · {back}q quit"
-        )
+    let help = if app.project.is_some() {
+        "e edit · a add · x exclude · s status · d description · t target · ? more · q quit"
     } else {
-        "j/k move · enter open · r reload · q quit".to_string()
+        "j/k move · enter open · r reload · q quit"
     };
     frame.render_widget(Paragraph::new(Span::raw(help).dim()), area);
 }

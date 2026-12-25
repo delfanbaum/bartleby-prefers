@@ -174,3 +174,27 @@ fn x_excludes_a_piece_and_includes_it_again() {
     keys(&mut app, "x");
     assert!(!app.project.as_ref().unwrap().project.pieces[0].excluded);
 }
+
+#[test]
+fn the_project_view_shows_this_weeks_progress_and_the_next_note() {
+    let f = Fixture::new();
+    let mut app = f.project();
+    app.edit_piece(0, write_more);
+    keys(&mut app, "look at the tide");
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Char('r'));
+    let shown = screen(&mut app, 110, 24);
+    assert!(shown.contains("today +3"), "{shown}");
+    assert!(shown.contains("next: look at the tide"), "{shown}");
+}
+
+#[test]
+fn help_opens_and_any_key_closes_it() {
+    let f = Fixture::new();
+    let mut app = f.project();
+    keys(&mut app, "?");
+    assert!(screen(&mut app, 100, 24).contains("exclude or include"));
+    keys(&mut app, "q");
+    assert!(app.modal.is_none());
+    assert!(!app.quit);
+}
