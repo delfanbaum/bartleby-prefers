@@ -34,9 +34,9 @@ included text isn't counted), and writes are made without the project lock.
 bart init            # make the current folder a project
 bart                 # open the TUI (workspace overview, or the project you're in)
 bart check           # what is wrong with a project (or every project below)
-bart status          # workspace tree, or a summary of the current project
-bart edit <piece>    # open it in your editor, then count and note
-bart progress        # words today and this week, and the pace for a deadline
+bart status          # workspace tree, or a summary of the current project (or `bart st`)
+bart edit <piece>    # open it in your editor, then count and note (or `bart e`)
+bart progress        # words today and this week, and the pace for a deadline (or `bart p`)
 bart list            # the current project's pieces
 bart build           # build the project into build/ (html by default)
 bart outline         # a document listing each piece's title, description, status and count

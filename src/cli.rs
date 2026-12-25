@@ -83,6 +83,7 @@ pub enum Command {
         no_input: bool,
     },
     /// Show the workspace overview, or a summary of the current project
+    #[command(visible_alias = "st")]
     Status {
         /// Print machine-readable JSON
         #[arg(long)]
@@ -103,6 +104,7 @@ pub enum Command {
         json: bool,
     },
     /// Open a file in your editor. For a piece, then count it and ask how it went
+    #[command(visible_alias = "e")]
     Edit {
         /// A piece, or any other file
         file: String,
@@ -111,6 +113,7 @@ pub enum Command {
         no_prompt: bool,
     },
     /// Record today's word counts and show how much has been written
+    #[command(visible_alias = "p")]
     Progress {
         /// Also count from this day (YYYY-MM-DD)
         #[arg(long, value_name = "DATE")]
