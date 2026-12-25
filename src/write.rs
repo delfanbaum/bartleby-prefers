@@ -54,6 +54,14 @@ pub struct ProjectLock {
     _file: File,
 }
 
+impl Drop for ProjectLock {
+    /// Unlocks rather than leaving it to the close: a process being started at this moment holds
+    /// a copy of the file for an instant, which would keep the project locked.
+    fn drop(&mut self) {
+        let _ = self._file.unlock();
+    }
+}
+
 impl ProjectLock {
     pub fn acquire(project_root: &Path) -> Result<ProjectLock, WriteError> {
         let path = project_root.join(PROJECT_LOCK_NAME);
