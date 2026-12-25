@@ -381,6 +381,9 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
             let place =
                 place(*to, &other, before.is_some(), count)?.unwrap_or(Place::At(count - 1));
             let done = add::add(&mut project, file, title.as_deref(), place, &start)?;
+            if let Some(warning) = &done.warning {
+                eprintln!("warning: progress not recorded: {warning}");
+            }
             let verb = if done.created { "Created" } else { "Found" };
             if matches!(done.outcome, WriteOutcome::SideFile { .. }) {
                 eprintln!("{verb} {}.", done.file);

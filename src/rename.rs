@@ -11,6 +11,7 @@ use anyhow::{Context, Result, bail};
 
 use crate::add::piece_path;
 use crate::diff::normalize;
+use crate::history;
 use crate::init::NOTES_NAME;
 use crate::manifest::{MANIFEST_NAME, renamed, without_piece};
 use crate::notes;
@@ -50,9 +51,10 @@ pub fn rename(project: &mut Project, index: usize, target: &str, cwd: &Path) -> 
         bail!("{old} is missing, so there is nothing to rename");
     }
     let (to, new) = destination(project, &from, target, cwd)?;
-    let (updated, warnings) = relocate(project, &old, &from, &to, |manifest| {
+    let (updated, mut warnings) = relocate(project, &old, &from, &to, |manifest| {
         renamed(manifest, &old, &new)
     })?;
+    log_rename(&root, &old, &new, &mut warnings);
     *project = Project::load(&root)?;
     Ok(Renamed {
         old,
@@ -82,9 +84,10 @@ pub fn shelve(project: &mut Project, index: usize) -> Result<Renamed> {
     if to.symlink_metadata().is_ok() {
         bail!("{new} already exists; rename the piece first. Nothing was changed.");
     }
-    let (updated, warnings) = relocate(project, &old, &from, &to, |manifest| {
+    let (updated, mut warnings) = relocate(project, &old, &from, &to, |manifest| {
         without_piece(manifest, &old)
     })?;
+    log_rename(&root, &old, &new, &mut warnings);
     *project = Project::load(&root)?;
     Ok(Renamed {
         old,
@@ -92,6 +95,13 @@ pub fn shelve(project: &mut Project, index: usize) -> Result<Renamed> {
         updated,
         warnings,
     })
+}
+
+/// Keeps the piece's history with it. The move stands even if this fails.
+fn log_rename(root: &Path, old: &str, new: &str, warnings: &mut Vec<String>) {
+    if let Err(e) = history::record_rename(root, old, new) {
+        warnings.push(format!("the progress log wasn't updated: {e}"));
+    }
 }
 
 /// The pieces that pull `file` in with an `include::` of their own.

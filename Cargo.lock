@@ -143,6 +143,7 @@ dependencies = [
  "asciidocr",
  "assert_cmd",
  "clap",
+ "jiff",
  "predicates",
  "ratatui",
  "serde",

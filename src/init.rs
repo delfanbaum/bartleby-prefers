@@ -8,6 +8,7 @@ use anyhow::{Context, Result, bail};
 use toml_edit::{Array, DocumentMut, Table, value};
 
 use crate::edit;
+use crate::history;
 use crate::manifest::MANIFEST_NAME;
 use crate::project::Project;
 use crate::workspace::{self, Location};
@@ -177,6 +178,9 @@ pub fn init(dir: &Path, setup: &Setup) -> Result<Initialized> {
     for index in 0..project.pieces.len() {
         scaffolded.push(edit::set_meta_scaffolded(&mut project, index, true, &[])?);
     }
+
+    // Where the progress log starts.
+    history::record(&project)?;
 
     Ok(Initialized {
         pieces,

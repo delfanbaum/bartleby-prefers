@@ -1538,3 +1538,34 @@ fn renaming_a_piece_keeps_its_todos() {
     let todos = f.json(&novel, &["todo"])["todos"].clone();
     assert_eq!(todos[0]["piece"], "02-the-home.adoc");
 }
+
+fn log_lines(project: &Path) -> Vec<Vec<String>> {
+    fs::read_to_string(project.join(".project.log"))
+        .unwrap_or_default()
+        .lines()
+        .map(|l| l.split('\t').skip(1).map(str::to_string).collect())
+        .collect()
+}
+
+#[test]
+fn the_progress_log_starts_with_new_pieces_and_follows_renames() {
+    let f = Fixture::new();
+    let novel = f.novel();
+    f.bart(&novel)
+        .args(["add", "05-the-flood"])
+        .assert()
+        .success();
+    assert!(log_lines(&novel).contains(&vec![
+        "count".to_string(),
+        "2".into(),
+        "05-the-flood.adoc".into()
+    ]));
+    f.bart(&novel)
+        .args(["rename", "05-the-flood.adoc", "05-the-tide"])
+        .assert()
+        .success();
+    assert_eq!(
+        log_lines(&novel).last().unwrap(),
+        &["rename", "05-the-flood.adoc", "05-the-tide.adoc"]
+    );
+}

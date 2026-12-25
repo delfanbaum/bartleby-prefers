@@ -7,6 +7,7 @@ use std::path::{Component, Path, PathBuf};
 use anyhow::{Context, Result, bail};
 
 use crate::diff::normalize;
+use crate::history;
 use crate::init::NOTES_NAME;
 use crate::manifest::{MANIFEST_NAME, Place, with_piece};
 use crate::project::Project;
@@ -20,6 +21,8 @@ pub struct Added {
     pub created: bool,
     /// The write to the manifest.
     pub outcome: WriteOutcome,
+    /// Why the progress log couldn't be written, if it couldn't.
+    pub warning: Option<String>,
 }
 
 /// Lists `target`, a path as typed in `cwd`, as a piece at `place`. A file that isn't there is
@@ -86,7 +89,10 @@ pub fn add(
         }
     };
     *project = Project::load(&project.root)?;
+    // So that what gets written from here on counts as progress. The piece is added either way.
+    let warning = history::record(project).err().map(|e| e.to_string());
     Ok(Added {
+        warning,
         file,
         created,
         outcome,

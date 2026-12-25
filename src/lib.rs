@@ -8,6 +8,7 @@ pub mod config;
 pub mod diff;
 pub mod edit;
 pub mod format;
+pub mod history;
 pub mod init;
 pub mod manifest;
 pub mod notes;
