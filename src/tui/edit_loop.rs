@@ -84,7 +84,7 @@ impl App {
             Err(e) => return self.warn(format!("{e:#}")),
             // An editor made to fail (`:cq` in vim) is a way of saying "stop here".
             Ok(status) if !status.success() => {
-                return self.warn(format!("The editor exited with {status}."));
+                return self.warn("The editor quit with an error, so nothing was asked.");
             }
             Ok(_) => {}
         }
