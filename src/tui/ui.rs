@@ -2,7 +2,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Cell, Clear, Paragraph, Row, Table};
+use ratatui::widgets::{Block, Borders, Cell, Clear, Padding, Paragraph, Row, Table, Wrap};
 
 use super::cards;
 use super::edit_loop::Review;
@@ -15,8 +15,6 @@ use crate::report::{self, TreeRow};
 use crate::status::Statuses;
 
 pub(super) fn draw(frame: &mut Frame, app: &mut App) {
-    // The panel after an editing session takes the place of the detail and footer lines.
-    let reviewing = matches!(app.modal, Some(Modal::Review(_)));
     // Worked out on each draw, so that it can't fall behind the project.
     let progress = app.project.as_ref().map(|pv| {
         let history = History::load(&pv.project.root);
@@ -32,8 +30,8 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App) {
     let [header, body, detail, footer] = Layout::vertical([
         Constraint::Length(header_height),
         Constraint::Min(3),
-        Constraint::Length(if reviewing { 0 } else { detail_height }),
-        Constraint::Length(if reviewing { 5 } else { 1 }),
+        Constraint::Length(detail_height),
+        Constraint::Length(1),
     ])
     .areas(frame.area());
 
@@ -52,12 +50,11 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App) {
         draw_workspace(frame, body, ws);
         draw_workspace_detail(frame, detail, ws);
     }
+    draw_footer(frame, footer, app);
     match (&app.modal, &app.project) {
-        (Some(Modal::Review(review)), Some(pv)) => draw_review(frame, footer, review, pv),
-        _ => draw_footer(frame, footer, app),
-    }
-    if matches!(app.modal, Some(Modal::Help)) {
-        draw_help(frame, app);
+        (Some(Modal::Review(review)), Some(pv)) => draw_review(frame, review, pv),
+        (Some(Modal::Help), _) => draw_help(frame, app),
+        _ => {}
     }
 }
 
@@ -105,15 +102,7 @@ const HELP: [(&str, &str); 15] = [
 ];
 
 fn draw_help(frame: &mut Frame, app: &App) {
-    let area = frame.area();
-    let width = 36.min(area.width);
-    let height = (HELP.len() as u16 + 2).min(area.height);
-    let popup = Rect {
-        x: area.x + (area.width - width) / 2,
-        y: area.y + (area.height - height) / 2,
-        width,
-        height,
-    };
+    let area = popup(frame, 36, HELP.len() as u16 + 2);
     let lines: Vec<Line> = HELP
         .iter()
         // There's nowhere to go back to when bart was started in the project.
@@ -125,10 +114,9 @@ fn draw_help(frame: &mut Frame, app: &App) {
             ])
         })
         .collect();
-    frame.render_widget(Clear, popup);
     frame.render_widget(
         Paragraph::new(lines).block(Block::bordered().title(" keys ")),
-        popup,
+        area,
     );
 }
 
@@ -159,23 +147,37 @@ fn draw_typing(frame: &mut Frame, area: Rect, prompt: &str, text: &str, hint: &s
     frame.set_cursor_position((x.min(area.right().saturating_sub(1)), area.y));
 }
 
-fn draw_review(frame: &mut Frame, area: Rect, review: &Review, pv: &ProjectView) {
-    let block = Block::new().borders(Borders::TOP);
+/// A box of this size in the middle of the screen, or as much of one as fits, cleared.
+fn popup(frame: &mut Frame, width: u16, height: u16) -> Rect {
+    let area = frame.area();
+    let width = width.min(area.width);
+    let height = height.min(area.height);
+    let popup = Rect {
+        x: area.x + (area.width - width) / 2,
+        y: area.y + (area.height - height) / 2,
+        width,
+        height,
+    };
+    frame.render_widget(Clear, popup);
+    popup
+}
+
+fn draw_review(frame: &mut Frame, review: &Review, pv: &ProjectView) {
+    let area = popup(frame, 72, 9);
+    let block = Block::bordered()
+        .title(format!(" {} ", review.title).bold())
+        .padding(Padding::horizontal(1));
     let inner = block.inner(area);
     frame.render_widget(block, area);
-    let [summary, status, note, help] = Layout::vertical([Constraint::Length(1); 4]).areas(inner);
+    // Two lines for the statuses, since a project can have more than the usual three.
+    let [summary, _, status, note, _, help] =
+        Layout::vertical([1, 1, 2, 1, 1, 1].map(Constraint::Length)).areas(inner);
 
     let change = match review.change {
         Some(n) => format!("{} words this session", report::signed(n)),
         None => "words couldn't be counted".to_string(),
     };
-    frame.render_widget(
-        Paragraph::new(Line::from(vec![
-            Span::from(review.title.clone()).bold(),
-            format!(": {change}").into(),
-        ])),
-        summary,
-    );
+    frame.render_widget(Paragraph::new(change), summary);
 
     let statuses = &pv.project.manifest.statuses;
     let mut choices = vec![Span::from("status  ").bold()];
@@ -196,7 +198,10 @@ fn draw_review(frame: &mut Frame, area: Rect, review: &Review, pv: &ProjectView)
         });
         choices.push(Span::from("  "));
     }
-    frame.render_widget(Paragraph::new(Line::from(choices)), status);
+    frame.render_widget(
+        Paragraph::new(Line::from(choices)).wrap(Wrap { trim: true }),
+        status,
+    );
 
     draw_typing(frame, note, "next time: ", &review.note, "");
     frame.render_widget(

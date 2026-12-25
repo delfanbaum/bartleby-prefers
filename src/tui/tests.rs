@@ -237,9 +237,13 @@ fn cards_scroll_to_the_selected_one() {
 #[test]
 fn any_size_of_terminal_can_be_drawn() {
     let f = Fixture::new();
-    for layout in ["", "v", "?", "a"] {
+    for layout in ["", "v", "?", "a", "review"] {
         let mut app = f.project();
-        keys(&mut app, layout);
+        if layout == "review" {
+            app.edit_piece(0, |_| Ok(exit("true")));
+        } else {
+            keys(&mut app, layout);
+        }
         for (width, height) in [(1, 1), (10, 3), (31, 8), (300, 100)] {
             screen(&mut app, width, height);
         }
