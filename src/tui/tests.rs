@@ -149,3 +149,28 @@ fn a_failing_editor_skips_the_panel() {
     assert!(app.modal.is_none());
     assert!(app.message.is_some_and(|m| m.warn));
 }
+
+#[test]
+fn a_adds_a_piece_after_the_selected_one() {
+    let f = Fixture::new();
+    let mut app = f.project();
+    keys(&mut app, "a05-the-flood");
+    press(&mut app, KeyCode::Enter);
+    let manifest = f.read("_book.toml");
+    let flood = manifest.find("05-the-flood.adoc").expect("listed");
+    assert!(flood < manifest.find("02-the-house.adoc").unwrap());
+    assert!(f.read("05-the-flood.adoc").starts_with("= The flood"));
+    let pv = app.project.as_ref().unwrap();
+    assert_eq!(pv.state.selected(), Some(1));
+}
+
+#[test]
+fn x_excludes_a_piece_and_includes_it_again() {
+    let f = Fixture::new();
+    let mut app = f.project();
+    keys(&mut app, "x");
+    assert!(app.project.as_ref().unwrap().project.pieces[0].excluded);
+    assert!(f.read("_book.toml").contains("# The novel."));
+    keys(&mut app, "x");
+    assert!(!app.project.as_ref().unwrap().project.pieces[0].excluded);
+}

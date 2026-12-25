@@ -1,6 +1,7 @@
 //! The TUI: a workspace overview and a project view.
 
 mod edit_loop;
+mod pieces;
 mod ui;
 
 #[cfg(test)]
@@ -51,6 +52,8 @@ pub(crate) enum Modal {
     Input(Input),
     /// Asking how an editing session went.
     Review(Review),
+    /// Asking for the name of a piece to add.
+    Add(String),
 }
 
 pub(crate) struct Message {
@@ -125,6 +128,7 @@ impl App {
         match self.modal {
             Some(Modal::Input(_)) => return self.handle_input_key(key),
             Some(Modal::Review(_)) => return self.handle_review_key(key),
+            Some(Modal::Add(_)) => return self.handle_add_key(key),
             None => {}
         }
         self.message = None;
@@ -215,6 +219,8 @@ impl App {
                 }
             }
             KeyCode::Char('E') => self.action = Some(Action::EditNotes),
+            KeyCode::Char('a') => self.modal = Some(Modal::Add(String::new())),
+            KeyCode::Char('x') => self.toggle_excluded(),
             KeyCode::Char('J') => self.shift(1),
             KeyCode::Char('K') => self.shift(-1),
             KeyCode::Char('d') => self.start_input(MetaKey::Description),

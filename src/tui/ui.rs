@@ -395,6 +395,21 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
         );
         return;
     }
+    if let Some(Modal::Add(name)) = &app.modal {
+        let after = app
+            .project
+            .as_ref()
+            .and_then(|pv| pv.state.selected().and_then(|i| pv.project.pieces.get(i)))
+            .map_or("add".to_string(), |p| format!("add after {}", p.file));
+        draw_typing(
+            frame,
+            area,
+            &format!("{after}: "),
+            name,
+            "a new name makes the file · enter add · esc cancel",
+        );
+        return;
+    }
     if let Some(msg) = &app.message {
         let style = if msg.warn {
             Style::new().fg(Color::Red)
@@ -416,7 +431,7 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
             n => format!("1-{n}"),
         };
         format!(
-            "j/k move · J/K reorder · e edit · s cycle status · {numbers} set status · d description · t target · r reload · {back}q quit"
+            "j/k move · J/K reorder · e edit · a add · x exclude · s status · {numbers} set status · d description · t target · r reload · {back}q quit"
         )
     } else {
         "j/k move · enter open · r reload · q quit".to_string()
