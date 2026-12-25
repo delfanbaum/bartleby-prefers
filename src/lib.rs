@@ -7,6 +7,7 @@ pub mod cli;
 pub mod config;
 pub mod diff;
 pub mod edit;
+pub mod editor;
 pub mod format;
 pub mod history;
 pub mod init;

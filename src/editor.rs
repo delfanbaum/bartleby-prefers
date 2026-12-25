@@ -1,0 +1,46 @@
+//! Running the person's editor.
+
+use std::path::Path;
+use std::process::{Command, ExitStatus};
+
+use anyhow::{Context, Result, bail};
+
+/// The editor to use: `$VISUAL`, or else `$EDITOR`.
+pub fn from_env() -> Result<String> {
+    let set = ["VISUAL", "EDITOR"]
+        .into_iter()
+        .filter_map(|name| std::env::var(name).ok())
+        .find(|value| !value.trim().is_empty());
+    match set {
+        Some(editor) => Ok(editor),
+        None => bail!("no editor is set: put your editor's command in $EDITOR"),
+    }
+}
+
+/// Opens `path` and waits for the editor to exit. `editor` may carry arguments, as in
+/// `code --wait`.
+pub fn open(editor: &str, path: &Path) -> Result<ExitStatus> {
+    command(editor)
+        .arg(path)
+        .status()
+        .with_context(|| format!("cannot start the editor `{editor}`"))
+}
+
+/// Through the shell, as git does, so that quoting in the variable works.
+#[cfg(unix)]
+fn command(editor: &str) -> Command {
+    let mut command = Command::new("sh");
+    command
+        .arg("-c")
+        .arg(format!("{editor} \"$@\""))
+        .arg(editor);
+    command
+}
+
+#[cfg(not(unix))]
+fn command(editor: &str) -> Command {
+    let mut words = editor.split_whitespace();
+    let mut command = Command::new(words.next().unwrap_or(editor));
+    command.args(words);
+    command
+}

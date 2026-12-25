@@ -15,6 +15,7 @@ use crate::config::{self, BuildConfig, OutputFormat, ResolvedBuild};
 use crate::diff::{self, State};
 use crate::edit;
 use crate::format::MetaKey;
+use crate::editor;
 use crate::history::{self, History};
 use crate::init;
 use crate::manifest::{MANIFEST_NAME, Place};
@@ -100,6 +101,14 @@ pub enum Command {
         /// Print machine-readable JSON
         #[arg(long)]
         json: bool,
+    },
+    /// Open a file in your editor. For a piece, then count it and ask how it went
+    Edit {
+        /// A piece, or any other file
+        file: String,
+        /// Don't ask about status or a note afterwards
+        #[arg(long)]
+        no_prompt: bool,
     },
     /// Record today's word counts and show how much has been written
     Progress {
@@ -332,6 +341,9 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(anyhow::Error::msg)?;
             word_diff(&mut out, &project, &selected, *json)
+        }
+        Command::Edit { file, no_prompt } => {
+            edit_file(&mut out, &location, &start, file, *no_prompt)
         }
         Command::Progress { since, json } => {
             let project = load(&project_root(&location)?)?;
@@ -1152,6 +1164,133 @@ fn warn_included(project: &Project, file: &str) {
             by.join(", ")
         );
     }
+}
+
+/// `bart edit`: a piece gets the loop around it, and any other file just opens.
+fn edit_file(
+    out: &mut impl Write,
+    location: &Location,
+    cwd: &Path,
+    file: &str,
+    no_prompt: bool,
+) -> Result<()> {
+    let editor = editor::from_env()?;
+    let path = cwd.join(file);
+    // A project that can't be loaded must not stop its files being opened and fixed.
+    if let Location::Project(root) = location
+        && let Ok(project) = Project::load(root)
+    {
+        match project.find_piece(file, cwd) {
+            Ok(index) => return edit_piece(out, project, index, &editor, no_prompt),
+            Err(message) => {
+                let namesakes = project
+                    .pieces
+                    .iter()
+                    .filter(|p| Path::new(&p.file).file_name().is_some_and(|n| n == file))
+                    .count();
+                if namesakes > 1 && !path.exists() {
+                    bail!(message);
+                }
+            }
+        }
+    }
+    let status = editor::open(&editor, &path)?;
+    if !status.success() {
+        bail!("the editor exited with {status}");
+    }
+    Ok(())
+}
+
+fn edit_piece(
+    out: &mut impl Write,
+    project: Project,
+    index: usize,
+    editor: &str,
+    no_prompt: bool,
+) -> Result<()> {
+    let record = |project: &Project| {
+        if let Err(e) = history::record(project) {
+            eprintln!("warning: progress not recorded: {e}");
+        }
+    };
+    let file = project.pieces[index].file.clone();
+    let before = project.pieces[index].words;
+    // Before as well as after, so that the log shows what this session added.
+    record(&project);
+    out.flush()?;
+    let status = editor::open(editor, &project.pieces[index].path)?;
+
+    // Anything may have changed, the manifest included.
+    let mut project = load(&project.root)?;
+    record(&project);
+    let Some(index) = project.pieces.iter().position(|p| p.file == file) else {
+        writeln!(out, "{file} is no longer a piece.")?;
+        return Ok(());
+    };
+    let piece = &project.pieces[index];
+    match (before, piece.words) {
+        (Some(before), Some(now)) => writeln!(
+            out,
+            "{file}: {} words ({})",
+            signed(now as i64 - before as i64),
+            report::count_against(now, piece.target)
+        )?,
+        _ => {
+            for problem in &piece.problems {
+                eprintln!("{file}: {problem}");
+            }
+        }
+    }
+    // An editor made to fail (`:cq` in vim) is a way of saying "stop here".
+    if !status.success() {
+        bail!("the editor exited with {status}");
+    }
+    let asking = !no_prompt
+        && std::io::stdin().is_terminal()
+        && std::io::stdout().is_terminal()
+        && project.pieces[index].path.is_file();
+    if !asking {
+        return Ok(());
+    }
+
+    let statuses = project.manifest.statuses.clone();
+    let current = project.pieces[index].status.clone();
+    let new_status = ask(
+        out,
+        &format!(
+            "Status is {current}. Enter to keep it, or {}",
+            statuses.choices()
+        ),
+        |answer| {
+            statuses
+                .parse(answer)
+                .map(str::to_string)
+                .ok_or_else(|| format!("`{answer}` is not a status"))
+        },
+    )?;
+    let note = ask(out, "Note for next time (Enter to skip)", |answer| {
+        Ok(answer.to_string())
+    })?;
+
+    let mut side_files = false;
+    let mut tell = |outcome: WriteOutcome, what: &str| {
+        if matches!(outcome, WriteOutcome::SideFile { .. }) {
+            eprintln!("{}", edit::describe(&outcome, what));
+            side_files = true;
+        }
+    };
+    if let Some(status) = new_status.filter(|s| *s != current) {
+        let outcome = edit::set_meta(&mut project, index, &[(MetaKey::Status, &status)])?;
+        tell(outcome, "status");
+    }
+    if let Some(note) = note {
+        tell(edit::add_note(&mut project, index, &note)?, "note");
+    }
+    if side_files {
+        out.flush()?;
+        std::process::exit(3);
+    }
+    Ok(())
 }
 
 /// `+1,200`, `-30` or `0`.

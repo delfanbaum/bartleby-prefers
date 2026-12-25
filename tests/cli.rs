@@ -1633,3 +1633,66 @@ fn status_shows_this_weeks_words_without_writing_to_the_log() {
         log
     );
 }
+
+/// An `$EDITOR` that runs `script` with the file as `$1`.
+fn fake_editor(f: &Fixture, script: &str) -> String {
+    let path = f.state.join("editor.sh");
+    fs::write(&path, script).unwrap();
+    format!("sh '{}'", path.display())
+}
+
+#[test]
+fn edit_counts_the_session_and_logs_it() {
+    let f = Fixture::new();
+    let novel = f.novel();
+    let editor = fake_editor(&f, "printf '\\nFour more words here.\\n' >> \"$1\"\n");
+    f.bart(&novel)
+        .env_remove("VISUAL")
+        .env("EDITOR", &editor)
+        .args(["edit", "02-the-house.adoc"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("02-the-house.adoc: +4 words"));
+    let counts: Vec<i64> = log_lines(&novel)
+        .iter()
+        .filter(|l| l[2] == "02-the-house.adoc")
+        .map(|l| l[1].parse().unwrap())
+        .collect();
+    assert_eq!(counts.len(), 2);
+    assert_eq!(counts[1] - counts[0], 4);
+    assert_eq!(f.json(&novel, &["progress"])["today"]["change"], 4);
+}
+
+#[test]
+fn edit_opens_other_files_and_reports_a_failed_editor() {
+    let f = Fixture::new();
+    let novel = f.novel();
+    // `$VISUAL` wins, and may carry arguments.
+    let editor = fake_editor(&f, "echo \"$1\" > \"$2\"\n");
+    f.bart(&novel)
+        .env("VISUAL", format!("{editor} opened"))
+        .env("EDITOR", "false")
+        .args(["edit", "sketches/idea.adoc"])
+        .assert()
+        .success();
+    assert_eq!(
+        fs::read_to_string(novel.join("sketches/idea.adoc")).unwrap(),
+        "opened\n"
+    );
+    assert!(!novel.join(".project.log").exists());
+
+    f.bart(&novel)
+        .env_remove("VISUAL")
+        .env("EDITOR", "false")
+        .args(["edit", "02-the-house.adoc"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("editor exited"));
+    f.bart(&novel)
+        .env_remove("VISUAL")
+        .env_remove("EDITOR")
+        .args(["edit", "02-the-house.adoc"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("$EDITOR"));
+}
