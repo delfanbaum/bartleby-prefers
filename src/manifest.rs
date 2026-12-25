@@ -413,6 +413,65 @@ pub fn reordered(text: &str, file: &str, place: Place) -> Result<String, String>
     Ok(doc.to_string())
 }
 
+/// Returns the manifest text with `file` listed in `pieces` at `place`. Comments and layout are
+/// kept.
+pub fn with_piece(text: &str, file: &str, place: Place) -> Result<String, String> {
+    let mut doc: DocumentMut = text
+        .parse()
+        .map_err(|e: toml_edit::TomlError| e.message().to_string())?;
+    let item = &mut doc["pieces"];
+    if item.is_none() {
+        *item = value(Array::new());
+    }
+    let arr = item
+        .as_array_mut()
+        .ok_or_else(|| "`pieces` must be a list of filenames".to_string())?;
+    if arr.iter().any(|v| v.as_str() == Some(file)) {
+        return Err(format!("`{file}` is already listed under `pieces`"));
+    }
+
+    let trailing = arr.trailing().as_str().unwrap_or("").to_string();
+    let multiline = arr.is_empty()
+        || trailing.contains('\n')
+        || arr.iter().any(|v| {
+            let decor = v.decor();
+            [decor.prefix(), decor.suffix()]
+                .into_iter()
+                .any(|s| s.and_then(|s| s.as_str()).is_some_and(|s| s.contains('\n')))
+        });
+    if !multiline {
+        arr.push(file);
+    } else {
+        // One entry per line, indented like the first.
+        let indent = arr
+            .get(0)
+            .and_then(|v| v.decor().prefix()?.as_str()?.rsplit_once('\n'))
+            .map_or("  ", |(_, indent)| indent)
+            .to_string();
+        // Whatever shares the last entry's line stays there: without a trailing comma, that is
+        // in the entry's suffix; with one (or in an empty list), in the array's trailing text.
+        let before = match arr.len().checked_sub(1) {
+            Some(last) if !arr.trailing_comma() => {
+                let last = arr.get_mut(last).expect("index is in range");
+                let suffix = last.decor().suffix().and_then(|s| s.as_str());
+                let before = suffix.unwrap_or("").to_string() + &trailing;
+                last.decor_mut().set_suffix("");
+                before
+            }
+            _ => trailing,
+        };
+        // A full-line comment before `]` stays at the end.
+        let (beside, closing) = before.split_at(before.find('\n').unwrap_or(before.len()));
+        let closing = if closing.is_empty() { "\n" } else { closing };
+        let mut entry = Value::from(file);
+        entry.decor_mut().set_prefix(format!("{beside}\n{indent}"));
+        arr.push_formatted(entry);
+        arr.set_trailing(closing);
+        arr.set_trailing_comma(true);
+    }
+    reordered(&doc.to_string(), file, place)
+}
+
 /// Returns the manifest text with every `old` entry in `pieces` and `exclude` renamed to `new`.
 /// Comments and layout are kept.
 pub fn renamed(text: &str, old: &str, new: &str) -> Result<String, String> {
@@ -578,6 +637,34 @@ doctype = "book"
         }
         assert!(reordered(src, "x", Place::At(0)).is_err());
         assert!(reordered(src, "a", Place::After("x")).is_err());
+    }
+
+    #[test]
+    fn adding_follows_the_list_layout() {
+        let last = Place::At(usize::MAX);
+        assert_eq!(
+            with_piece(COMMENTED, "d", last).unwrap(),
+            COMMENTED.replace("  # more to come", "  \"d\",\n  # more to come")
+        );
+        assert_eq!(
+            with_piece("pieces = [\n  \"a\" # end\n]\n", "b", last).unwrap(),
+            "pieces = [\n  \"a\", # end\n  \"b\",\n]\n"
+        );
+        assert_eq!(
+            with_piece("pieces = [\"a\"]\n", "b", Place::Before("a")).unwrap(),
+            "pieces = [\"b\", \"a\"]\n"
+        );
+        for empty in ["pieces = []\n", "pieces = [\n]\n"] {
+            assert_eq!(
+                with_piece(empty, "a", last).unwrap(),
+                "pieces = [\n  \"a\",\n]\n"
+            );
+        }
+        let out = with_piece("type = \"novel\"\n\n[front]\ntitle = \"T\"\n", "a", last).unwrap();
+        let m = Manifest::parse(&out, "x").unwrap();
+        assert_eq!(m.pieces, ["a"]);
+        assert_eq!(m.title.as_deref(), Some("T"));
+        assert!(with_piece("pieces = [\"a\"]\n", "a", last).is_err());
     }
 
     #[test]

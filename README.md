@@ -41,6 +41,7 @@ bart outline         # a document listing each piece's title, description, statu
 bart set <piece> --status revision --description "Mara finds the letters." --target 4000
 bart note <piece> "the letters need a date"   # leave off where you can pick up again
 bart note <piece>    # read its notes
+bart add 05-the-flood                   # create a piece, or list an existing file
 bart reorder <piece> --before <other>   # or --after <other>, or --to 3
 bart rename <piece> <new-name>          # or into a folder: part-one/
 ```
@@ -197,6 +198,13 @@ The last one is the current note: `bart list` shows it, as does the TUI for the 
 `bart note <piece>` prints them all, oldest first. `bart` never removes a note, so prune them by
 hand when you like, or write your own: any line starting `// bart-next:` outside a code or
 comment block counts. Notes are comments, so they are never counted or built.
+
+### Adding pieces
+
+`bart add <file>` puts a piece in the manifest, last unless you say `--before`, `--after` or
+`--to`. If there's no such file, it is created with a title and empty `:status:`,
+`:description:` and `:target:` entries. The title is `--title`, or else comes from the file name
+(`05-the-flood` becomes "The flood"). A file that's already there is only listed, never changed.
 
 ### Reordering and renaming
 

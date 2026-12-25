@@ -9,6 +9,7 @@ use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
+use crate::add::piece_path;
 use crate::diff::normalize;
 use crate::manifest::{MANIFEST_NAME, renamed};
 use crate::project::Project;
@@ -134,57 +135,21 @@ fn destination(
     target: &str,
     cwd: &Path,
 ) -> Result<(PathBuf, String)> {
-    let root = normalize(&project.root).context("bad project path")?;
-    let target = target.trim();
+    let mut target = target.trim().to_string();
     if target.is_empty() {
         bail!("the new name is empty");
     }
-    let mut to = normalize(&cwd.join(target)).context("the new path leaves the file system")?;
-    if to.is_dir() || target.ends_with('/') {
-        to.push(from.file_name().context("the piece has no file name")?);
-    } else if to.extension().is_none_or(|e| {
-        !project
-            .format()
-            .extensions()
-            .iter()
-            .any(|known| e == *known)
-    }) {
-        // `02.the-house` is a name with a dot in it, not an extension.
-        if let Some(ext) = from.extension() {
-            let mut name = to
-                .file_name()
-                .context("the new name has no file name")?
-                .to_owned();
-            name.push(".");
-            name.push(ext);
-            to.set_file_name(name);
-        }
+    // A folder keeps the file name.
+    if cwd.join(&target).is_dir() || target.ends_with('/') {
+        let name = from.file_name().and_then(|n| n.to_str());
+        let name = name.context("the piece's name is not valid UTF-8")?;
+        target = format!("{}/{name}", target.trim_end_matches('/'));
     }
-    let Ok(inside) = to.strip_prefix(&root) else {
-        bail!("{} is outside the project", to.display());
-    };
-    let parts: Vec<_> = inside
-        .components()
-        .map(|c| match c {
-            Component::Normal(part) => part.to_str().context("the new name is not valid UTF-8"),
-            _ => bail!("{} is not a path inside the project", inside.display()),
-        })
-        .collect::<Result<_>>()?;
-    let entry = parts.join("/");
+    let extension = from.extension().and_then(|e| e.to_str());
+    let extension = extension.unwrap_or(project.format().extensions()[0]);
+    let (to, entry) = piece_path(project, &target, cwd, extension)?;
     if to == from {
         bail!("{entry} is already its name");
-    }
-    if parts.iter().any(|p| p.starts_with('.') || *p == "build")
-        || entry.contains(&format!(".{SIDE_FILE_MARKER}."))
-    {
-        bail!("{entry} is somewhere bart doesn't keep pieces");
-    }
-    let mut folder = to.parent();
-    while let Some(dir) = folder.filter(|d| *d != root) {
-        if dir.join(MANIFEST_NAME).is_file() {
-            bail!("{entry} is inside another project");
-        }
-        folder = dir.parent();
     }
     // A change of case only finds the piece itself on a file system that ignores case.
     let same_file = to

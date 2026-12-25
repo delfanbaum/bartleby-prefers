@@ -1307,3 +1307,62 @@ fn rename_refuses_rather_than_overwrite_or_half_finish() {
         manifest
     );
 }
+
+#[test]
+fn add_creates_a_new_piece_where_asked() {
+    let f = Fixture::new();
+    let novel = f.novel();
+    f.bart(&novel)
+        .args(["add", "05-the-flood", "--after", "01-arrival.adoc"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Created 05-the-flood.adoc: number 2 of"));
+    assert_eq!(
+        fs::read_to_string(novel.join("05-the-flood.adoc")).unwrap(),
+        "= The flood\n:status:\n:description:\n:target:\n\n"
+    );
+    let list = f.json(&novel, &["list"]);
+    assert_eq!(list["pieces"][1]["title"], "The flood");
+
+    f.bart(&novel)
+        .args(["add", "part-two/coda", "--title", "Coda, again"])
+        .assert()
+        .success();
+    let coda = fs::read_to_string(novel.join("part-two/coda.adoc")).unwrap();
+    assert!(coda.starts_with("= Coda, again\n"));
+}
+
+#[test]
+fn add_lists_an_existing_file_without_changing_it() {
+    let f = Fixture::new();
+    let novel = f.novel();
+    let path = novel.join("sketches/offcut.adoc");
+    fs::write(&path, "Just words.\n").unwrap();
+    f.bart(&novel.join("sketches"))
+        .args(["add", "offcut.adoc"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Added sketches/offcut.adoc"));
+    assert_eq!(fs::read_to_string(&path).unwrap(), "Just words.\n");
+}
+
+#[test]
+fn add_refuses_without_leaving_anything_behind() {
+    let f = Fixture::new();
+    let novel = f.novel();
+    let manifest = fs::read_to_string(novel.join("_book.toml")).unwrap();
+    fs::write(novel.join("list.txt"), "x").unwrap();
+    for args in [
+        &["add", "01-arrival"][..],
+        &["add", "_notes.adoc"],
+        &["add", "../outside"],
+        &["add", "list.txt"],
+        &["add", "new", "--to", "99"],
+        &["add", "new", "--before", "nope.adoc"],
+    ] {
+        f.bart(&novel).args(args).assert().failure();
+    }
+    assert!(!novel.join("new.adoc").exists());
+    assert!(!novel.join("list.txt.adoc").exists());
+    assert_eq!(fs::read_to_string(novel.join("_book.toml")).unwrap(), manifest);
+}

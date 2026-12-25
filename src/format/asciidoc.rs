@@ -73,6 +73,12 @@ impl Format for AsciiDoc {
         })
     }
 
+    fn new_piece(&self, title: &str) -> String {
+        let header = self.scaffold_metadata(&format!("= {title}\n"), &MetaKey::ALL);
+        // A blank line ends the header, ready for the first words.
+        format!("{header}\n")
+    }
+
     fn notes(&self, source: &str) -> Vec<String> {
         scan_notes(&split_lines(source)).notes
     }

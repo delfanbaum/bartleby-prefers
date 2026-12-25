@@ -16,6 +16,7 @@ use crate::format::MetaKey;
 use crate::init;
 use crate::manifest::{MANIFEST_NAME, Place};
 use crate::project::{Project, Rollup};
+use crate::add;
 use crate::rename;
 use crate::report::{self, ProjectSummary, TreeRow};
 use crate::workspace::{self, Location};
@@ -105,6 +106,24 @@ pub enum Command {
         /// Print the notes as machine-readable JSON
         #[arg(long, conflicts_with = "text")]
         json: bool,
+    },
+    /// Add a piece: create it, or list a file that's already there
+    #[command(group(clap::ArgGroup::new("at").args(["to", "before", "after"])))]
+    Add {
+        /// The file, new or existing. Without an extension it gets .adoc
+        file: String,
+        /// The title of a new piece (default: made from the file name)
+        #[arg(long)]
+        title: Option<String>,
+        /// Its number, as `list` counts them (default: last)
+        #[arg(long, value_name = "N")]
+        to: Option<usize>,
+        /// Put it before this piece
+        #[arg(long, value_name = "PIECE")]
+        before: Option<String>,
+        /// Put it after this piece
+        #[arg(long, value_name = "PIECE")]
+        after: Option<String>,
     },
     /// Move a piece to another place in the project's order
     #[command(group(clap::ArgGroup::new("place").required(true).args(["to", "before", "after"])))]
@@ -247,6 +266,40 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
         Command::Note { piece, text, json } => {
             let mut project = load(&project_root(&location)?)?;
             note(&mut out, &mut project, &start, piece, text, *json)
+        }
+        Command::Add {
+            file,
+            title,
+            to,
+            before,
+            after,
+        } => {
+            let mut project = load(&project_root(&location)?)?;
+            // Adding one past the end is the same as not saying where.
+            let count = project.pieces.len() + 1;
+            let other = neighbor(&project, &start, before, after)?;
+            let place = place(*to, &other, before.is_some(), count)?
+                .unwrap_or(Place::At(count - 1));
+            let done = add::add(&mut project, file, title.as_deref(), place, &start)?;
+            let verb = if done.created { "Created" } else { "Found" };
+            if matches!(done.outcome, WriteOutcome::SideFile { .. }) {
+                eprintln!("{verb} {}.", done.file);
+                eprintln!("{}", edit::describe(&done.outcome, "list of pieces"));
+                std::process::exit(3);
+            }
+            let number = project
+                .pieces
+                .iter()
+                .position(|p| p.file == done.file)
+                .map_or(0, |i| i + 1);
+            let verb = if done.created { "Created" } else { "Added" };
+            writeln!(
+                out,
+                "{verb} {}: number {number} of {}",
+                done.file,
+                project.pieces.len()
+            )?;
+            Ok(())
         }
         Command::Reorder {
             piece,
@@ -834,6 +887,42 @@ fn word_diff(
     Ok(())
 }
 
+/// The piece `--before` or `--after` names.
+fn neighbor(
+    project: &Project,
+    cwd: &Path,
+    before: &Option<String>,
+    after: &Option<String>,
+) -> Result<Option<String>> {
+    before
+        .as_deref()
+        .or(after.as_deref())
+        .map(|query| {
+            project
+                .find_piece(query, cwd)
+                .map(|i| project.pieces[i].file.clone())
+                .map_err(anyhow::Error::msg)
+        })
+        .transpose()
+}
+
+/// Where `--to`, `--before` and `--after` point, if any of them was given. `count` is the
+/// highest number `--to` takes.
+fn place(
+    to: Option<usize>,
+    other: &Option<String>,
+    before: bool,
+    count: usize,
+) -> Result<Option<Place<'_>>> {
+    Ok(match (to, other) {
+        (Some(n), _) if (1..=count).contains(&n) => Some(Place::At(n - 1)),
+        (Some(n), _) => bail!("there is no place {n}: use 1 to {count}"),
+        (None, Some(name)) if before => Some(Place::Before(name)),
+        (None, Some(name)) => Some(Place::After(name)),
+        (None, None) => None,
+    })
+}
+
 fn reorder(
     out: &mut impl Write,
     project: &mut Project,
@@ -843,24 +932,11 @@ fn reorder(
     before: &Option<String>,
     after: &Option<String>,
 ) -> Result<()> {
-    let find = |query: &str| {
-        project
-            .find_piece(query, cwd)
-            .map(|i| (i, project.pieces[i].file.clone()))
-            .map_err(anyhow::Error::msg)
-    };
-    let (index, file) = find(piece)?;
-    let other = before
-        .as_deref()
-        .or(after.as_deref())
-        .map(find)
-        .transpose()?;
-    let place = match (to, &other) {
-        (Some(n), _) if (1..=project.pieces.len()).contains(&n) => Place::At(n - 1),
-        (Some(n), _) => bail!("there is no place {n}: use 1 to {}", project.pieces.len()),
-        (None, Some((_, name))) if before.is_some() => Place::Before(name),
-        (None, Some((_, name))) => Place::After(name),
-        (None, None) => bail!("say where: --to, --before or --after"),
+    let index = project.find_piece(piece, cwd).map_err(anyhow::Error::msg)?;
+    let file = project.pieces[index].file.clone();
+    let other = neighbor(project, cwd, before, after)?;
+    let Some(place) = place(to, &other, before.is_some(), project.pieces.len())? else {
+        bail!("say where: --to, --before or --after");
     };
     let outcome = edit::reorder(project, index, place)?;
     let number = project

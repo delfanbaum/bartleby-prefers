@@ -86,6 +86,9 @@ pub trait Format: Send + Sync {
     /// with no value. Keys already there are left as they are.
     fn scaffold_metadata(&self, source: &str, keys: &[MetaKey]) -> String;
 
+    /// The contents of a new piece: its title and empty metadata entries.
+    fn new_piece(&self, title: &str) -> String;
+
     /// The piece's "next time" notes, oldest first.
     fn notes(&self, source: &str) -> Vec<String>;
 
