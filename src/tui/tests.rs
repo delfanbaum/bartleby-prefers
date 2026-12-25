@@ -198,3 +198,50 @@ fn help_opens_and_any_key_closes_it() {
     assert!(app.modal.is_none());
     assert!(!app.quit);
 }
+
+#[test]
+fn v_toggles_cards_which_move_in_a_grid() {
+    let f = Fixture::new();
+    let mut app = f.project();
+    keys(&mut app, "v");
+    // Three across.
+    let shown = screen(&mut app, 100, 32);
+    assert!(shown.contains("╔ 1  Arrival"), "{shown}");
+    assert!(shown.contains("┌ 2  The House"), "{shown}");
+    let selected = |app: &App| app.project.as_ref().unwrap().state.selected();
+    keys(&mut app, "l");
+    assert_eq!(selected(&app), Some(1));
+    keys(&mut app, "j");
+    assert_eq!(selected(&app), Some(4));
+    keys(&mut app, "k");
+    assert_eq!(selected(&app), Some(1));
+    // Down from the third card lands on the last one, though nothing is right below it.
+    keys(&mut app, "lj");
+    assert_eq!(selected(&app), Some(4));
+    keys(&mut app, "hv");
+    assert!(screen(&mut app, 100, 32).contains("description"));
+}
+
+#[test]
+fn cards_scroll_to_the_selected_one() {
+    let f = Fixture::new();
+    let mut app = f.project();
+    keys(&mut app, "v");
+    let shown = screen(&mut app, 40, 24);
+    assert!(!shown.contains("Acknowledgements"), "{shown}");
+    keys(&mut app, "G");
+    let shown = screen(&mut app, 40, 24);
+    assert!(shown.contains("╔ 5  Acknowledgements"), "{shown}");
+}
+
+#[test]
+fn any_size_of_terminal_can_be_drawn() {
+    let f = Fixture::new();
+    for layout in ["", "v", "?", "a"] {
+        let mut app = f.project();
+        keys(&mut app, layout);
+        for (width, height) in [(1, 1), (10, 3), (31, 8), (300, 100)] {
+            screen(&mut app, width, height);
+        }
+    }
+}

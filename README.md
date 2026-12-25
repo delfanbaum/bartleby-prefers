@@ -116,7 +116,8 @@ output = "dist"
 `status` and `list` take `--json`. `-C <dir>` runs as if started in `<dir>`.
 
 In the TUI, `j`/`k` move, `enter` opens a project and `esc` goes back.
-In the project view, `?` lists the keys:
+The project view is a table, or a grid of cards with each piece's description and newest note;
+`v` switches between them. In cards, `h j k l` move around the grid. `?` lists the keys:
 
 - `e` opens the piece in your editor. When you quit it, a panel shows the words you added and
   takes a new status (`tab` or a number) and a "next time" note. `enter` saves and `esc` skips

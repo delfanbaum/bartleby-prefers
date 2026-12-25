@@ -1,5 +1,6 @@
 //! The TUI: a workspace overview and a project view.
 
+mod cards;
 mod edit_loop;
 mod pieces;
 mod ui;
@@ -38,6 +39,9 @@ pub(crate) struct WorkspaceView {
 pub(crate) struct ProjectView {
     pub project: Project,
     pub state: TableState,
+    /// How many cards fit across, and the first row of them on screen. Set by drawing.
+    pub columns: usize,
+    pub top_row: usize,
 }
 
 pub(crate) struct Input {
@@ -67,6 +71,8 @@ pub(crate) struct App {
     /// `None` when bart was started inside a project.
     pub workspace: Option<WorkspaceView>,
     pub project: Option<ProjectView>,
+    /// Whether projects show their pieces as cards instead of a table.
+    pub cards: bool,
     pub modal: Option<Modal>,
     /// Something that needs the terminal, for the run loop to do.
     action: Option<Action>,
@@ -79,6 +85,7 @@ impl App {
         let mut app = App {
             workspace: None,
             project: None,
+            cards: false,
             modal: None,
             action: None,
             message: None,
@@ -173,10 +180,26 @@ impl App {
     }
 
     fn handle_project_key(&mut self, key: KeyEvent) {
+        let cards = self.cards;
         let Some(pv) = self.project.as_mut() else {
             return;
         };
+        // In the grid, left and right move between cards, so only esc and backspace go back.
+        if cards {
+            let across = pv.columns.max(1) as isize;
+            let step = match key.code {
+                KeyCode::Left | KeyCode::Char('h') => Some(-1),
+                KeyCode::Right | KeyCode::Char('l') => Some(1),
+                KeyCode::Up | KeyCode::Char('k') => Some(-across),
+                KeyCode::Down | KeyCode::Char('j') => Some(across),
+                _ => None,
+            };
+            if let Some(step) = step {
+                return pv.step_card(step);
+            }
+        }
         match key.code {
+            KeyCode::Char('v') => self.cards = !cards,
             KeyCode::Char('q') => self.quit = true,
             KeyCode::Esc | KeyCode::Left | KeyCode::Char('h') | KeyCode::Backspace => {
                 if let Some(ws) = self.workspace.as_mut() {
@@ -391,7 +414,26 @@ impl ProjectView {
         if !project.pieces.is_empty() {
             state.select(Some(0));
         }
-        ProjectView { project, state }
+        ProjectView {
+            project,
+            state,
+            columns: 1,
+            top_row: 0,
+        }
+    }
+
+    /// Moves `by` cards. Going down into a short last row lands on its last card.
+    fn step_card(&mut self, by: isize) {
+        let Some(cur) = self.state.selected() else {
+            return;
+        };
+        let len = self.project.pieces.len();
+        let across = self.columns.max(1);
+        match cur.checked_add_signed(by) {
+            Some(next) if next < len => self.state.select(Some(next)),
+            _ if by > 1 && cur / across < (len - 1) / across => self.state.select(Some(len - 1)),
+            _ => {}
+        }
     }
 
     fn step(&mut self, dir: isize) {

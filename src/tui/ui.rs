@@ -4,6 +4,7 @@ use ratatui::style::{Color, Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Cell, Clear, Paragraph, Row, Table};
 
+use super::cards;
 use super::edit_loop::Review;
 use super::{App, Modal, ProjectView, WorkspaceView};
 use crate::format::MetaKey;
@@ -40,7 +41,11 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App) {
         && let Some((progress, line)) = progress
     {
         draw_project_header(frame, header, pv, line);
-        draw_project(frame, body, pv, &progress);
+        if app.cards && !pv.project.pieces.is_empty() {
+            cards::draw(frame, body, pv, &progress);
+        } else {
+            draw_project(frame, body, pv, &progress);
+        }
         draw_piece_detail(frame, detail, pv);
     } else if let Some(ws) = app.workspace.as_mut() {
         draw_workspace_header(frame, header, ws);
@@ -81,8 +86,9 @@ fn progress_line(progress: &Progress, no_history: bool) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("  ·  "))
 }
 
-const HELP: [(&str, &str); 14] = [
-    ("j k  g G", "move"),
+const HELP: [(&str, &str); 15] = [
+    ("h j k l", "move"),
+    ("v", "table or cards"),
     ("J K", "reorder"),
     ("e", "edit the piece"),
     ("a", "add a piece"),
@@ -200,7 +206,7 @@ fn draw_review(frame: &mut Frame, area: Rect, review: &Review, pv: &ProjectView)
 }
 
 /// Colors by position: the first status is yellow, the last green, the ones between take turns.
-fn status_style(index: usize, count: usize) -> Style {
+pub(super) fn status_style(index: usize, count: usize) -> Style {
     const BETWEEN: [Color; 3] = [Color::Cyan, Color::Magenta, Color::Blue];
     let color = if index == 0 {
         Color::Yellow
@@ -436,7 +442,7 @@ fn piece_row(i: usize, piece: &Piece, statuses: &Statuses, week: Option<i64>) ->
 }
 
 /// Words written in `file` this week, if any.
-fn week_of(progress: &Progress, file: &str) -> Option<i64> {
+pub(super) fn week_of(progress: &Progress, file: &str) -> Option<i64> {
     progress
         .pieces
         .iter()
@@ -566,8 +572,10 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
         frame.render_widget(Paragraph::new(Span::styled(msg.text.clone(), style)), area);
         return;
     }
-    let help = if app.project.is_some() {
-        "e edit · a add · x exclude · s status · d description · t target · ? more · q quit"
+    let help = if app.project.is_some() && app.cards {
+        "v table · e edit · a add · x exclude · s status · d description · t target · ? more · q quit"
+    } else if app.project.is_some() {
+        "v cards · e edit · a add · x exclude · s status · d description · t target · ? more · q quit"
     } else {
         "j/k move · enter open · r reload · q quit"
     };
