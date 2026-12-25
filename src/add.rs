@@ -72,7 +72,9 @@ pub fn add(
     }
 
     let manifest = project.root.join(MANIFEST_NAME);
-    let outcome = update_file(&project.root, &manifest, |src| with_piece(src, &file, place));
+    let outcome = update_file(&project.root, &manifest, |src| {
+        with_piece(src, &file, place)
+    });
     let outcome = match outcome {
         Ok(outcome) => outcome,
         Err(e) => {
@@ -111,7 +113,10 @@ pub(crate) fn piece_path(
         .is_none_or(|e| !known.iter().any(|k| e == *k))
     {
         // `02.the-house` is a name with a dot in it, not an extension.
-        let mut name = path.file_name().context("there is no file name")?.to_owned();
+        let mut name = path
+            .file_name()
+            .context("there is no file name")?
+            .to_owned();
         name.push(".");
         name.push(extension);
         path.set_file_name(name);

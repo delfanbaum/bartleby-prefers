@@ -1316,7 +1316,9 @@ fn add_creates_a_new_piece_where_asked() {
         .args(["add", "05-the-flood", "--after", "01-arrival.adoc"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("Created 05-the-flood.adoc: number 2 of"));
+        .stdout(predicate::str::contains(
+            "Created 05-the-flood.adoc: number 2 of",
+        ));
     assert_eq!(
         fs::read_to_string(novel.join("05-the-flood.adoc")).unwrap(),
         "= The flood\n:status:\n:description:\n:target:\n\n"
@@ -1364,5 +1366,8 @@ fn add_refuses_without_leaving_anything_behind() {
     }
     assert!(!novel.join("new.adoc").exists());
     assert!(!novel.join("list.txt.adoc").exists());
-    assert_eq!(fs::read_to_string(novel.join("_book.toml")).unwrap(), manifest);
+    assert_eq!(
+        fs::read_to_string(novel.join("_book.toml")).unwrap(),
+        manifest
+    );
 }

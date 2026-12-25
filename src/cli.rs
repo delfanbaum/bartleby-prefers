@@ -7,6 +7,7 @@ use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use serde::Serialize;
 
+use crate::add;
 use crate::build;
 use crate::check::{self, ProjectCheck, Severity};
 use crate::config::{self, BuildConfig, OutputFormat, ResolvedBuild};
@@ -16,7 +17,6 @@ use crate::format::MetaKey;
 use crate::init;
 use crate::manifest::{MANIFEST_NAME, Place};
 use crate::project::{Project, Rollup};
-use crate::add;
 use crate::rename;
 use crate::report::{self, ProjectSummary, TreeRow};
 use crate::workspace::{self, Location};
@@ -278,8 +278,8 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
             // Adding one past the end is the same as not saying where.
             let count = project.pieces.len() + 1;
             let other = neighbor(&project, &start, before, after)?;
-            let place = place(*to, &other, before.is_some(), count)?
-                .unwrap_or(Place::At(count - 1));
+            let place =
+                place(*to, &other, before.is_some(), count)?.unwrap_or(Place::At(count - 1));
             let done = add::add(&mut project, file, title.as_deref(), place, &start)?;
             let verb = if done.created { "Created" } else { "Found" };
             if matches!(done.outcome, WriteOutcome::SideFile { .. }) {
