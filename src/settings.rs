@@ -149,7 +149,12 @@ pub fn parse(source: &str) -> Result<Settings> {
                 .transpose()?,
             output: text(build, "output")?.map(PathBuf::from),
         };
-        unknown(build, "build.", &["format", "output"], &mut settings.warnings);
+        unknown(
+            build,
+            "build.",
+            &["format", "output"],
+            &mut settings.warnings,
+        );
     }
     let known = ["editor", "view", "author", "statuses", "build"];
     unknown(root, "", &known, &mut settings.warnings);
@@ -201,7 +206,10 @@ mod tests {
         assert_eq!(settings.editor.as_deref(), Some("emacs -nw"));
         assert_eq!(settings.view, Some(View::Cards));
         assert_eq!(settings.build.format, Some(OutputFormat::Docx));
-        assert_eq!(settings.warnings, ["unknown setting `edtior` in the config"]);
+        assert_eq!(
+            settings.warnings,
+            ["unknown setting `edtior` in the config"]
+        );
     }
 
     #[test]

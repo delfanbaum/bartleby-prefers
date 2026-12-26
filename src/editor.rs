@@ -22,7 +22,9 @@ fn from_env() -> Result<String> {
         .find(|value| !value.trim().is_empty());
     match set {
         Some(editor) => Ok(editor),
-        None => bail!("no editor is set: put your editor's command in $EDITOR, or `editor` in the config"),
+        None => bail!(
+            "no editor is set: put your editor's command in $EDITOR, or `editor` in the config"
+        ),
     }
 }
 

@@ -1701,8 +1701,14 @@ fn the_global_config_sets_statuses_the_editor_and_new_projects() {
         .assert()
         .success()
         .stdout(predicate::str::contains("not there"));
-    f.bart(&f.root).args(["config", "--init"]).assert().success();
-    f.bart(&f.root).args(["config", "--init"]).assert().failure();
+    f.bart(&f.root)
+        .args(["config", "--init"])
+        .assert()
+        .success();
+    f.bart(&f.root)
+        .args(["config", "--init"])
+        .assert()
+        .failure();
 
     fs::write(
         f.config(),

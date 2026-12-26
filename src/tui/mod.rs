@@ -21,8 +21,8 @@ use crate::edit;
 use crate::format::MetaKey;
 use crate::manifest::Place;
 use crate::project::Project;
-use crate::settings::{self, View};
 use crate::report::{self, TreeRow, WorkspaceReport};
+use crate::settings::{self, View};
 use crate::workspace::Location;
 
 pub fn run(location: Location) -> Result<()> {

@@ -593,7 +593,10 @@ fn show_config(out: &mut impl Write, location: &Location, create: bool) -> Resul
             source(global.statuses.is_some())
         },
     );
-    let mine = project.as_ref().map(|p| p.manifest.build.clone()).unwrap_or_default();
+    let mine = project
+        .as_ref()
+        .map(|p| p.manifest.build.clone())
+        .unwrap_or_default();
     let from = |project: bool, config: bool| if project { "project" } else { source(config) };
     let build = config::resolve(BuildConfig::default(), mine.clone(), global.build.clone());
     row(
