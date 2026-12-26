@@ -34,6 +34,9 @@ pub fn add(
     cwd: &Path,
 ) -> Result<Added> {
     let format = project.format();
+    if let Some(why) = format.read_only() {
+        bail!(why);
+    }
     let extension = format.extensions()[0];
     let (path, file) = piece_path(project, target, cwd, extension)?;
     let notes = project.manifest.notes_file();

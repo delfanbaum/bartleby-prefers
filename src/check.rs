@@ -123,6 +123,16 @@ fn findings_for(project: &Project) -> Vec<Finding> {
             }
             continue;
         }
+        if let Ok(source) = std::fs::read_to_string(&piece.path) {
+            for warning in project.format().warnings(&source) {
+                findings.push(Finding::new(
+                    Severity::Note,
+                    "accidental-heading",
+                    Some(&piece.file),
+                    warning,
+                ));
+            }
+        }
         for problem in &piece.problems {
             let code = match problem.kind {
                 ProblemKind::Missing => "missing-file",

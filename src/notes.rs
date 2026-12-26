@@ -201,6 +201,9 @@ fn change(
     project: &Project,
     transform: impl FnOnce(&str) -> Result<String, String>,
 ) -> Result<WriteOutcome> {
+    if let Some(why) = project.format().read_only() {
+        bail!(why);
+    }
     let name = project.manifest.notes_file();
     let path = project.root.join(name);
     match OpenOptions::new().write(true).create_new(true).open(&path) {

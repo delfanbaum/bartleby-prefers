@@ -1877,3 +1877,47 @@ fn new_refuses_without_leaving_anything_behind() {
         "{manifest}"
     );
 }
+
+#[test]
+fn a_markdown_project_can_be_read_but_not_changed() {
+    let f = Fixture::new();
+    let dir = f.root.join("md");
+    fs::create_dir(&dir).unwrap();
+    let manifest = "format = \"markdown\"\npieces = [\"01.md\"]\n";
+    fs::write(dir.join("_book.toml"), manifest).unwrap();
+    let piece = "---\nstatus: revision\n---\n\n# Rain\n\nIt fell.\n---\n\n<!-- TODO: more -->\n";
+    fs::write(dir.join("01.md"), piece).unwrap();
+
+    f.bart(&dir)
+        .arg("list")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Rain").and(predicate::str::contains("revision")));
+    f.bart(&dir)
+        .arg("check")
+        .assert()
+        .stdout(predicate::str::contains(
+            "makes the text above it a heading",
+        ));
+    f.bart(&dir)
+        .arg("todo")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("more"));
+    for args in [
+        &["set", "01.md", "-s", "done"][..],
+        &["add", "02"],
+        &["todo", "add", "x"],
+        &["note", "01.md", "x"],
+        &["build"],
+        &["outline"],
+    ] {
+        f.bart(&dir)
+            .args(args)
+            .assert()
+            .failure()
+            .stderr(predicate::str::contains("Markdown projects yet"));
+    }
+    assert_eq!(fs::read_to_string(dir.join("01.md")).unwrap(), piece);
+    assert!(!dir.join("_notes.md").exists() && !dir.join("02.md").exists());
+}

@@ -50,6 +50,9 @@ pub fn set_meta_scaffolded(
         .collect::<Result<Vec<_>, _>>()
         .map_err(WriteError::Transform)?;
     let fmt = project.format();
+    if let Some(why) = fmt.read_only() {
+        return Err(WriteError::Transform(why.to_string()));
+    }
     let path = project.pieces[index].path.clone();
     let outcome = update_file(&project.root, &path, |src| {
         let start = if scaffold {

@@ -2,6 +2,7 @@
 //! never needs to know which one it is dealing with.
 
 pub mod asciidoc;
+pub mod markdown;
 
 use std::path::{Path, PathBuf};
 
@@ -111,6 +112,17 @@ pub trait Format: Send + Sync {
     /// The format's name as people write it.
     fn label(&self) -> &'static str;
 
+    /// Why `bart` can't change this format's files or build from them, if it can't. Everything
+    /// that would write checks this first.
+    fn read_only(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// Things in a piece that are probably not what the writer meant.
+    fn warnings(&self, _source: &str) -> Vec<String> {
+        Vec::new()
+    }
+
     /// What a project's notes file is called unless the config says otherwise.
     fn notes_file(&self) -> &'static str;
 
@@ -203,13 +215,13 @@ pub trait Format: Send + Sync {
 }
 
 /// Every format there is.
-pub const ALL: [&dyn Format; 1] = [&asciidoc::AsciiDoc];
+pub const ALL: [&dyn Format; 2] = [&asciidoc::AsciiDoc, &markdown::Markdown];
 
 /// Looks up a format by its manifest name. `None` means the default (AsciiDoc).
 pub fn by_name(name: Option<&str>) -> Result<&'static dyn Format, String> {
     match name.map(|n| n.trim().to_ascii_lowercase()).as_deref() {
         None | Some("asciidoc") | Some("adoc") => Ok(&asciidoc::AsciiDoc),
-        Some("markdown") | Some("md") => Err("Markdown is not supported yet".to_string()),
+        Some("markdown") | Some("md") => Ok(&markdown::Markdown),
         Some(other) => Err(format!("unknown source format `{other}`")),
     }
 }

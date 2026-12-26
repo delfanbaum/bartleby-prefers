@@ -35,6 +35,9 @@ pub struct BuildOutput {
 
 /// Builds the project. Pieces always come out in manifest order.
 pub fn build(project: &Project, request: &BuildRequest) -> Result<BuildOutput> {
+    if let Some(why) = project.format().read_only() {
+        anyhow::bail!(why);
+    }
     // Pieces are combined with `include::`, and asciidocr can't resolve includes under WASI: it
     // would write a document with the text missing.
     if cfg!(target_family = "wasm") {
@@ -77,6 +80,9 @@ pub fn build(project: &Project, request: &BuildRequest) -> Result<BuildOutput> {
 
 /// Writes a document listing each included piece's title, description, status and word count.
 pub fn outline(project: &Project, config: &ResolvedBuild) -> Result<BuildOutput> {
+    if let Some(why) = project.format().read_only() {
+        anyhow::bail!(why);
+    }
     let included: Vec<_> = project.pieces.iter().filter(|p| !p.excluded).collect();
     let mut text = format!("= {}: outline\n\n", project.title);
     text.push_str("[cols=\"1,4,6,2,2\"]\n|===\n|# |Title |Description |Status |Words\n\n");
