@@ -310,9 +310,7 @@ pub fn default_detectors() -> Vec<Box<dyn EditorLockDetector>> {
 }
 
 pub fn find_editor_lock(path: &Path) -> Option<PathBuf> {
-    default_detectors()
-        .iter()
-        .find_map(|d| d.find(path))
+    default_detectors().iter().find_map(|d| d.find(path))
 }
 
 /// The lock that stops `path` being written, if there is one. For a piece or the manifest, any
