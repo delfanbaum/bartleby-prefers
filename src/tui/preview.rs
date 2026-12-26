@@ -33,8 +33,8 @@ pub(crate) struct Preview {
     pub selected: usize,
     pub list_scroll: usize,
     pub(super) targets: Vec<Target>,
-    /// A source line to bring to the top the next time the text is drawn.
-    pub jump: Option<usize>,
+    /// The source before the place to bring to the top the next time the text is drawn.
+    pub jump: Option<String>,
 }
 
 impl Preview {
@@ -126,7 +126,13 @@ impl App {
                 }
             }
             KeyCode::Enter if view.focus_panel => match view.targets.get(view.selected) {
-                Some(Target::Section(line)) => view.jump = Some(*line),
+                Some(Target::Section(before)) => view.jump = Some(before.clone()),
+                Some(Target::Include(file)) => {
+                    self.action = Some(Action::OpenItem {
+                        file: file.clone(),
+                        line: 1,
+                    });
+                }
                 Some(Target::Todo(item)) => {
                     self.action = Some(Action::OpenItem {
                         file: item.file.clone(),
@@ -162,25 +168,25 @@ fn rendered(
         .map_err(|e| e.to_string())
 }
 
-/// The row of `text` where source line `line` starts showing: how far `text` agrees with what
-/// the source before that line renders as.
+/// The row of `text` where what follows `before` in the source starts showing: how far `text`
+/// agrees with what `before` renders as.
 fn row_of(
     pv: &ProjectView,
     index: usize,
-    source: &str,
+    before: &str,
     text: &Text,
-    line: usize,
     width: u16,
     line_numbers: bool,
-) -> Option<usize> {
-    let before: String = source.split_inclusive('\n').take(line - 1).collect();
-    let before = rendered(pv, index, &before, width, line_numbers).ok()?;
+) -> usize {
+    let Ok(before) = rendered(pv, index, before, width, line_numbers) else {
+        return 0;
+    };
     let same = text.lines.iter().zip(&before.lines);
     let mut row = same.take_while(|(a, b)| a == b).count();
     while text.lines.get(row).is_some_and(|l| l.width() == 0) {
         row += 1;
     }
-    Some(row)
+    row
 }
 
 /// Draws the preview in `area`, leaving the line below it to the caller.
@@ -247,11 +253,8 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, pv: &ProjectView, view: &mut P
         .map_err(Clone::clone)
         .and_then(|s| rendered(pv, index, s, column.width, view.line_numbers))
         .unwrap_or_else(|e| Text::from(Line::from(e).red()));
-    if let (Some(line), Ok(source)) = (view.jump.take(), source.as_ref()) {
-        let numbers = view.line_numbers;
-        if let Some(row) = row_of(pv, index, source, &text, line, column.width, numbers) {
-            view.scroll = row;
-        }
+    if let Some(before) = view.jump.take() {
+        view.scroll = row_of(pv, index, &before, &text, column.width, view.line_numbers);
     }
     view.page = column.height.into();
     let furthest = text.lines.len().saturating_sub(view.page);

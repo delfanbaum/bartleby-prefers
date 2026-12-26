@@ -1,9 +1,11 @@
 //! Projects, pieces and their rollups.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use crate::diff::normalize;
 use crate::format::{self, Format};
 use crate::manifest::{Manifest, manifest_path};
 use crate::notes;
@@ -77,6 +79,10 @@ pub struct Piece {
     /// `None` when the piece could not be read or parsed (see `problems`).
     pub words: Option<usize>,
     pub excluded: bool,
+    /// The files this piece pulls in that aren't listed as pieces themselves, relative to the
+    /// project root, in the order they come.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub includes: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub problems: Vec<Problem>,
 }
@@ -166,6 +172,7 @@ impl Project {
         };
         let mut pieces = pieces;
         notes::attach_next_notes(&project, &mut pieces);
+        attach_includes(&project, &mut pieces);
         project.pieces = pieces;
         Ok(project)
     }
@@ -241,7 +248,47 @@ impl Project {
             &self.manifest.statuses,
         );
         notes::attach_next_notes(self, std::slice::from_mut(&mut piece));
+        attach_includes(self, std::slice::from_mut(&mut piece));
         self.pieces[index] = piece;
+    }
+}
+
+/// Fills in the files each piece includes.
+fn attach_includes(project: &Project, pieces: &mut [Piece]) {
+    let format = project.format();
+    let Some(root) = normalize(&project.root) else {
+        return;
+    };
+    let listed: HashSet<PathBuf> = project
+        .manifest
+        .pieces
+        .iter()
+        .filter_map(|file| normalize(&root.join(file)))
+        .collect();
+    for piece in pieces {
+        let mut found = Vec::new();
+        let mut seen = listed.clone();
+        // Depth first, so that a file's own includes follow it.
+        let mut queue = vec![root.join(&piece.file)];
+        while let Some(path) = queue.pop() {
+            // Missing and unreadable files are among the piece's problems already.
+            let Ok(source) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            if let Ok(name) = path.strip_prefix(&root)
+                && !listed.contains(&path)
+            {
+                found.push(name.to_string_lossy().into_owned());
+            }
+            let folder = path.parent().unwrap_or(&root);
+            let targets = format.includes(&source).into_iter().rev();
+            for target in targets.filter_map(|t| normalize(&folder.join(t))) {
+                if seen.insert(target.clone()) {
+                    queue.push(target);
+                }
+            }
+        }
+        piece.includes = found;
     }
 }
 
@@ -295,6 +342,7 @@ fn read_piece(
         notes: vec![],
         words: None,
         excluded,
+        includes: vec![],
         problems: vec![],
     };
 

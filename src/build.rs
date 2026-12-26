@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
+use serde::Serialize;
 
 use crate::config::ResolvedBuild;
 use crate::format::{BuildFront, OutlineRow, Rendered};
@@ -80,17 +81,50 @@ pub fn build(project: &Project, request: &BuildRequest) -> Result<BuildOutput> {
     })
 }
 
+/// What an outline says about a project: its included pieces, in order.
+#[derive(Debug, Serialize)]
+pub struct Outline<'a> {
+    pub title: &'a str,
+    pub pieces: Vec<OutlinePiece<'a>>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct OutlinePiece<'a> {
+    pub number: usize,
+    pub file: &'a str,
+    pub title: &'a str,
+    pub description: Option<&'a str>,
+    pub status: &'a str,
+    pub words: Option<usize>,
+}
+
+pub fn outline_report(project: &Project) -> Outline<'_> {
+    let included = project.pieces.iter().filter(|p| !p.excluded);
+    let pieces = included.enumerate().map(|(n, piece)| OutlinePiece {
+        number: n + 1,
+        file: &piece.file,
+        title: &piece.title,
+        description: piece.description.as_deref(),
+        status: &piece.status,
+        words: piece.words,
+    });
+    Outline {
+        title: &project.title,
+        pieces: pieces.collect(),
+    }
+}
+
 /// Writes a document listing each included piece's title, description, status and word count.
 pub fn outline(project: &Project, config: &ResolvedBuild) -> Result<BuildOutput> {
-    let included: Vec<_> = project.pieces.iter().filter(|p| !p.excluded).collect();
-    let rows: Vec<OutlineRow> = included
+    let report = outline_report(project);
+    let rows: Vec<OutlineRow> = report
+        .pieces
         .iter()
-        .enumerate()
-        .map(|(n, piece)| {
+        .map(|piece| {
             [
-                (n + 1).to_string(),
-                piece.title.clone(),
-                piece.description.clone().unwrap_or_default(),
+                piece.number.to_string(),
+                piece.title.to_string(),
+                piece.description.unwrap_or_default().to_string(),
                 piece.status.to_string(),
                 piece.words.map(|w| w.to_string()).unwrap_or_default(),
             ]
@@ -107,7 +141,7 @@ pub fn outline(project: &Project, config: &ResolvedBuild) -> Result<BuildOutput>
             .outline(scratch, &project.title, &rows, config.format)
     })?;
     Ok(BuildOutput {
-        pieces: included.len(),
+        pieces: rows.len(),
         ..out
     })
 }

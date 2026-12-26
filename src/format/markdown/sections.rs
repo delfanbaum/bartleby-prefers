@@ -75,8 +75,11 @@ pub(super) fn split(source: &str) -> Vec<Section> {
             (Some(_), Some(d)) => d.range.start,
             _ => from + at,
         };
+        let line = line_of(source, start + at);
         sections.push(Section {
-            line: line_of(source, start + at),
+            file: None,
+            before: source.split_inclusive('\n').take(line - 1).collect(),
+            line,
             title,
             opening,
             words,

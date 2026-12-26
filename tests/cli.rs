@@ -2070,3 +2070,43 @@ fn completions_offer_the_projects_pieces_and_statuses() {
         .assert()
         .success();
 }
+
+#[test]
+fn outline_can_be_printed_as_json() {
+    let f = Fixture::new();
+    let dir = f.novel();
+    let out = f.bart(&dir).args(["outline", "--json"]).assert().success();
+    let json: serde_json::Value = serde_json::from_slice(&out.get_output().stdout).unwrap();
+    assert_eq!(json["title"], "The Salt Year");
+    assert_eq!(json["pieces"][0]["file"], "01-arrival.adoc");
+    assert_eq!(json["pieces"].as_array().unwrap().len(), 4);
+    assert!(!dir.join("build").exists());
+    f.bart(&dir)
+        .args(["outline", "--json", "--output", "out"])
+        .assert()
+        .failure();
+}
+
+#[test]
+fn list_shows_included_files_under_their_piece() {
+    let f = Fixture::new();
+    let dir = f.novel();
+    fs::create_dir_all(dir.join("parts")).unwrap();
+    fs::write(dir.join("parts/a.adoc"), "A.\n\ninclude::b.adoc[]\n").unwrap();
+    fs::write(dir.join("parts/b.adoc"), "B.\n").unwrap();
+    let piece = dir.join("01-arrival.adoc");
+    let mut text = fs::read_to_string(&piece).unwrap();
+    // A listed piece that's included stays a piece of its own.
+    text.push_str("\ninclude::parts/a.adoc[]\n\ninclude::04-tide.adoc[]\n");
+    fs::write(&piece, text).unwrap();
+    f.bart(&dir)
+        .arg("list")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("+ parts/a.adoc\n"))
+        .stdout(predicate::str::contains("+ parts/b.adoc\n"))
+        .stdout(predicate::str::contains("+ 04-tide.adoc").not());
+    let out = f.bart(&dir).args(["list", "--json"]).assert().success();
+    let json: serde_json::Value = serde_json::from_slice(&out.get_output().stdout).unwrap();
+    assert_eq!(json["pieces"][0]["includes"][0], "parts/a.adoc");
+}

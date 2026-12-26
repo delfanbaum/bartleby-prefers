@@ -113,7 +113,12 @@ fn after_marker<'a>(comment: &'a str, marker: &str) -> Option<&'a str> {
 #[cfg(feature = "tui")]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Section {
-    /// Where it starts (from 1): its heading, or else its first text.
+    /// The included file it's in, as named where it's included, or `None` for the piece.
+    pub file: Option<String>,
+    /// The source that comes before it, included files spliced in, which is what has to be
+    /// rendered to find where it shows.
+    pub before: String,
+    /// Where it starts in its file (from 1): its heading, or else its first text.
     pub line: usize,
     /// Its heading, if it has one.
     pub title: Option<String>,

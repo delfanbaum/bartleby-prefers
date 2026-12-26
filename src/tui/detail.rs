@@ -15,8 +15,10 @@ use crate::report;
 /// Something in the panel that can be picked.
 #[derive(Debug, Clone)]
 pub(super) enum Target {
-    /// A section, by the line it starts on.
-    Section(usize),
+    /// A section, by the source that comes before it.
+    Section(String),
+    /// A file the piece includes, relative to the project root.
+    Include(String),
     Note,
     Todo(Item),
 }
@@ -101,7 +103,20 @@ fn build(pv: &ProjectView, index: usize, view: &Preview, width: usize) -> Panel 
         } else {
             (vec![first], vec![name])
         };
-        panel.item(Target::Section(section.line), rest.0, rest.1);
+        let mut rest = rest;
+        if let Some(file) = &section.file {
+            rest.1
+                .push(format!("    in {}", cut(file, room.saturating_sub(7))));
+        }
+        panel.item(Target::Section(section.before.clone()), rest.0, rest.1);
+    }
+
+    if !piece.includes.is_empty() {
+        panel.heading("Includes".to_string());
+    }
+    for file in &piece.includes {
+        let lines = wrap(file, room).into_iter().collect();
+        panel.item(Target::Include(file.clone()), lines, Vec::new());
     }
 
     if !piece.notes.is_empty() {

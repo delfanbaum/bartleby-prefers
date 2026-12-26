@@ -294,6 +294,9 @@ pub enum Command {
         /// Output folder (default: the manifest's [build] output, else build/)
         #[arg(short, long, value_name = "DIR")]
         output: Option<PathBuf>,
+        /// Print the outline as machine-readable JSON instead of writing a document
+        #[arg(long, conflicts_with_all = ["format", "output"])]
+        json: bool,
     },
     /// Set a piece's status, description or target
     Set {
@@ -535,8 +538,15 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
             };
             report_build(&mut out, &project, build::build(&project, &request)?)
         }
-        Command::Outline { format, output } => {
+        Command::Outline {
+            format,
+            output,
+            json,
+        } => {
             let project = load(&project_root(&location)?)?;
+            if *json {
+                return print_json(&mut out, &build::outline_report(&project));
+            }
             let config = resolve_config(&project, *format, output);
             report_build(&mut out, &project, build::outline(&project, &config)?)
         }
@@ -1226,6 +1236,9 @@ fn list(out: &mut impl Write, project: &Project, json: bool) -> Result<()> {
         ]);
         if noted && let Some(row) = rows.last_mut() {
             row.push(p.next_note.clone().unwrap_or_default());
+        }
+        for file in &p.includes {
+            rows.push(vec![String::new(), format!("  + {file}")]);
         }
     }
     print_table(out, &rows)?;

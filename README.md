@@ -188,7 +188,7 @@ bart outline         # a document listing each piece's title, description, statu
 
 `<piece>` is its file name, extension included, or a path to it. `bart help <command>` lists a
 command's options. `-C <dir>` runs as if started in `<dir>`. The commands that report something
-take `--json`, except `outline`.
+take `--json`.
 
 ## The TUI
 
@@ -205,7 +205,8 @@ The project view is a table, or a grid of cards with each piece's description an
 - `enter` opens the same preview with a panel of details on the left, and `i` shows or hides it.
   The panel has the description, the piece's sections, its "next time" notes (newest first) and
   its open to-dos. A section starts at each heading or scene break, and is numbered, with its
-  starting line and word count. `tab` moves between the panel and the text. In the panel,
+  starting line and word count. Files the piece includes are split the same way and listed, so
+  `enter` opens one in your editor. `tab` moves between the panel and the text. In the panel,
   `enter` jumps to a section or opens your editor at a to-do, and `space` ticks a to-do.
 - `n` shows the notes and each piece's newest "next time" note beside the to-dos, including
   `TODO:` comments. `tab` switches sides, `space` ticks a to-do, `a` adds one, `o` adds a note,
@@ -319,6 +320,11 @@ no includes.
 `bart exclude <piece>` leaves a piece out of counts and builds (it stays listed), and
 `bart include <piece>` puts it back. Both edit only the `exclude` list in the manifest,
 keeping your comments and layout.
+
+### Included files (AsciiDoc)
+
+A file pulled in with `include::` belongs to the piece that includes it, unless it's listed as a
+piece itself. Its words count toward that piece, and `bart list` shows it underneath.
 
 ### Setting metadata
 
@@ -489,7 +495,8 @@ styling of its own.
 | Markdown | `html`, with curly quotes and dashes filled in. For DOCX, convert it with `pandoc`. |
 
 `bart outline` takes `--format` and `--output` as well, and writes `<title>-outline.<ext>` with
-the included pieces in a table.
+the included pieces in a table. `bart outline --json` prints the same facts instead of writing a
+file.
 
 Format and folder can be set once per project, and the command line wins:
 
