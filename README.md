@@ -209,6 +209,11 @@ The editor has to stay open until you're done, so an editor that returns at once
 flag, as in `EDITOR="code --wait"`. Any file that isn't a piece just opens. `bart edit` doesn't
 work under WASI, which can't start other programs.
 
+For Emacs, set `EDITOR="emacs -nw"`, or `EDITOR="emacsclient -t"` with a server running. With
+`emacsclient`, `C-x #` finishes and `M-x server-edit-abort` skips the questions, like `:cq`. An
+aborted buffer stays unsaved in the server, so `bart` writes side files for that piece until you
+save or kill it.
+
 ### Progress
 
 `bart` keeps a log of word counts in `.project.log`, a plain-text file in the project that is

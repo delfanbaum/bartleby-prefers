@@ -20,11 +20,20 @@ pub fn from_env() -> Result<String> {
 /// Opens `path` and waits for the editor to exit. `editor` may carry arguments, as in
 /// `code --wait`.
 pub fn open(editor: &str, path: &Path) -> Result<ExitStatus> {
-    command(editor)
+    let status = command(editor)
         .arg(path)
         .status()
-        .with_context(|| format!("cannot start the editor `{editor}`"))
+        .with_context(|| format!("cannot start the editor `{editor}`"))?;
+    if !status.success() {
+        std::thread::sleep(SETTLE);
+    }
+    Ok(status)
 }
+
+/// How long to leave the terminal alone after an editor fails. On `server-edit-abort`,
+/// `emacsclient` exits while the Emacs server is still resetting the terminal, which would undo
+/// whatever is done with it straight away.
+const SETTLE: std::time::Duration = std::time::Duration::from_millis(300);
 
 /// Through the shell, as git does, so that quoting in the variable works.
 #[cfg(unix)]
