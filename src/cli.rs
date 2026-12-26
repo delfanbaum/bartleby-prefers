@@ -58,9 +58,15 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
-    /// Show your settings and where each one comes from
+    /// Show your settings, or create your global config (not a project file)
+    ///
+    /// The global config holds your own settings, for every project, in
+    /// ~/.config/bart/config.toml. To set up a project, use `bart init`.
+    ///
+    /// With no flags, shows each setting and where it comes from, including
+    /// what the current project overrides.
     Config {
-        /// Write a commented config file to start from
+        /// Create the global config, a commented file in ~/.config/bart/
         #[arg(long)]
         init: bool,
     },

@@ -129,7 +129,8 @@ The project view is a table, or a grid of cards with each piece's description an
 ## Configuration
 
 Your own settings go in `~/.config/bart/config.toml` (or under `$XDG_CONFIG_HOME`, or wherever
-`$BART_CONFIG` points). Everything is optional. `bart config --init` writes a commented file to
+`$BART_CONFIG` points). Everything is optional. `bart config --init` creates this global file (not
+a project's, which is `bart init`), commented, to
 start from (the same as [config.example.toml](config.example.toml)), and `bart config` shows each
 setting and where it comes from.
 
