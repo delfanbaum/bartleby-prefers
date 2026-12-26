@@ -70,6 +70,29 @@ pub enum Command {
         #[arg(long)]
         init: bool,
     },
+    /// Create a new project in its own folder
+    ///
+    /// Makes the folder with a project file, a notes file and folders for sketches and
+    /// reference. To adopt a folder you already have, use `bart init`.
+    New {
+        /// The folder to create, as in novels/the-salt-year
+        folder: PathBuf,
+        /// Title for the manifest's [front] table
+        #[arg(long)]
+        title: Option<String>,
+        /// Author for the manifest's [front] table
+        #[arg(long)]
+        author: Option<String>,
+        /// Project type: novel, story collection, essay collection, chapbook or generic
+        #[arg(long = "type", value_name = "TYPE")]
+        kind: Option<String>,
+        /// Project word target
+        #[arg(long)]
+        target: Option<String>,
+        /// Don't ask questions; use only what the flags give
+        #[arg(short = 'y', long)]
+        yes: bool,
+    },
     /// Make the current folder a project, listing its AsciiDoc files
     Init {
         /// Title for the manifest's [front] table
@@ -322,6 +345,17 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
     let mut out = std::io::stdout().lock();
     match command {
         Command::Config { init } => show_config(&mut out, &location, *init),
+        Command::New {
+            folder,
+            title,
+            author,
+            kind,
+            target,
+            yes,
+        } => {
+            let setup = setup(title, author, kind, target, &[])?;
+            new_project(&mut out, &start.join(folder), folder, setup, *yes)
+        }
         Command::Init {
             title,
             author,
@@ -330,23 +364,7 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
             exclude,
             yes,
         } => {
-            let setup = init::Setup {
-                kind: kind
-                    .as_deref()
-                    .map(init::parse_type)
-                    .transpose()
-                    .map_err(anyhow::Error::msg)?,
-                target: target
-                    .as_deref()
-                    .map(init::parse_target)
-                    .transpose()
-                    .map_err(anyhow::Error::msg)?,
-                front: init::Front {
-                    title: title.clone(),
-                    author: author.clone(),
-                },
-                exclude: exclude.clone(),
-            };
+            let setup = setup(title, author, kind, target, exclude)?;
             initialize(&mut out, &start, setup, *yes)
         }
         Command::Check { json, no_input } => run_check(&mut out, &location, *json, *no_input),
@@ -635,6 +653,13 @@ fn show_config(out: &mut impl Write, location: &Location, create: bool) -> Resul
             global.sketches_dir.is_some(),
         ),
         (
+            "reference_dir",
+            project
+                .as_ref()
+                .map(|p| p.manifest.names.reference_dir.is_some()),
+            global.reference_dir.is_some(),
+        ),
+        (
             "todo_marker",
             project
                 .as_ref()
@@ -650,6 +675,7 @@ fn show_config(out: &mut impl Write, location: &Location, create: bool) -> Resul
         let value = match name {
             "notes_file" => here.notes_file(),
             "sketches_dir" => here.sketches_dir(),
+            "reference_dir" => here.reference_dir(),
             _ => here.todo_marker(),
         };
         rows.push(vec![
@@ -720,9 +746,35 @@ fn ask<T>(
     }
 }
 
-fn initialize(out: &mut impl Write, dir: &Path, mut setup: init::Setup, yes: bool) -> Result<()> {
-    // Fail before asking anything if the folder can't become a project.
-    init::check(dir, &setup)?;
+/// What the flags of `init` and `new` say.
+fn setup(
+    title: &Option<String>,
+    author: &Option<String>,
+    kind: &Option<String>,
+    target: &Option<String>,
+    exclude: &[String],
+) -> Result<init::Setup> {
+    Ok(init::Setup {
+        kind: kind
+            .as_deref()
+            .map(init::parse_type)
+            .transpose()
+            .map_err(anyhow::Error::msg)?,
+        target: target
+            .as_deref()
+            .map(init::parse_target)
+            .transpose()
+            .map_err(anyhow::Error::msg)?,
+        front: init::Front {
+            title: title.clone(),
+            author: author.clone(),
+        },
+        exclude: exclude.to_vec(),
+    })
+}
+
+/// Asks for whatever the flags didn't give, in a terminal.
+fn ask_setup(out: &mut impl Write, setup: &mut init::Setup, yes: bool) -> Result<()> {
     if !yes && std::io::stdin().is_terminal() {
         let text = |s: &str| Ok(s.to_string());
         if setup.front.title.is_none() {
@@ -750,7 +802,43 @@ fn initialize(out: &mut impl Write, dir: &Path, mut setup: init::Setup, yes: boo
             )?;
         }
     }
-    setup.front.author = setup.front.author.or(settings::get().author.clone());
+    setup.front.author = setup.front.author.take().or(settings::get().author.clone());
+    Ok(())
+}
+
+fn new_project(
+    out: &mut impl Write,
+    dir: &Path,
+    shown: &Path,
+    mut setup: init::Setup,
+    yes: bool,
+) -> Result<()> {
+    // Fail before asking anything if there can't be a project there.
+    init::check_new(dir)?;
+    ask_setup(out, &mut setup, yes)?;
+    init::create_project(dir, &setup)?;
+    let defaults = Manifest::default();
+    let manifest = manifest_path(dir);
+    writeln!(
+        out,
+        "Created {} with {}, {}, {}/ and {}/.",
+        shown.display(),
+        manifest.file_name().unwrap_or_default().to_string_lossy(),
+        defaults.notes_file(),
+        defaults.sketches_dir(),
+        defaults.reference_dir()
+    )?;
+    writeln!(
+        out,
+        "To add a first piece, run `bart add <name>` in that folder, or press a in the TUI."
+    )?;
+    Ok(())
+}
+
+fn initialize(out: &mut impl Write, dir: &Path, mut setup: init::Setup, yes: bool) -> Result<()> {
+    // Fail before asking anything if the folder can't become a project.
+    init::check(dir, &setup)?;
+    ask_setup(out, &mut setup, yes)?;
     let done = init::init(dir, &setup)?;
     let n = done.pieces.len();
     write!(

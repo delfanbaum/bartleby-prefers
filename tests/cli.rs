@@ -1818,3 +1818,62 @@ fn a_project_file_can_have_any_of_the_configured_names() {
         .success()
         .stdout(predicate::str::contains("_project.toml is ignored"));
 }
+
+#[test]
+fn new_creates_a_project_that_is_ready_to_use() {
+    let f = Fixture::new();
+    f.bart(&f.root)
+        .args([
+            "new",
+            "prose/the-flood",
+            "--type",
+            "novel",
+            "--target",
+            "80,000",
+            "-y",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Created prose/the-flood"));
+    let dir = f.root.join("prose/the-flood");
+    assert!(dir.join("sketches").is_dir() && dir.join("reference").is_dir());
+    let manifest = fs::read_to_string(dir.join("_book.toml")).unwrap();
+    assert!(manifest.contains("type = \"novel\""), "{manifest}");
+    assert!(manifest.contains("target = 80000"), "{manifest}");
+    f.bart(&dir).arg("check").assert().success();
+    f.bart(&dir).args(["add", "01-rain"]).assert().success();
+}
+
+#[test]
+fn new_refuses_without_leaving_anything_behind() {
+    let f = Fixture::new();
+    let refused = |dir: &Path, name: &str, why: &str| {
+        f.bart(dir)
+            .args(["new", name, "-y"])
+            .assert()
+            .failure()
+            .stderr(predicate::str::contains(why));
+    };
+    refused(&f.novel(), "inner", "can't be nested");
+    refused(&f.novel(), "deep/inner", "can't be nested");
+    refused(&f.root, "prose", "already has files");
+    refused(&f.root, "build", "skips");
+    refused(&f.root, ".secret", "skips");
+    assert!(!f.novel().join("inner").exists());
+    assert!(!f.novel().join("deep").exists());
+    assert!(!f.root.join(".secret").exists());
+
+    // An empty folder is fine, and the names follow the config.
+    fs::write(f.config(), "reference_dir = \"research\"\n").unwrap();
+    fs::create_dir(f.root.join("empty")).unwrap();
+    f.bart(&f.root)
+        .args(["new", "empty", "-y"])
+        .assert()
+        .success();
+    assert!(f.root.join("empty/research").is_dir());
+    let manifest = fs::read_to_string(f.root.join("empty/_book.toml")).unwrap();
+    assert!(
+        manifest.contains("reference_dir = \"research\""),
+        "{manifest}"
+    );
+}

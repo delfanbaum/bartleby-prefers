@@ -18,7 +18,7 @@
 # author = "A. Writer"           # e.g.
 
 # --- Projects ------------------------------------------------------------
-# A project's own file can set the three after `manifests` too. `bart init` writes yours
+# A project's own file can set the four after `manifests` too. `bart init` writes yours
 # into it, so a shared project reads the same for everyone.
 
 # The names a project file can have. A folder holding any of them is a project.
@@ -32,6 +32,9 @@ manifests = ["_book.toml", "_project.toml"]
 
 # Where `bart remove --sketch` moves a file.
 # sketches_dir = "sketches"
+
+# The folder for research, which `bart new` creates.
+# reference_dir = "reference"
 
 # What marks a to-do in a comment: `// TODO: ...`
 # todo_marker = "TODO:"

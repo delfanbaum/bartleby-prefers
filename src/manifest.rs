@@ -90,6 +90,7 @@ pub enum ManifestError {
 }
 
 pub const DEFAULT_SKETCHES: &str = "sketches";
+pub const DEFAULT_REFERENCE: &str = "reference";
 pub const DEFAULT_TODO_MARKER: &str = "TODO:";
 
 /// The name of the notes file of the project in `dir`, if it is one.
@@ -112,6 +113,14 @@ impl Manifest {
         let dir = own
             .or(settings::get().sketches_dir.as_deref())
             .unwrap_or(DEFAULT_SKETCHES);
+        dir.trim_end_matches('/')
+    }
+
+    pub fn reference_dir(&self) -> &str {
+        let own = self.names.reference_dir.as_deref();
+        let dir = own
+            .or(settings::get().reference_dir.as_deref())
+            .unwrap_or(DEFAULT_REFERENCE);
         dir.trim_end_matches('/')
     }
 

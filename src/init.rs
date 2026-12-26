@@ -129,6 +129,51 @@ pub fn check(dir: &Path, setup: &Setup) -> Result<()> {
     Ok(())
 }
 
+/// Fails if `bart new` can't make a project at `dir`: it must be a new or empty folder, outside
+/// any project, somewhere the workspace view looks.
+pub fn check_new(dir: &Path) -> Result<()> {
+    let shown = dir.display();
+    // The nearest folder that's there already says which project this would be inside.
+    let existing = dir.ancestors().find(|d| d.is_dir());
+    if let Some(Location::Project(root)) = existing.map(workspace::locate) {
+        bail!(
+            "{shown} is inside the project at {}; projects can't be nested",
+            root.display()
+        );
+    }
+    let skipped = dir
+        .file_name()
+        .is_none_or(|n| n == "build" || n.to_string_lossy().starts_with('.'));
+    if skipped {
+        bail!("{shown} is a name bart skips when it looks for projects");
+    }
+    if dir.is_dir() {
+        let mut entries = fs::read_dir(dir).with_context(|| format!("cannot read {shown}"))?;
+        // A folder manager's own files don't make it less empty.
+        if entries.any(|e| e.is_ok_and(|e| !e.file_name().to_string_lossy().starts_with('.'))) {
+            bail!("{shown} already has files in it; `bart init` there adopts them");
+        }
+    } else if dir.exists() {
+        bail!("{shown} is a file");
+    }
+    Ok(())
+}
+
+/// Makes a new project at `dir`: its manifest and notes file, and the folders for sketches and
+/// reference.
+pub fn create_project(dir: &Path, setup: &Setup) -> Result<Initialized> {
+    check_new(dir)?;
+    let folder = |name: &str| {
+        let path = dir.join(name);
+        fs::create_dir_all(&path).with_context(|| format!("cannot create {}", path.display()))
+    };
+    folder("")?;
+    let defaults = Manifest::default();
+    folder(defaults.sketches_dir())?;
+    folder(defaults.reference_dir())?;
+    init(dir, setup)
+}
+
 /// The `--exclude` names, checked against the pieces `init` found.
 fn excluded_pieces(pieces: &[String], setup: &Setup) -> Result<Vec<String>> {
     let mut excluded = Vec::new();
@@ -246,6 +291,7 @@ fn manifest_text(pieces: &[String], excluded: &[String], setup: &Setup) -> Strin
     for (key, mine) in [
         ("notes_file", &global.notes_file),
         ("sketches_dir", &global.sketches_dir),
+        ("reference_dir", &global.reference_dir),
         ("todo_marker", &global.todo_marker),
     ] {
         if let Some(mine) = mine {

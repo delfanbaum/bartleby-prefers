@@ -31,6 +31,7 @@ included text isn't counted), and writes are made without the project lock.
 ## Usage
 
 ```
+bart new <folder>    # create a project in a new folder
 bart init            # make the current folder a project
 bart                 # open the TUI (workspace overview, or the project you're in)
 bart check           # what is wrong with a project (or every project below)
@@ -51,6 +52,9 @@ bart remove <piece>                     # take it out of the project; --sketch m
 bart reorder <piece> --before <other>   # or --after <other>, or --to 3
 bart rename <piece> <new-name>          # or into a folder: part-one/
 ```
+
+`new` creates the folder (or uses an empty one) with a `_book.toml`, a notes file and
+`sketches/` and `reference/`, and asks the same questions as `init`.
 
 `init` writes a `_book.toml` listing the `.adoc` and `.asciidoc` files in the
 folder, in filename order, skipping names that start with `_` or `.`. It adds empty
@@ -135,8 +139,8 @@ start from (the same as [config.example.toml](config.example.toml)), and `bart c
 setting and where it comes from.
 
 It sets your editor, the TUI's starting view (table or cards), the author for new projects, the
-statuses, build defaults, the names a project file can have, the notes file, the sketches folder
-and the to-do marker. The command line wins over a project's own file, which wins over this one.
+statuses, build defaults, the names a project file can have, the notes file, the sketches and reference
+folders and the to-do marker. The command line wins over a project's own file, which wins over this one.
 A project can't set the editor, since that would let a downloaded project run any command.
 
 Changing your statuses also changes existing projects that don't list their own. `bart init`

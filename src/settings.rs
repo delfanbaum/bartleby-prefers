@@ -46,6 +46,7 @@ pub struct Settings {
     pub manifests: Option<Vec<String>>,
     pub notes_file: Option<String>,
     pub sketches_dir: Option<String>,
+    pub reference_dir: Option<String>,
     pub todo_marker: Option<String>,
     pub build: BuildConfig,
     /// Things in the file that were ignored.
@@ -128,16 +129,19 @@ pub(crate) fn names(table: &dyn TableLike, key: &str) -> Result<Option<Vec<Strin
 pub struct Names {
     pub notes_file: Option<String>,
     pub sketches_dir: Option<String>,
+    pub reference_dir: Option<String>,
     pub todo_marker: Option<String>,
 }
 
-pub(crate) const NAME_KEYS: [&str; 3] = ["notes_file", "sketches_dir", "todo_marker"];
+pub(crate) const NAME_KEYS: [&str; 4] =
+    ["notes_file", "sketches_dir", "reference_dir", "todo_marker"];
 
 /// Reads and checks them from the global config or a manifest.
 pub(crate) fn layout(table: &dyn TableLike) -> Result<Names> {
     let names = Names {
         notes_file: text(table, "notes_file")?,
         sketches_dir: text(table, "sketches_dir")?,
+        reference_dir: text(table, "reference_dir")?,
         todo_marker: text(table, "todo_marker")?,
     };
     if let Some(name) = &names.notes_file {
@@ -150,14 +154,18 @@ pub(crate) fn layout(table: &dyn TableLike) -> Result<Names> {
             ));
         }
     }
-    if let Some(folder) = &names.sketches_dir {
+    for (key, folder) in [
+        ("sketches_dir", &names.sketches_dir),
+        ("reference_dir", &names.reference_dir),
+    ] {
+        let Some(folder) = folder else {
+            continue;
+        };
         let inside = Path::new(folder)
             .components()
             .all(|c| matches!(c, Component::Normal(p) if !p.to_string_lossy().starts_with('.')));
         if !inside {
-            return Err(anyhow!(
-                "`sketches_dir` must be a folder inside the project"
-            ));
+            return Err(anyhow!("`{key}` must be a folder inside the project"));
         }
     }
     Ok(names)
@@ -186,6 +194,7 @@ pub fn parse(source: &str) -> Result<Settings> {
     let mut settings = Settings {
         notes_file: layout.notes_file,
         sketches_dir: layout.sketches_dir,
+        reference_dir: layout.reference_dir,
         todo_marker: layout.todo_marker,
         editor: text(root, "editor")?,
         author: text(root, "author")?,

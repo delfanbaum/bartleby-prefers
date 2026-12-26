@@ -465,7 +465,7 @@ fn draw_project(frame: &mut Frame, area: Rect, pv: &mut ProjectView, progress: &
         frame.render_widget(
             Paragraph::new(vec![
                 Line::from("This project has no pieces yet."),
-                Line::from("List files under `pieces` in the project file.").dim(),
+                Line::from("Press a to add one.").dim(),
             ]),
             area,
         );
