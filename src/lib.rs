@@ -4,6 +4,8 @@ pub mod add;
 pub mod build;
 pub mod check;
 pub mod cli;
+#[cfg(all(feature = "completions", not(target_family = "wasm")))]
+pub mod complete;
 pub mod config;
 pub mod diff;
 pub mod edit;

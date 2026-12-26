@@ -4,6 +4,8 @@ use bart::cli::{self, Cli};
 use bart::settings;
 
 fn main() {
+    #[cfg(all(feature = "completions", not(target_family = "wasm")))]
+    bart::complete::run();
     let cli = Cli::parse();
     match settings::load() {
         Ok(mut settings) => {

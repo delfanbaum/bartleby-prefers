@@ -2013,3 +2013,60 @@ fn the_format_comes_from_the_flag_then_the_files_then_the_config() {
     f.bart(&three).args(["init", "-y"]).assert().success();
     assert!(!format_of("three"));
 }
+
+#[cfg(feature = "completions")]
+/// What the shell would be offered for the last of `words`, as zsh asks.
+fn completions(f: &Fixture, dir: &Path, words: &[&str]) -> Vec<String> {
+    let index = words.len();
+    let out = f
+        .bart(dir)
+        .env("BART_COMPLETE", "zsh")
+        .env("_CLAP_COMPLETE_INDEX", index.to_string())
+        .args(["--", "bart"])
+        .args(words)
+        .assert()
+        .success();
+    String::from_utf8_lossy(&out.get_output().stdout)
+        .lines()
+        .map(|l| l.split(':').next().unwrap_or_default().to_string())
+        .collect()
+}
+
+#[cfg(feature = "completions")]
+#[test]
+fn completions_offer_the_projects_pieces_and_statuses() {
+    let f = Fixture::new();
+    let dir = f.novel();
+    let offered = |words: &[&str]| completions(&f, &dir, words);
+    let all = offered(&["set", ""]);
+    assert!(all.contains(&"01-arrival.adoc".to_string()), "{all:?}");
+    assert_eq!(offered(&["set", "02"]), ["02-the-house.adoc"]);
+    assert_eq!(offered(&["include", ""])[0], "03-cut-dream.adoc");
+    assert!(!offered(&["exclude", ""]).contains(&"03-cut-dream.adoc".to_string()));
+    for words in [
+        &["note", ""][..],
+        &["rename", ""],
+        &["build", "01-arrival.adoc", ""],
+        &["todo", "add", "x", "--piece", ""],
+        &["reorder", "01-arrival.adoc", "--before", ""],
+        &["edit", "02"],
+    ] {
+        let found = offered(words);
+        assert!(
+            found.contains(&"02-the-house.adoc".to_string()),
+            "{words:?}: {found:?}"
+        );
+    }
+    let statuses = offered(&["set", "01-arrival.adoc", "--status", ""]);
+    assert_eq!(statuses, ["drafting", "revision", "done"]);
+    // `-C` says which project is meant.
+    let from_outside = completions(&f, &f.root, &["-C", dir.to_str().unwrap(), "set", "02"]);
+    assert_eq!(from_outside, ["02-the-house.adoc"]);
+    assert!(offered(&["che"]).contains(&"check".to_string()));
+    // Someone else's `COMPLETE` is nothing to do with bart.
+    f.bart(&dir)
+        .env("COMPLETE", "1")
+        .arg("list")
+        .assert()
+        .success();
+}
