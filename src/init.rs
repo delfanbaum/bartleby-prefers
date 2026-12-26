@@ -9,7 +9,7 @@ use toml_edit::{Array, DocumentMut, Table, value};
 
 use crate::edit;
 use crate::history;
-use crate::manifest::MANIFEST_NAME;
+use crate::manifest::{MANIFEST_NAME, Manifest};
 use crate::project::Project;
 use crate::settings;
 use crate::status::Statuses;
@@ -161,7 +161,8 @@ pub fn init(dir: &Path, setup: &Setup) -> Result<Initialized> {
     let pieces = find_pieces(dir)?;
     let excluded = excluded_pieces(&pieces, setup)?;
 
-    let notes = dir.join(NOTES_NAME);
+    let notes_name = Manifest::default().notes_file().to_string();
+    let notes = dir.join(&notes_name);
     let created_notes = !notes.exists();
     if created_notes {
         create(&notes, NOTES_TEMPLATE)?;
@@ -208,7 +209,9 @@ fn find_pieces(dir: &Path) -> Result<Vec<String>> {
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
             bail!("{} has a name that is not valid UTF-8", path.display());
         };
-        if name.starts_with(['_', '.']) || name.contains(&side_marker) {
+        let notes = Manifest::default();
+        if name.starts_with(['_', '.']) || name.contains(&side_marker) || name == notes.notes_file()
+        {
             continue;
         }
         pieces.push(name.to_string());
@@ -241,6 +244,16 @@ fn manifest_text(pieces: &[String], excluded: &[String], setup: &Setup) -> Strin
         && *statuses != Statuses::default()
     {
         doc["statuses"] = value(statuses.iter().collect::<Array>());
+    }
+    let global = settings::get();
+    for (key, mine) in [
+        ("notes_file", &global.notes_file),
+        ("sketches_dir", &global.sketches_dir),
+        ("todo_marker", &global.todo_marker),
+    ] {
+        if let Some(mine) = mine {
+            doc[key] = value(mine.as_str());
+        }
     }
     let mut table = Table::new();
     for (key, val) in [("title", &front.title), ("author", &front.author)] {

@@ -105,8 +105,8 @@ impl Format for AsciiDoc {
         project_notes::complete_todo(source, line)
     }
 
-    fn todo_markers(&self, source: &str) -> Vec<TodoMarker> {
-        project_notes::todo_markers(source)
+    fn todo_markers(&self, source: &str, marker: &str) -> Vec<TodoMarker> {
+        project_notes::todo_markers(source, marker)
     }
 
     fn analyze(&self, path: &Path, source: &str) -> Result<Analysis, String> {

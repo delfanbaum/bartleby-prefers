@@ -8,8 +8,9 @@ use std::path::Path;
 use jiff::civil::Date;
 use toml_edit::{Array, DocumentMut, Item, Value, value};
 
+use crate::init::NOTES_NAME;
 use crate::config::{BuildConfig, OutputFormat};
-use crate::settings;
+use crate::settings::{self, Names};
 use crate::status::Statuses;
 
 pub const MANIFEST_NAME: &str = "_book.toml";
@@ -24,6 +25,8 @@ pub struct Manifest {
     pub statuses: Statuses,
     /// Whether the statuses are the project's own, not the global or default ones.
     pub own_statuses: bool,
+    /// The project's own names for things, over the global ones.
+    pub names: Names,
     /// The day the target is due (`deadline = 2027-06-01`).
     pub deadline: Option<Date>,
     /// Project word target.
@@ -49,6 +52,8 @@ pub enum ManifestError {
     },
     #[error("{path} is not valid TOML: {message}")]
     Toml { path: String, message: String },
+    #[error("{path}: {message}")]
+    Invalid { path: String, message: String },
     #[error("{path}: `{key}` {message}")]
     Field {
         path: String,
@@ -57,7 +62,38 @@ pub enum ManifestError {
     },
 }
 
+pub const DEFAULT_SKETCHES: &str = "sketches";
+pub const DEFAULT_TODO_MARKER: &str = "TODO:";
+
+/// The name of the notes file of the project in `dir`, if it is one.
+pub fn notes_file_in(dir: &Path) -> String {
+    match Manifest::load(&dir.join(MANIFEST_NAME)) {
+        Ok(manifest) => manifest.notes_file().to_string(),
+        Err(_) => Manifest::default().notes_file().to_string(),
+    }
+}
+
 impl Manifest {
+    pub fn notes_file(&self) -> &str {
+        let own = self.names.notes_file.as_deref();
+        own.or(settings::get().notes_file.as_deref())
+            .unwrap_or(NOTES_NAME)
+    }
+
+    pub fn sketches_dir(&self) -> &str {
+        let own = self.names.sketches_dir.as_deref();
+        let dir = own
+            .or(settings::get().sketches_dir.as_deref())
+            .unwrap_or(DEFAULT_SKETCHES);
+        dir.trim_end_matches('/')
+    }
+
+    pub fn todo_marker(&self) -> &str {
+        let own = self.names.todo_marker.as_deref();
+        own.or(settings::get().todo_marker.as_deref())
+            .unwrap_or(DEFAULT_TODO_MARKER)
+    }
+
     pub fn load(path: &Path) -> Result<Manifest, ManifestError> {
         let text = std::fs::read_to_string(path).map_err(|source| ManifestError::Io {
             path: path.display().to_string(),
@@ -192,7 +228,13 @@ impl Manifest {
             }
         };
 
+        let names = settings::layout(doc.as_table()).map_err(|e| ManifestError::Invalid {
+            path: path.to_string(),
+            message: e.to_string(),
+        })?;
+
         Ok(Manifest {
+            names,
             own_statuses: doc.contains_key("statuses"),
             kind: get_str(doc.get("type"), "type")?,
             format: get_str(doc.get("format"), "format")?,

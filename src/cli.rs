@@ -18,7 +18,7 @@ use crate::editor;
 use crate::format::MetaKey;
 use crate::history::{self, History};
 use crate::init;
-use crate::manifest::{MANIFEST_NAME, Place};
+use crate::manifest::{MANIFEST_NAME, Manifest, Place};
 use crate::notes;
 use crate::progress;
 use crate::project::{Project, Rollup};
@@ -206,7 +206,7 @@ pub enum Command {
     Remove {
         /// The piece: its manifest entry, a path to it, or its file name
         piece: String,
-        /// Also move the file into sketches/
+        /// Also move the file into the sketches folder
         #[arg(long, conflicts_with = "keep")]
         sketch: bool,
         /// Leave the file where it is, without asking
@@ -609,6 +609,36 @@ fn show_config(out: &mut impl Write, location: &Location, create: bool) -> Resul
         build.output.display().to_string(),
         from(mine.output.is_some(), global.build.output.is_some()),
     );
+    let names = [
+        (
+            "notes_file",
+            project.as_ref().map(|p| p.manifest.names.notes_file.is_some()),
+            global.notes_file.is_some(),
+        ),
+        (
+            "sketches_dir",
+            project.as_ref().map(|p| p.manifest.names.sketches_dir.is_some()),
+            global.sketches_dir.is_some(),
+        ),
+        (
+            "todo_marker",
+            project.as_ref().map(|p| p.manifest.names.todo_marker.is_some()),
+            global.todo_marker.is_some(),
+        ),
+    ];
+    let here = project.as_ref().map(|p| p.manifest.clone()).unwrap_or_default();
+    for (name, own, set) in names {
+        let value = match name {
+            "notes_file" => here.notes_file(),
+            "sketches_dir" => here.sketches_dir(),
+            _ => here.todo_marker(),
+        };
+        rows.push(vec![
+            name.to_string(),
+            value.to_string(),
+            from(own == Some(true), set).to_string(),
+        ]);
+    }
     print_table(out, &rows)
 }
 
@@ -712,7 +742,7 @@ fn initialize(out: &mut impl Write, dir: &Path, mut setup: init::Setup, yes: boo
         writeln!(out, "  {piece}")?;
     }
     if done.created_notes {
-        writeln!(out, "Created {}.", init::NOTES_NAME)?;
+        writeln!(out, "Created {}.", Manifest::default().notes_file())?;
     }
     let added = done
         .scaffolded
@@ -1218,14 +1248,15 @@ fn remove(
     let index = project.find_piece(piece, cwd).map_err(anyhow::Error::msg)?;
     let file = project.pieces[index].file.clone();
     let present = project.pieces[index].path.is_file();
-    let sketched = file.starts_with("sketches/");
+    let sketches = project.manifest.sketches_dir().to_string();
+    let sketched = file.starts_with(&format!("{sketches}/"));
     let sketch = sketch
         || (!keep
             && present
             && !sketched
             && std::io::stdin().is_terminal()
             && std::io::stdout().is_terminal()
-            && ask_yes(&format!("Also move {file} into sketches/?")));
+            && ask_yes(&format!("Also move {file} into {sketches}/?")));
 
     if sketch {
         let done = rename::shelve(project, index)?;
@@ -1482,7 +1513,11 @@ fn report_notes_write(out: &mut impl Write, outcome: &WriteOutcome, done: &str) 
         eprintln!("{}", edit::describe(outcome, "notes"));
         std::process::exit(3);
     }
-    writeln!(out, "{done} {}", init::NOTES_NAME)?;
+    let (WriteOutcome::Written(path)
+    | WriteOutcome::Unchanged(path)
+    | WriteOutcome::SideFile { original: path, .. }) = outcome;
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    writeln!(out, "{done} {name}")?;
     Ok(())
 }
 
@@ -1557,7 +1592,7 @@ fn note(
             out,
             "Added a note about {} to {}",
             project.pieces[index].file,
-            init::NOTES_NAME
+            project.manifest.notes_file()
         )?;
         return Ok(());
     }

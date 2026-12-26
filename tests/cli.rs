@@ -1742,3 +1742,38 @@ fn the_global_config_sets_statuses_the_editor_and_new_projects() {
         .failure()
         .stderr(predicate::str::contains("config.toml"));
 }
+
+#[test]
+fn a_project_and_the_global_config_can_rename_things() {
+    let f = Fixture::new();
+    fs::write(f.config(), "todo_marker = \"FIXME:\"\nsketches_dir = \"offcuts\"\n").unwrap();
+    let manifest = f.novel().join("_book.toml");
+    let text = fs::read_to_string(&manifest).unwrap();
+    fs::write(&manifest, format!("notes_file = \"journal.adoc\"\n{text}")).unwrap();
+    let piece = f.novel().join("04-tide.adoc");
+    let text = fs::read_to_string(&piece).unwrap();
+    fs::write(&piece, text + "\n// FIXME: the causeway\n").unwrap();
+
+    f.bart(&f.novel())
+        .args(["note", "04-tide.adoc", "high water"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("journal.adoc"));
+    let journal = fs::read_to_string(f.novel().join("journal.adoc")).unwrap();
+    assert!(journal.contains("* 04-tide.adoc: high water"), "{journal}");
+    f.bart(&f.novel())
+        .arg("todo")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("the causeway"));
+    // The notes file isn't a stray piece.
+    f.bart(&f.novel())
+        .arg("check")
+        .assert()
+        .stdout(predicate::str::contains("journal.adoc").not());
+    f.bart(&f.novel())
+        .args(["remove", "04-tide.adoc", "--sketch"])
+        .assert()
+        .success();
+    assert!(f.novel().join("offcuts/04-tide.adoc").is_file());
+}

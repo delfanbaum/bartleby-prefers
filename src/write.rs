@@ -12,7 +12,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
-use crate::init::NOTES_NAME;
+use crate::manifest::notes_file_in;
 
 pub const PROJECT_LOCK_NAME: &str = ".bart.lock";
 pub const SIDE_FILE_MARKER: &str = "bart.swap";
@@ -343,7 +343,8 @@ pub fn find_editor_lock(path: &Path) -> Option<PathBuf> {
 /// sign that it's open. The notes file matters less than the work, and may well be left open
 /// beside it, so only an editor with unsaved changes to it (or one that can't be read) counts.
 pub fn blocking_lock(path: &Path) -> Option<PathBuf> {
-    if path.file_name().is_none_or(|n| n != NOTES_NAME) {
+    let notes = notes_file_in(path.parent().unwrap_or(Path::new(".")));
+    if path.file_name().is_none_or(|n| n != notes.as_str()) {
         return find_editor_lock(path);
     }
     default_detectors()
@@ -367,6 +368,7 @@ fn is_unmodified(swap: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::init::NOTES_NAME;
 
     #[test]
     fn side_file_keeps_extension() {

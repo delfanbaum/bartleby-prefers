@@ -10,7 +10,7 @@ use anyhow::{Context, Result, bail};
 use serde::Serialize;
 
 use crate::diff::normalize;
-use crate::init::{NOTES_NAME, NOTES_TEMPLATE};
+use crate::init::NOTES_TEMPLATE;
 use crate::project::{Piece, Project};
 use crate::write::{WriteOutcome, update_file};
 
@@ -119,10 +119,11 @@ pub(crate) fn attach_next_notes(project: &Project, pieces: &mut [Piece]) {
 }
 
 fn read_notes_file(project: &Project) -> Result<String> {
-    match fs::read_to_string(project.root.join(NOTES_NAME)) {
+    let name = project.manifest.notes_file();
+    match fs::read_to_string(project.root.join(name)) {
         Ok(text) => Ok(text),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
-        Err(e) => Err(e).with_context(|| format!("cannot read {NOTES_NAME}")),
+        Err(e) => Err(e).with_context(|| format!("cannot read {name}")),
     }
 }
 
@@ -141,7 +142,7 @@ pub fn report(project: &Project) -> Result<Report> {
                 done: todo.done,
                 piece,
                 text,
-                file: NOTES_NAME.to_string(),
+                file: project.manifest.notes_file().to_string(),
                 line: todo.line,
             }
         })
@@ -168,7 +169,7 @@ pub fn report(project: &Project) -> Result<Report> {
                 .unwrap_or(&path)
                 .to_string_lossy()
                 .into_owned();
-            todos.extend(format.todo_markers(&source).into_iter().map(|m| Item {
+            todos.extend(format.todo_markers(&source, project.manifest.todo_marker()).into_iter().map(|m| Item {
                 number: None,
                 done: false,
                 piece: Some(piece.file.clone()),
@@ -196,11 +197,12 @@ fn change(
     project: &Project,
     transform: impl FnOnce(&str) -> Result<String, String>,
 ) -> Result<WriteOutcome> {
-    let path = project.root.join(NOTES_NAME);
+    let name = project.manifest.notes_file();
+    let path = project.root.join(name);
     match OpenOptions::new().write(true).create_new(true).open(&path) {
         Ok(mut file) => file.write_all(NOTES_TEMPLATE.as_bytes())?,
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-        Err(e) => return Err(e).with_context(|| format!("cannot create {NOTES_NAME}")),
+        Err(e) => return Err(e).with_context(|| format!("cannot create {name}")),
     }
     Ok(update_file(&project.root, &path, transform)?)
 }
@@ -243,7 +245,10 @@ pub fn complete(project: &Project, number: usize) -> Result<(WriteOutcome, Strin
         let todo = number
             .checked_sub(1)
             .and_then(|i| todos.get(i))
-            .ok_or_else(|| format!("there is no to-do {number} in {NOTES_NAME}"))?;
+            .ok_or_else(|| {
+                let name = project.manifest.notes_file();
+                format!("there is no to-do {number} in {name}")
+            })?;
         text.clone_from(&todo.text);
         Ok(format.complete_todo(src, todo.line))
     })?;

@@ -18,6 +18,17 @@
 # author = "A. Writer"           # e.g.
 
 # --- Projects ------------------------------------------------------------
+# A project's _book.toml can set the first three too. `bart init` writes yours
+# into it, so a shared project reads the same for everyone.
+
+# The notes file in each project.
+# notes_file = "_notes.adoc"
+
+# Where `bart remove --sketch` moves a file.
+# sketches_dir = "sketches"
+
+# What marks a to-do in a comment: `// TODO: ...`
+# todo_marker = "TODO:"
 
 # The statuses a piece can have, in order. A piece with none counts as the first.
 # A project with its own `statuses` uses those instead.

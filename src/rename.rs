@@ -12,7 +12,6 @@ use anyhow::{Context, Result, bail};
 use crate::add::piece_path;
 use crate::diff::normalize;
 use crate::history;
-use crate::init::NOTES_NAME;
 use crate::manifest::{MANIFEST_NAME, renamed, without_piece};
 use crate::notes;
 use crate::project::Project;
@@ -29,9 +28,6 @@ pub struct Renamed {
     /// Includes that may need changing by hand.
     pub warnings: Vec<String>,
 }
-
-/// Where removed pieces can go.
-const SKETCHES: &str = "sketches";
 
 /// A file to rewrite: where it is once the piece has moved, and its text before and after.
 struct Change {
@@ -76,10 +72,11 @@ pub fn shelve(project: &mut Project, index: usize) -> Result<Renamed> {
     }
     let name = from.file_name().and_then(|n| n.to_str());
     let name = name.context("the piece's name is not valid UTF-8")?;
-    let new = format!("{SKETCHES}/{name}");
+    let sketches = project.manifest.sketches_dir();
+    let new = format!("{sketches}/{name}");
     let to = normalize(&root.join(&new)).context("bad project path")?;
     if to == from {
-        bail!("{old} is already in {SKETCHES}/");
+        bail!("{old} is already in {sketches}/");
     }
     if to.symlink_metadata().is_ok() {
         bail!("{new} already exists; rename the piece first. Nothing was changed.");
@@ -168,7 +165,7 @@ fn relocate(
             &mut warnings,
             &shown,
         );
-        if path == root.join(NOTES_NAME) {
+        if path == root.join(project.manifest.notes_file()) {
             let new = relative(root, to).replace('\\', "/");
             after = notes::retarget_todos(project, &after, old, &new);
         }

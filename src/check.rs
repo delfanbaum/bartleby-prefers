@@ -11,7 +11,6 @@ use anyhow::Result;
 use serde::Serialize;
 
 use crate::edit;
-use crate::init::NOTES_NAME;
 use crate::project::{ProblemKind, Project};
 use crate::workspace;
 use crate::write::SIDE_FILE_MARKER;
@@ -148,11 +147,12 @@ fn findings_for(project: &Project) -> Vec<Finding> {
         ));
     }
 
-    if !root.join(NOTES_NAME).is_file() {
+    let notes = project.manifest.notes_file();
+    if !root.join(notes).is_file() {
         findings.push(Finding::error(
             "missing-notes",
             None,
-            format!("no notes file ({NOTES_NAME})"),
+            format!("no notes file ({notes})"),
         ));
     }
 
@@ -197,7 +197,7 @@ fn unlisted_files(project: &Project) -> Vec<String> {
     };
     let mut names: Vec<String> = entries
         .filter_map(|e| e.ok())
-        .filter(|e| e.path().is_file())
+        .filter(|e| e.path().is_file() && e.file_name() != project.manifest.notes_file())
         .filter_map(|e| e.file_name().into_string().ok())
         .filter(|name| !name.starts_with(['_', '.']) && !is_side_file(name))
         .filter(|name| {

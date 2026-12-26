@@ -9,7 +9,6 @@ use crate::format::{NextNote, ProjectNotes, Todo, TodoMarker};
 const NOTES_HEADING: &str = "Notes";
 const TODOS_HEADING: &str = "To-dos";
 const NEXT_HEADING: &str = "Next time";
-const TODO_MARKER: &str = "// TODO:";
 
 /// The lines of a section: its heading, and one past its last line.
 struct Section {
@@ -126,13 +125,14 @@ pub(super) fn read(source: &str) -> ProjectNotes {
     ProjectNotes { notes, todos, next }
 }
 
-pub(super) fn todo_markers(source: &str) -> Vec<TodoMarker> {
+pub(super) fn todo_markers(source: &str, marker: &str) -> Vec<TodoMarker> {
     let lines = split_lines(source);
     plain_lines(&lines)
         .0
         .into_iter()
         .filter_map(|i| {
-            let text = content(lines[i]).strip_prefix(TODO_MARKER)?.trim();
+            let comment = content(lines[i]).strip_prefix("// ")?;
+            let text = comment.strip_prefix(marker)?.trim();
             Some(TodoMarker {
                 text: text.to_string(),
                 line: i + 1,
@@ -315,7 +315,7 @@ mod tests {
     #[test]
     fn finds_inline_markers_outside_blocks() {
         let src = "// TODO: fix\n////\n// TODO: hidden\n////\n  // TODO: indented\n// TODO:\n";
-        let found: Vec<_> = todo_markers(src)
+        let found: Vec<_> = todo_markers(src, "TODO:")
             .into_iter()
             .map(|m| (m.line, m.text))
             .collect();

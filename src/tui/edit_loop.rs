@@ -14,7 +14,6 @@ use ratatui::crossterm::terminal::{
 use super::{App, Modal, ProjectView};
 use crate::edit;
 use crate::editor;
-use crate::init::NOTES_NAME;
 use crate::project::Project;
 use crate::session::{self, Session};
 use crate::write::WriteOutcome;
@@ -116,7 +115,7 @@ impl App {
         let Some(pv) = self.project.as_mut() else {
             return;
         };
-        let status = open(&pv.project.root.join(NOTES_NAME));
+        let status = open(&pv.project.root.join(pv.project.manifest.notes_file()));
         match Project::load(&pv.project.root) {
             Ok(project) => pv.replace(project, pv.state.selected()),
             Err(e) => return self.warn(e.to_string()),

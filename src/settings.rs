@@ -4,7 +4,7 @@
 //! The binary loads it once, at startup, and [`install`]s it. Everything else asks [`get`],
 //! which has the built-in defaults until then.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::{LazyLock, OnceLock};
 
 use anyhow::{Context, Result, anyhow};
@@ -43,6 +43,9 @@ pub struct Settings {
     pub view: Option<View>,
     pub author: Option<String>,
     pub statuses: Option<Statuses>,
+    pub notes_file: Option<String>,
+    pub sketches_dir: Option<String>,
+    pub todo_marker: Option<String>,
     pub build: BuildConfig,
     /// Things in the file that were ignored.
     pub warnings: Vec<String>,
@@ -119,13 +122,55 @@ pub(crate) fn names(table: &dyn TableLike, key: &str) -> Result<Option<Vec<Strin
         .map(Some)
 }
 
+/// The settings about how a project is laid out, which its manifest can set too.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Names {
+    pub notes_file: Option<String>,
+    pub sketches_dir: Option<String>,
+    pub todo_marker: Option<String>,
+}
+
+pub(crate) const NAME_KEYS: [&str; 3] = ["notes_file", "sketches_dir", "todo_marker"];
+
+/// Reads and checks them from the global config or a manifest.
+pub(crate) fn layout(table: &dyn TableLike) -> Result<Names> {
+    let names = Names {
+        notes_file: text(table, "notes_file")?,
+        sketches_dir: text(table, "sketches_dir")?,
+        todo_marker: text(table, "todo_marker")?,
+    };
+    if let Some(name) = &names.notes_file {
+        let source = Path::new(name)
+            .extension()
+            .is_some_and(|e| e == "adoc" || e == "asciidoc");
+        if name.contains(['/', '\\']) || name.starts_with('.') || !source {
+            return Err(anyhow!(
+                "`notes_file` must be a file name ending in .adoc, like _notes.adoc"
+            ));
+        }
+    }
+    if let Some(folder) = &names.sketches_dir {
+        let inside = Path::new(folder)
+            .components()
+            .all(|c| matches!(c, Component::Normal(p) if !p.to_string_lossy().starts_with('.')));
+        if !inside {
+            return Err(anyhow!("`sketches_dir` must be a folder inside the project"));
+        }
+    }
+    Ok(names)
+}
+
 /// Parses the file's text.
 pub fn parse(source: &str) -> Result<Settings> {
     let doc: DocumentMut = source
         .parse()
         .map_err(|e: toml_edit::TomlError| anyhow!("not valid TOML: {}", e.message()))?;
     let root: &dyn TableLike = doc.as_table();
+    let layout = layout(root)?;
     let mut settings = Settings {
+        notes_file: layout.notes_file,
+        sketches_dir: layout.sketches_dir,
+        todo_marker: layout.todo_marker,
         editor: text(root, "editor")?,
         author: text(root, "author")?,
         ..Settings::default()
@@ -156,7 +201,8 @@ pub fn parse(source: &str) -> Result<Settings> {
             &mut settings.warnings,
         );
     }
-    let known = ["editor", "view", "author", "statuses", "build"];
+    let mut known = vec!["editor", "view", "author", "statuses", "build"];
+    known.extend(NAME_KEYS);
     unknown(root, "", &known, &mut settings.warnings);
     Ok(settings)
 }
@@ -220,6 +266,9 @@ mod tests {
             "view = \"grid\"",
             "statuses = []",
             "statuses = \"done\"",
+            "notes_file = \"notes/all.adoc\"",
+            "notes_file = \"notes.txt\"",
+            "sketches_dir = \"../elsewhere\"",
             "[build]\nformat = \"pdf\"",
             "editor = ",
         ] {

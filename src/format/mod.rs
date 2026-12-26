@@ -145,7 +145,7 @@ pub trait Format: Send + Sync {
     fn complete_todo(&self, source: &str, line: usize) -> String;
 
     /// The inline TODO comments in a piece or a file it includes.
-    fn todo_markers(&self, source: &str) -> Vec<TodoMarker>;
+    fn todo_markers(&self, source: &str, marker: &str) -> Vec<TodoMarker>;
 
     /// Parses the piece for its title and word count. `path` is used to resolve includes.
     fn analyze(&self, path: &Path, source: &str) -> Result<Analysis, String>;

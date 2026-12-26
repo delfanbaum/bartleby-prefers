@@ -8,7 +8,6 @@ use anyhow::{Context, Result, bail};
 
 use crate::diff::normalize;
 use crate::history;
-use crate::init::NOTES_NAME;
 use crate::manifest::{MANIFEST_NAME, Place, with_piece};
 use crate::project::Project;
 use crate::write::{SIDE_FILE_MARKER, WriteOutcome, find_editor_lock, update_file};
@@ -37,8 +36,9 @@ pub fn add(
     let format = project.format();
     let extension = format.extensions()[0];
     let (path, file) = piece_path(project, target, cwd, extension)?;
-    if path.file_name().is_some_and(|n| n == NOTES_NAME) {
-        bail!("{NOTES_NAME} is the project's notes file, not a piece");
+    let notes = project.manifest.notes_file();
+    if path.file_name().is_some_and(|n| n == notes) {
+        bail!("{notes} is the project's notes file, not a piece");
     }
     let listed = path.canonicalize().ok().is_some_and(|found| {
         project
