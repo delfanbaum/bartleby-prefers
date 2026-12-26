@@ -750,7 +750,10 @@ fn initialize(out: &mut impl Write, dir: &Path, mut setup: init::Setup, yes: boo
     write!(
         out,
         "Created {} with {n} piece{}",
-        manifest_path(dir).file_name().unwrap_or_default().to_string_lossy(),
+        manifest_path(dir)
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy(),
         if n == 1 { "" } else { "s" }
     )?;
     if done.excluded > 0 {
@@ -963,7 +966,11 @@ fn workspace_status(out: &mut impl Write, root: &Path, json: bool) -> Result<()>
     }
     if ws.projects.is_empty() {
         writeln!(out, "No projects found under {}.", root.display())?;
-        writeln!(out, "A project is a folder with a {} file.", manifest_names().join(" or "))?;
+        writeln!(
+            out,
+            "A project is a folder with a {} file.",
+            manifest_names().join(" or ")
+        )?;
         return Ok(());
     }
     writeln!(

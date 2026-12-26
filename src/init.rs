@@ -116,10 +116,7 @@ pub struct Initialized {
 /// check before asking questions.
 pub fn check(dir: &Path, setup: &Setup) -> Result<()> {
     if let Location::Project(root) = workspace::locate(dir) {
-        bail!(
-            "already in a project: {}",
-            manifest_path(&root).display()
-        );
+        bail!("already in a project: {}", manifest_path(&root).display());
     }
     if let Some(inner) = workspace::discover(dir).first() {
         bail!(

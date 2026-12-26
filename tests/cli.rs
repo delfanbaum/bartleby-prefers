@@ -1785,7 +1785,11 @@ fn a_project_and_the_global_config_can_rename_things() {
 #[test]
 fn a_project_file_can_have_any_of_the_configured_names() {
     let f = Fixture::new();
-    fs::rename(f.novel().join("_book.toml"), f.novel().join("_project.toml")).unwrap();
+    fs::rename(
+        f.novel().join("_book.toml"),
+        f.novel().join("_project.toml"),
+    )
+    .unwrap();
     assert_eq!(f.json(&f.novel(), &["list"])["title"], "The Salt Year");
     f.bart(&f.novel())
         .args(["exclude", "04-tide.adoc"])

@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use serde::Serialize;
 
-use crate::manifest::manifests_in;
 use crate::edit;
+use crate::manifest::manifests_in;
 use crate::project::{ProblemKind, Project};
 use crate::workspace;
 use crate::write::SIDE_FILE_MARKER;

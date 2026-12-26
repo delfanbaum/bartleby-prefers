@@ -200,9 +200,7 @@ pub fn parse(source: &str) -> Result<Settings> {
     settings.statuses = names(root, "statuses")?
         .map(|list| Statuses::new(list).map_err(|m| anyhow!("`statuses` {m}")))
         .transpose()?;
-    settings.manifests = names(root, "manifests")?
-        .map(check_manifests)
-        .transpose()?;
+    settings.manifests = names(root, "manifests")?.map(check_manifests).transpose()?;
     if let Some(item) = root.get("build") {
         let build = item
             .as_table_like()
@@ -220,14 +218,7 @@ pub fn parse(source: &str) -> Result<Settings> {
             &mut settings.warnings,
         );
     }
-    let mut known = vec![
-        "editor",
-        "view",
-        "author",
-        "statuses",
-        "manifests",
-        "build",
-    ];
+    let mut known = vec!["editor", "view", "author", "statuses", "manifests", "build"];
     known.extend(NAME_KEYS);
     unknown(root, "", &known, &mut settings.warnings);
     Ok(settings)

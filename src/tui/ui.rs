@@ -7,9 +7,9 @@ use ratatui::widgets::{Block, Borders, Cell, Clear, Padding, Paragraph, Row, Tab
 use super::cards;
 use super::edit_loop::Review;
 use super::{App, Modal, ProjectView, WorkspaceView};
-use crate::manifest::manifest_names;
 use crate::format::MetaKey;
 use crate::history::{self, History};
+use crate::manifest::manifest_names;
 use crate::progress::{self, Progress};
 use crate::project::{Piece, Rollup};
 use crate::report::{self, TreeRow};
