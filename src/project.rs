@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use crate::notes;
 use crate::format::{self, Format};
 use crate::manifest::{MANIFEST_NAME, Manifest};
+use crate::notes;
 use crate::status::Statuses;
 
 /// What kind of thing went wrong with a piece. `check` reports these by kind.

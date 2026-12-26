@@ -3,8 +3,8 @@
 use anyhow::{Result as AnyResult, bail};
 
 use crate::format::MetaKey;
-use crate::notes;
 use crate::manifest::{MANIFEST_NAME, Place, reordered, with_excluded, without_piece};
+use crate::notes;
 use crate::project::Project;
 use crate::status::Statuses;
 use crate::write::{WriteError, WriteOutcome, update_file};
@@ -68,11 +68,7 @@ pub fn set_meta_scaffolded(
 /// Adds a "next time" note about piece `index` to the project notes file, then
 /// reloads that piece. Line breaks
 /// in `note` become spaces.
-pub fn add_note(
-    project: &mut Project,
-    index: usize,
-    note: &str,
-) -> AnyResult<WriteOutcome> {
+pub fn add_note(project: &mut Project, index: usize, note: &str) -> AnyResult<WriteOutcome> {
     let note = note
         .lines()
         .map(str::trim)

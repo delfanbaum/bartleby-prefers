@@ -839,7 +839,8 @@ mod tests {
     fn notes_are_neither_counted_nor_built() {
         for body in ["Some words.", "* one\n* two", "[quote]\n____\nSaid.\n____"] {
             let src = format!("= T\n\n{body}\n");
-            let noted = format!("{src}\n// bart-next: many more words here\n// bart-next: and more\n");
+            let noted =
+                format!("{src}\n// bart-next: many more words here\n// bart-next: and more\n");
             let path = Path::new("piece.adoc");
             let words = |s: &str| AsciiDoc.analyze(path, s).unwrap().words;
             assert_eq!(words(&noted), words(&src), "{body}");
