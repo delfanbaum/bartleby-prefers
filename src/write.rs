@@ -285,6 +285,28 @@ impl EditorLockDetector for NeovimStateDir {
     }
 }
 
+/// Emacs: `.#name` beside the file, from the first unsaved change until it's saved. A buffer
+/// with no changes leaves no sign that it's open.
+pub struct EmacsLock;
+
+impl EditorLockDetector for EmacsLock {
+    fn editor(&self) -> &'static str {
+        "emacs"
+    }
+
+    fn find_all(&self, path: &Path) -> Vec<PathBuf> {
+        let Some(name) = path.file_name() else {
+            return Vec::new();
+        };
+        let lock = path.with_file_name(format!(".#{}", name.to_string_lossy()));
+        // Usually a link to nothing, which `exists` would call missing.
+        match lock.symlink_metadata() {
+            Ok(_) => vec![lock],
+            Err(_) => Vec::new(),
+        }
+    }
+}
+
 /// Looks in `dir` for `{prefix}X` where `X` is one letter (`.swp`, `.swo`, … `.swa`).
 fn find_swap_in(dir: &Path, prefix: &str) -> Vec<PathBuf> {
     let Ok(entries) = fs::read_dir(dir) else {
@@ -306,7 +328,11 @@ fn find_swap_in(dir: &Path, prefix: &str) -> Vec<PathBuf> {
 }
 
 pub fn default_detectors() -> Vec<Box<dyn EditorLockDetector>> {
-    vec![Box::new(VimSameDir), Box::new(NeovimStateDir::from_env())]
+    vec![
+        Box::new(VimSameDir),
+        Box::new(NeovimStateDir::from_env()),
+        Box::new(EmacsLock),
+    ]
 }
 
 pub fn find_editor_lock(path: &Path) -> Option<PathBuf> {
@@ -360,6 +386,23 @@ mod tests {
         block[..5].copy_from_slice(b"b0VIM");
         block[1007] = if modified { b'U' } else { 0 };
         block
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn an_emacs_lock_stops_writes_to_pieces_and_notes() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["a.adoc", NOTES_NAME] {
+            let file = dir.path().join(name);
+            fs::write(&file, "x").unwrap();
+            assert_eq!(blocking_lock(&file), None);
+            let lock = dir.path().join(format!(".#{name}"));
+            std::os::unix::fs::symlink("writer@host.123:456", &lock).unwrap();
+            assert_eq!(blocking_lock(&file), Some(lock));
+            let outcome = update_file(dir.path(), &file, |s| Ok(format!("{s}y"))).unwrap();
+            assert!(matches!(outcome, WriteOutcome::SideFile { .. }));
+            assert_eq!(fs::read_to_string(&file).unwrap(), "x");
+        }
     }
 
     #[test]

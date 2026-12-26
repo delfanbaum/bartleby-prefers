@@ -341,5 +341,10 @@ Editors detected so far:
 | --- | --- | --- |
 | Vim | `.name.swp` (`.swo`, …) beside the file | `swapfile` on, `directory` including `.` (the default) |
 | Neovim | its swap folder, `$XDG_STATE_HOME/nvim/swap/` (default `~/.local/state/nvim/swap/`), or a `.name.swp` beside the file | `swapfile` on (the default) |
+| Emacs | the `.#name` lock beside the file, which is only there while there are unsaved changes | `create-lockfiles` on and lock files left beside the file (the defaults) |
+
+Emacs gives no sign of a file that's open with no changes, so `bart` writes it. Turn on
+`global-auto-revert-mode` to have Emacs pick those writes up. A lock left behind by a crash
+counts until you delete it.
 
 More editors are planned. Pull requests that add one are welcome.
