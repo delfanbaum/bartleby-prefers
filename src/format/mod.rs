@@ -101,6 +101,14 @@ pub struct Todo {
     pub line: usize,
 }
 
+/// What follows `marker` at the start of `comment`, in any case: `todo:` counts as `TODO:`.
+fn after_marker<'a>(comment: &'a str, marker: &str) -> Option<&'a str> {
+    let start = comment.get(..marker.len())?;
+    start
+        .eq_ignore_ascii_case(marker)
+        .then(|| comment[marker.len()..].trim())
+}
+
 /// An inline TODO comment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TodoMarker {

@@ -360,7 +360,14 @@ To-dos are checklist items. One that starts with a piece's file name and `: ` is
 piece, and `bart rename` keeps the name current. `bart` also collects `TODO:` comments from the
 pieces (`// TODO:` at the start of a line in AsciiDoc, including in included files;
 `<!-- TODO: -->` anywhere in Markdown) and shows them with their file and line. The word `TODO:`
-can be changed with `todo_marker`.
+can be changed with `todo_marker`, and is matched in any case, so `todo:` counts too. A to-do
+that wraps in AsciiDoc carries on through the `//` lines directly below it, so leave a blank line
+before an unrelated comment:
+
+```asciidoc
+// TODO: check whether the tide tables
+// would have been printed by then
+```
 
 `bart todo` lists open to-dos (`--all` for finished ones too, `--piece` for one piece's), and
 `bart notes` shows them under your notes. Numbers follow the file's order, including finished

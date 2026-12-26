@@ -12,7 +12,8 @@ use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use toml_edit::DocumentMut;
 
 use super::{
-    Analysis, BuildFront, Format, MetaKey, Metadata, OutlineRow, ProjectNotes, Rendered, TodoMarker,
+    Analysis, BuildFront, Format, MetaKey, Metadata, OutlineRow, ProjectNotes, Rendered,
+    TodoMarker, after_marker,
 };
 use crate::config::OutputFormat;
 
@@ -134,7 +135,7 @@ impl Format for Markdown {
             .into_iter()
             .filter_map(|(line, text)| {
                 Some(TodoMarker {
-                    text: text.strip_prefix(marker)?.trim().to_string(),
+                    text: after_marker(&text, marker)?.to_string(),
                     line,
                 })
             })
@@ -692,10 +693,13 @@ mod tests {
     fn comments_give_todos_and_notes_outside_code() {
         let source = "---\nstatus: done\n---\nText <!-- TODO: fix this -->\n\n\
                       `<!-- TODO: code -->`\n\n```\n<!-- TODO: block -->\n```\n\n\
-                      <!--\nTODO: spread\nover lines -->\n<!-- bart-next: the stairs -->\n";
+                      <!--\nTODO: spread\nover lines -->\n<!-- bart-next: the stairs --> <!-- todo: lower -->\n";
         let todos = Markdown.todo_markers(source, "TODO:");
         let found: Vec<_> = todos.iter().map(|t| (t.line, t.text.as_str())).collect();
-        assert_eq!(found, [(4, "fix this"), (12, "spread over lines")]);
+        assert_eq!(
+            found,
+            [(4, "fix this"), (12, "spread over lines"), (15, "lower")]
+        );
         assert_eq!(Markdown.notes(source), ["the stairs"]);
     }
 

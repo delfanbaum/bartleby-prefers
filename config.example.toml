@@ -41,7 +41,7 @@ manifests = ["_book.toml", "_project.toml"]
 # The folder for research, which `bart new` creates.
 # reference_dir = "reference"
 
-# What marks a to-do in a comment: `// TODO: ...`
+# What marks a to-do in a comment, in any case: `// TODO: ...`
 # todo_marker = "TODO:"
 
 # The statuses a piece can have, in order. A piece with none counts as the first.

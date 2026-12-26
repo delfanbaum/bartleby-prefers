@@ -4,7 +4,7 @@
 //! only the lines it has to.
 
 use super::{content, is_blank, is_line_comment, plain_lines, split_lines, terminator};
-use crate::format::{NextNote, ProjectNotes, Todo, TodoMarker};
+use crate::format::{NextNote, ProjectNotes, Todo, TodoMarker, after_marker};
 
 const NOTES_HEADING: &str = "Notes";
 const TODOS_HEADING: &str = "To-dos";
@@ -127,18 +127,37 @@ pub(super) fn read(source: &str) -> ProjectNotes {
 
 pub(super) fn todo_markers(source: &str, marker: &str) -> Vec<TodoMarker> {
     let lines = split_lines(source);
-    plain_lines(&lines)
-        .0
-        .into_iter()
-        .filter_map(|i| {
-            let comment = content(lines[i]).strip_prefix("// ")?;
-            let text = comment.strip_prefix(marker)?.trim();
-            Some(TodoMarker {
-                text: text.to_string(),
-                line: i + 1,
-            })
-        })
-        .collect()
+    let marked = |line: &str| {
+        let comment = content(line).strip_prefix("// ")?;
+        after_marker(comment, marker).map(str::to_string)
+    };
+    let mut found: Vec<TodoMarker> = Vec::new();
+    // The line that would carry on the last to-do, if it's a comment.
+    let mut next = None;
+    for i in plain_lines(&lines).0 {
+        if let Some(text) = marked(lines[i]) {
+            found.push(TodoMarker { text, line: i + 1 });
+            next = Some(i + 1);
+            continue;
+        }
+        // A comment that wraps carries on through the comment lines directly below it.
+        let more = content(lines[i])
+            .strip_prefix("//")
+            .filter(|rest| !rest.starts_with("//"))
+            .map(str::trim)
+            .filter(|text| !text.is_empty() && !text.starts_with("bart-next:"));
+        match (more, found.last_mut()) {
+            (Some(more), Some(todo)) if next == Some(i) => {
+                if !todo.text.is_empty() {
+                    todo.text.push(' ');
+                }
+                todo.text.push_str(more);
+                next = Some(i + 1);
+            }
+            _ => next = None,
+        }
+    }
+    found
 }
 
 fn check_closed(lines: &[&str]) -> Result<(), String> {
@@ -320,5 +339,26 @@ mod tests {
             .map(|m| (m.line, m.text))
             .collect();
         assert_eq!(found, [(1, "fix".to_string()), (6, String::new())]);
+    }
+
+    #[test]
+    fn a_wrapped_todo_carries_on_to_the_next_comment_lines() {
+        let source = "// todo: check whether the tide tables\r\n// would have been printed\r\n\
+                      //by then\r\n// Todo:\r\n// second\r\n\r\n// unrelated\r\n\
+                      // TODO: third\r\n// bart-next: no\r\n// TODO: fourth\r\nProse.\r\n// no\r\n";
+        let found: Vec<_> = todo_markers(source, "TODO:")
+            .into_iter()
+            .map(|t| (t.line, t.text))
+            .collect();
+        let expected = [
+            (
+                1,
+                "check whether the tide tables would have been printed by then",
+            ),
+            (4, "second"),
+            (8, "third"),
+            (10, "fourth"),
+        ];
+        assert_eq!(found, expected.map(|(line, text)| (line, text.to_string())));
     }
 }
