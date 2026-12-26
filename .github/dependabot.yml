@@ -9,3 +9,8 @@ updates:
       # One pull request for the routine updates; major versions come on their own.
       minor-and-patch:
         update-types: [minor, patch]
+  # The actions the workflows use, which are pinned to a commit.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
