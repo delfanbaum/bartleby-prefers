@@ -180,7 +180,8 @@ The project view is a table, or a grid of cards with each piece's description an
 - `e` opens the piece in your editor. When you quit it, a dialog shows the words you added and
   takes a new status (`tab` or a number) and a "next time" note. `enter` saves and `esc` skips
   both, as does quitting the editor with an error. `E` opens the notes file.
-- `p` previews the piece, laid out to read, without comments. `#` shows source line numbers,
+- `p` previews the piece, laid out to read, without comments. `ctrl-f`/`ctrl-b` move a page and
+  `ctrl-d`/`ctrl-u` half a page, as in Vim (in the notes view too). `#` shows source line numbers,
   `←`/`→` move between pieces and `esc` goes back.
 - `n` shows the notes and each piece's newest "next time" note beside the to-dos, including
   `TODO:` comments. `tab` switches sides, `space` ticks a to-do, `a` adds one, `o` adds a note,

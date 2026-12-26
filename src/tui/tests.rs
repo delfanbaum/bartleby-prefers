@@ -316,3 +316,29 @@ fn f_narrows_to_the_selected_piece_and_new_todos_are_about_it() {
     assert!(shown.contains("only The House"), "{shown}");
     assert!(shown.contains("Fix the stairs"), "{shown}");
 }
+
+#[test]
+fn vims_paging_keys_scroll_the_preview() {
+    let f = Fixture::new();
+    let mut app = f.project();
+    let file = app.project.as_ref().unwrap().project.pieces[0].path.clone();
+    let body: String = (1..=80).map(|n| format!("Line number {n}.\n\n")).collect();
+    fs::write(file, format!("= Long\n\n{body}")).unwrap();
+    keys(&mut app, "p");
+    screen(&mut app, 100, 24);
+    let ctrl = |app: &mut App, c: char| {
+        app.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL));
+        let Some(Screen::Preview(view)) = &app.screen else {
+            panic!("left the preview on ctrl-{c}");
+        };
+        (view.scroll, view.page)
+    };
+    let (down, page) = ctrl(&mut app, 'f');
+    assert_eq!(down, page - 1);
+    assert_eq!(ctrl(&mut app, 'd').0, down + page / 2);
+    assert_eq!(ctrl(&mut app, 'u').0, down);
+    assert_eq!(ctrl(&mut app, 'b').0, 0);
+    // `ctrl-e` isn't `e`.
+    ctrl(&mut app, 'e');
+    assert!(app.action.is_none());
+}

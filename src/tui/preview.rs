@@ -2,7 +2,7 @@
 
 use ansi_to_tui::IntoText;
 use ratatui::Frame;
-use ratatui::crossterm::event::{KeyCode, KeyEvent};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Stylize;
 use ratatui::text::{Line, Span, Text};
@@ -31,6 +31,18 @@ impl App {
         };
         // Drawing stops the scroll at the end of the text.
         let page = view.page.saturating_sub(1).max(1);
+        // Vim's paging keys. No other key does anything with `ctrl` held.
+        if key.modifiers.contains(KeyModifiers::CONTROL) {
+            let half = (view.page / 2).max(1);
+            match key.code {
+                KeyCode::Char('f') => view.scroll = view.scroll.saturating_add(page),
+                KeyCode::Char('b') => view.scroll = view.scroll.saturating_sub(page),
+                KeyCode::Char('d') => view.scroll = view.scroll.saturating_add(half),
+                KeyCode::Char('u') => view.scroll = view.scroll.saturating_sub(half),
+                _ => {}
+            }
+            return;
+        }
         match key.code {
             KeyCode::Char('q') => self.quit = true,
             KeyCode::Esc | KeyCode::Backspace | KeyCode::Char('p') => self.screen = None,
@@ -131,4 +143,4 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, pv: &ProjectView, view: &mut P
 }
 
 pub(super) const KEYS: &str =
-    "j/k scroll · space page · g/G ends · # line numbers · ←/→ piece · e edit · esc back";
+    "j/k scroll · ctrl-f/b page · # line numbers · ←/→ piece · e edit · esc back";

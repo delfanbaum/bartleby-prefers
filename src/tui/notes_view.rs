@@ -111,6 +111,25 @@ impl App {
         let page = view.page.saturating_sub(1).max(1);
         let last = view.shown().len().saturating_sub(1);
         let on_notes = view.focus == Pane::Notes;
+        // Vim's paging keys, in whichever pane has the focus. No other key does anything with
+        // `ctrl` held.
+        if key.modifiers.contains(KeyModifiers::CONTROL) {
+            let half = (view.page / 2).max(1);
+            let (by, down) = match key.code {
+                KeyCode::Char('f') => (page, true),
+                KeyCode::Char('b') => (page, false),
+                KeyCode::Char('d') => (half, true),
+                KeyCode::Char('u') => (half, false),
+                _ => return,
+            };
+            match (on_notes, down) {
+                (true, true) => view.scroll = view.scroll.saturating_add(by),
+                (true, false) => view.scroll = view.scroll.saturating_sub(by),
+                (false, true) => view.selected = view.selected.saturating_add(by).min(last),
+                (false, false) => view.selected = view.selected.saturating_sub(by),
+            }
+            return;
+        }
         match key.code {
             KeyCode::Char('q') => self.quit = true,
             KeyCode::Esc | KeyCode::Backspace | KeyCode::Char('n') => self.screen = None,
