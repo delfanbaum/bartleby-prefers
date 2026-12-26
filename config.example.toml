@@ -3,7 +3,8 @@
 #
 # DRAFT: bart doesn't read this file yet.
 #
-# Everything is optional, and each line shows the default unless it says "e.g.".
+# Everything is optional. Each commented line shows the default unless it says
+# "e.g.", and the lines that aren't commented are set to the defaults.
 # The command line wins over a project's _book.toml, which wins over this file.
 
 # --- You ----------------------------------------------------------------
@@ -31,9 +32,15 @@
 # What marks a to-do in a comment: `// TODO: ...`
 # todo_marker = "TODO:"
 
-# The project file bart looks for. Global or --manifest only, since bart has to
-# know it before it can read any project.
-# manifest = "_book.toml"
+# The names a project file can have. A folder holding any of them is a project.
+# If it holds more than one, the first listed here wins, and `bart init` creates
+# the first. Only this file (or --manifest) can set them, since bart has to know
+# them before it can read any project.
+manifests = ["_book.toml", "_project.toml"]
+
+# The statuses a piece can have, in order. A piece with none counts as the first.
+# A project with its own `statuses` uses those instead.
+statuses = ["drafting", "revision", "done"]
 
 # --- Builds --------------------------------------------------------------
 # The same table as [build] in _book.toml.
