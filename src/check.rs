@@ -232,7 +232,7 @@ fn unlisted_files(project: &Project) -> Vec<String> {
                 .extension()
                 .is_some_and(|ext| extensions.iter().any(|x| ext == *x))
         })
-        .filter(|name| !project.manifest.pieces.contains(name))
+        .filter(|name| !project.manifest.pieces.contains(name) && !project.format().ignores(name))
         .collect();
     names.sort();
     names

@@ -89,11 +89,14 @@ pub enum Command {
         /// Project word target
         #[arg(long)]
         target: Option<String>,
+        /// Source format: asciidoc or markdown
+        #[arg(long)]
+        format: Option<String>,
         /// Don't ask questions; use only what the flags give
         #[arg(short = 'y', long)]
         yes: bool,
     },
-    /// Make the current folder a project, listing its AsciiDoc files
+    /// Make the current folder a project, listing its AsciiDoc or Markdown files
     Init {
         /// Title for the manifest's [front] table
         #[arg(long)]
@@ -110,6 +113,9 @@ pub enum Command {
         /// Pieces to leave out of counts and builds (they stay listed)
         #[arg(long, value_name = "FILES", num_args = 1..)]
         exclude: Vec<String>,
+        /// Source format: asciidoc or markdown
+        #[arg(long)]
+        format: Option<String>,
         /// Don't ask questions; use only what the flags give
         #[arg(short = 'y', long)]
         yes: bool,
@@ -205,7 +211,7 @@ pub enum Command {
     /// Add a piece: create it, or list a file that's already there
     #[command(group(clap::ArgGroup::new("at").args(["to", "before", "after"])))]
     Add {
-        /// The file, new or existing. Without an extension it gets .adoc
+        /// The file, new or existing. Without an extension it gets the project's (.adoc or .md)
         file: String,
         /// The title of a new piece (default: made from the file name)
         #[arg(long)]
@@ -351,9 +357,10 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
             author,
             kind,
             target,
+            format,
             yes,
         } => {
-            let setup = setup(title, author, kind, target, &[])?;
+            let setup = setup(title, author, kind, target, format, &[])?;
             new_project(&mut out, &start.join(folder), folder, setup, *yes)
         }
         Command::Init {
@@ -362,9 +369,10 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
             kind,
             target,
             exclude,
+            format,
             yes,
         } => {
-            let setup = setup(title, author, kind, target, exclude)?;
+            let setup = setup(title, author, kind, target, format, exclude)?;
             initialize(&mut out, &start, setup, *yes)
         }
         Command::Check { json, no_input } => run_check(&mut out, &location, *json, *no_input),
@@ -601,6 +609,11 @@ fn show_config(out: &mut impl Write, location: &Location, create: bool) -> Resul
         source(global.view.is_some()),
     );
     row(
+        "format",
+        global.format.clone().unwrap_or_else(|| "asciidoc".into()),
+        source(global.format.is_some()),
+    );
+    row(
         "author",
         global.author.clone().unwrap_or_else(|| "(none)".into()),
         source(global.author.is_some()),
@@ -752,9 +765,17 @@ fn setup(
     author: &Option<String>,
     kind: &Option<String>,
     target: &Option<String>,
+    format: &Option<String>,
     exclude: &[String],
 ) -> Result<init::Setup> {
+    // Checked now, so that a mistake is reported before any questions.
+    let format = format
+        .as_deref()
+        .map(|name| crate::format::by_name(Some(name)).map(|f| f.name().to_string()))
+        .transpose()
+        .map_err(anyhow::Error::msg)?;
     Ok(init::Setup {
+        format,
         kind: kind
             .as_deref()
             .map(init::parse_type)
@@ -816,7 +837,7 @@ fn new_project(
     // Fail before asking anything if there can't be a project there.
     init::check_new(dir)?;
     ask_setup(out, &mut setup, yes)?;
-    init::create_project(dir, &setup)?;
+    let done = init::create_project(dir, &setup)?;
     let defaults = Manifest::default();
     let manifest = manifest_path(dir);
     writeln!(
@@ -824,7 +845,7 @@ fn new_project(
         "Created {} with {}, {}, {}/ and {}/.",
         shown.display(),
         manifest.file_name().unwrap_or_default().to_string_lossy(),
-        defaults.notes_file(),
+        done.notes_file,
         defaults.sketches_dir(),
         defaults.reference_dir()
     )?;
@@ -858,7 +879,7 @@ fn initialize(out: &mut impl Write, dir: &Path, mut setup: init::Setup, yes: boo
         writeln!(out, "  {piece}")?;
     }
     if done.created_notes {
-        writeln!(out, "Created {}.", Manifest::default().notes_file())?;
+        writeln!(out, "Created {}.", done.notes_file)?;
     }
     let added = done
         .scaffolded

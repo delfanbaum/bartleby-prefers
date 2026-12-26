@@ -112,10 +112,15 @@ pub trait Format: Send + Sync {
     /// The format's name as people write it.
     fn label(&self) -> &'static str;
 
-    /// Why `bart` can't change this format's files or build from them, if it can't. Everything
-    /// that would write checks this first.
-    fn read_only(&self) -> Option<&'static str> {
-        None
+    /// Whether project notes and builds are still to be written for this format. Both check
+    /// this first.
+    fn notes_and_builds_pending(&self) -> bool {
+        false
+    }
+
+    /// Whether a source file at the top of a project is something other than a piece.
+    fn ignores(&self, _name: &str) -> bool {
+        false
     }
 
     /// Things in a piece that are probably not what the writer meant.
@@ -148,8 +153,8 @@ pub trait Format: Send + Sync {
     fn read_metadata(&self, source: &str) -> Metadata;
 
     /// Returns `source` with one metadata key set. Only the metadata block changes; every other
-    /// byte is preserved.
-    fn set_metadata(&self, source: &str, key: MetaKey, value: &str) -> String;
+    /// byte is preserved. Fails rather than guess at a block it can't safely change.
+    fn set_metadata(&self, source: &str, key: MetaKey, value: &str) -> Result<String, String>;
 
     /// Returns `source` with every key in `keys` that isn't already in the metadata block added
     /// with no value. Keys already there are left as they are.
@@ -216,6 +221,13 @@ pub trait Format: Send + Sync {
 
 /// Every format there is.
 pub const ALL: [&dyn Format; 2] = [&asciidoc::AsciiDoc, &markdown::Markdown];
+
+/// Whether `name` has one of the format's extensions.
+pub fn is_source(format: &dyn Format, name: &str) -> bool {
+    Path::new(name)
+        .extension()
+        .is_some_and(|e| format.extensions().iter().any(|known| e == *known))
+}
 
 /// Looks up a format by its manifest name. `None` means the default (AsciiDoc).
 pub fn by_name(name: Option<&str>) -> Result<&'static dyn Format, String> {

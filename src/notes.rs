@@ -201,8 +201,8 @@ fn change(
     project: &Project,
     transform: impl FnOnce(&str) -> Result<String, String>,
 ) -> Result<WriteOutcome> {
-    if let Some(why) = project.format().read_only() {
-        bail!(why);
+    if project.format().notes_and_builds_pending() {
+        bail!("bart can't write notes in Markdown projects yet");
     }
     let name = project.manifest.notes_file();
     let path = project.root.join(name);

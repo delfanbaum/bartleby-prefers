@@ -17,6 +17,11 @@
 # The author `bart init` offers for a new project.
 # author = "A. Writer"           # e.g.
 
+# The format `bart new` and `bart init` start a project in: "asciidoc" or "markdown".
+# (`init` goes by the files already there, if there are any.) It doesn't change
+# existing projects: each one's own file says what it is.
+# format = "asciidoc"
+
 # --- Projects ------------------------------------------------------------
 # A project's own file can set the four after `manifests` too. `bart init` writes yours
 # into it, so a shared project reads the same for everyone.

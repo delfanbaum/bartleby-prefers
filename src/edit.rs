@@ -50,9 +50,6 @@ pub fn set_meta_scaffolded(
         .collect::<Result<Vec<_>, _>>()
         .map_err(WriteError::Transform)?;
     let fmt = project.format();
-    if let Some(why) = fmt.read_only() {
-        return Err(WriteError::Transform(why.to_string()));
-    }
     let path = project.pieces[index].path.clone();
     let outcome = update_file(&project.root, &path, |src| {
         let start = if scaffold {
@@ -60,9 +57,9 @@ pub fn set_meta_scaffolded(
         } else {
             src.to_string()
         };
-        Ok(changes
+        changes
             .iter()
-            .fold(start, |acc, (k, v)| fmt.set_metadata(&acc, *k, v)))
+            .try_fold(start, |acc, (k, v)| fmt.set_metadata(&acc, *k, v))
     })?;
     project.reload_piece(index);
     Ok(outcome)

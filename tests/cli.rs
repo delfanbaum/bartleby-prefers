@@ -1879,35 +1879,54 @@ fn new_refuses_without_leaving_anything_behind() {
 }
 
 #[test]
-fn a_markdown_project_can_be_read_but_not_changed() {
+fn a_markdown_folder_can_be_adopted_and_worked_in() {
     let f = Fixture::new();
     let dir = f.root.join("md");
     fs::create_dir(&dir).unwrap();
-    let manifest = "format = \"markdown\"\npieces = [\"01.md\"]\n";
-    fs::write(dir.join("_book.toml"), manifest).unwrap();
-    let piece = "---\nstatus: revision\n---\n\n# Rain\n\nIt fell.\n---\n\n<!-- TODO: more -->\n";
-    fs::write(dir.join("01.md"), piece).unwrap();
+    let prose = "# Rain\n\nIt fell.\n---\n\n<!-- TODO: more -->\n";
+    fs::write(dir.join("01.md"), prose).unwrap();
+    fs::write(dir.join("README.md"), "About.\n").unwrap();
+
+    f.bart(&dir).args(["init", "-y"]).assert().success();
+    let manifest = fs::read_to_string(dir.join("_book.toml")).unwrap();
+    assert!(manifest.contains("format = \"markdown\""), "{manifest}");
+    assert!(!manifest.contains("README"), "{manifest}");
+    assert!(dir.join("_notes.md").exists());
+    let piece = fs::read_to_string(dir.join("01.md")).unwrap();
+    let block = "---\nstatus:\ndescription:\ntarget:\n---\n\n";
+    assert_eq!(piece, format!("{block}{prose}"));
 
     f.bart(&dir)
-        .arg("list")
+        .args(["set", "01.md", "-s", "done", "-d", "The first: rain"])
         .assert()
-        .success()
-        .stdout(predicate::str::contains("Rain").and(predicate::str::contains("revision")));
+        .success();
+    let piece = fs::read_to_string(dir.join("01.md")).unwrap();
+    assert!(
+        piece.contains("status: done\ndescription: \"The first: rain\"\n"),
+        "{piece}"
+    );
+    assert!(piece.ends_with(prose));
+
+    f.bart(&dir).args(["add", "02-tide"]).assert().success();
+    assert!(
+        fs::read_to_string(dir.join("02-tide.md"))
+            .unwrap()
+            .ends_with("# Tide\n\n")
+    );
     f.bart(&dir)
         .arg("check")
         .assert()
         .stdout(predicate::str::contains(
             "makes the text above it a heading",
-        ));
+        ))
+        .stdout(predicate::str::contains("README").not());
     f.bart(&dir)
         .arg("todo")
         .assert()
         .success()
         .stdout(predicate::str::contains("more"));
     for args in [
-        &["set", "01.md", "-s", "done"][..],
-        &["add", "02"],
-        &["todo", "add", "x"],
+        &["todo", "add", "x"][..],
         &["note", "01.md", "x"],
         &["build"],
         &["outline"],
@@ -1918,6 +1937,36 @@ fn a_markdown_project_can_be_read_but_not_changed() {
             .failure()
             .stderr(predicate::str::contains("Markdown projects yet"));
     }
-    assert_eq!(fs::read_to_string(dir.join("01.md")).unwrap(), piece);
-    assert!(!dir.join("_notes.md").exists() && !dir.join("02.md").exists());
+}
+
+#[test]
+fn the_format_comes_from_the_flag_then_the_files_then_the_config() {
+    let f = Fixture::new();
+    fs::write(
+        f.config(),
+        "format = \"markdown\"\nnotes_file = \"_journal.adoc\"\n",
+    )
+    .unwrap();
+    let format_of = |name: &str| {
+        let manifest = fs::read_to_string(f.root.join(name).join("_book.toml")).unwrap();
+        manifest.contains("format = \"markdown\"")
+    };
+    // Nothing to go on but the config. A notes file named for AsciiDoc doesn't apply.
+    f.bart(&f.root)
+        .args(["new", "one", "-y"])
+        .assert()
+        .success();
+    assert!(format_of("one") && f.root.join("one/_notes.md").exists());
+    f.bart(&f.root)
+        .args(["new", "two", "-y", "--format", "asciidoc"])
+        .assert()
+        .success();
+    assert!(!format_of("two") && f.root.join("two/_journal.adoc").exists());
+
+    let three = f.root.join("three");
+    fs::create_dir(&three).unwrap();
+    fs::write(three.join("a.adoc"), "Words.\n").unwrap();
+    fs::write(three.join("README.md"), "About.\n").unwrap();
+    f.bart(&three).args(["init", "-y"]).assert().success();
+    assert!(!format_of("three"));
 }

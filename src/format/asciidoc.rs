@@ -95,8 +95,8 @@ impl Format for AsciiDoc {
         }
     }
 
-    fn set_metadata(&self, source: &str, key: MetaKey, value: &str) -> String {
-        set_attribute(source, key.name(), value)
+    fn set_metadata(&self, source: &str, key: MetaKey, value: &str) -> Result<String, String> {
+        Ok(set_attribute(source, key.name(), value))
     }
 
     fn scaffold_metadata(&self, source: &str, keys: &[MetaKey]) -> String {
@@ -621,7 +621,7 @@ mod tests {
     use super::*;
 
     fn set(src: &str, key: MetaKey, value: &str) -> String {
-        AsciiDoc.set_metadata(src, key, value)
+        AsciiDoc.set_metadata(src, key, value).unwrap()
     }
 
     fn read(src: &str) -> Metadata {
@@ -869,7 +869,9 @@ mod tests {
             ":toc:\n[dedication]\n",
         ] {
             let source = format!("{above}= Dedication\n\nFor Sam.\n");
-            let set = AsciiDoc.set_metadata(&source, MetaKey::Status, "done");
+            let set = AsciiDoc
+                .set_metadata(&source, MetaKey::Status, "done")
+                .unwrap();
             assert_eq!(
                 set,
                 format!("{above}= Dedication\n:status: done\n\nFor Sam.\n")
@@ -882,7 +884,9 @@ mod tests {
     fn a_heading_after_a_block_is_not_a_title() {
         let source = "[quote]\n____\nHope.\n____\n\n= Later\n";
         assert_eq!(
-            AsciiDoc.set_metadata(source, MetaKey::Status, "done"),
+            AsciiDoc
+                .set_metadata(source, MetaKey::Status, "done")
+                .unwrap(),
             format!(":status: done\n\n{source}")
         );
     }
@@ -891,7 +895,9 @@ mod tests {
     fn an_entry_written_above_the_title_is_replaced_in_place() {
         let source = ":status: done\n\n[dedication]\n= Dedication\n";
         assert_eq!(
-            AsciiDoc.set_metadata(source, MetaKey::Status, "revision"),
+            AsciiDoc
+                .set_metadata(source, MetaKey::Status, "revision")
+                .unwrap(),
             source.replace("done", "revision")
         );
     }

@@ -103,13 +103,15 @@ pub fn notes_file_in(dir: &Path) -> String {
 
 impl Manifest {
     pub fn notes_file(&self) -> &str {
+        // An unknown format is reported when the project loads.
+        let format = format::by_name(self.format.as_deref()).unwrap_or(format::ALL[0]);
         let own = self.names.notes_file.as_deref();
-        own.or(settings::get().notes_file.as_deref())
-            .unwrap_or_else(|| {
-                // An unknown format is reported when the project loads.
-                let format = format::by_name(self.format.as_deref()).unwrap_or(format::ALL[0]);
-                format.notes_file()
-            })
+        // Your own name for it applies to projects in the format it's written in.
+        own.or(settings::get()
+            .notes_file
+            .as_deref()
+            .filter(|name| format::is_source(format, name)))
+            .unwrap_or_else(|| format.notes_file())
     }
 
     pub fn sketches_dir(&self) -> &str {

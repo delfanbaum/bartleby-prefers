@@ -53,6 +53,10 @@ bart reorder <piece> --before <other>   # or --after <other>, or --to 3
 bart rename <piece> <new-name>          # or into a folder: part-one/
 ```
 
+Projects are AsciiDoc or Markdown. `init` goes by the files it finds; `--format` or `format` in
+your config settles it otherwise. Markdown support is partway: project notes, builds and previews
+aren't there yet.
+
 `new` creates the folder (or uses an empty one) with a `_book.toml`, a notes file and
 `sketches/` and `reference/`, and asks the same questions as `init`.
 

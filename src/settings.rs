@@ -43,6 +43,8 @@ pub struct Settings {
     pub editor: Option<String>,
     pub view: Option<View>,
     pub author: Option<String>,
+    /// The format new projects start in, by name.
+    pub format: Option<String>,
     pub statuses: Option<Statuses>,
     pub manifests: Option<Vec<String>>,
     pub notes_file: Option<String>,
@@ -204,6 +206,10 @@ pub fn parse(source: &str) -> Result<Settings> {
         author: text(root, "author")?,
         ..Settings::default()
     };
+    settings.format = text(root, "format")?
+        .map(|name| format::by_name(Some(&name)).map(|f| f.name().to_string()))
+        .transpose()
+        .map_err(|m| anyhow!("`format`: {m}"))?;
     settings.view = match text(root, "view")?.as_deref() {
         None => None,
         Some("table") => Some(View::Table),
@@ -231,7 +237,15 @@ pub fn parse(source: &str) -> Result<Settings> {
             &mut settings.warnings,
         );
     }
-    let mut known = vec!["editor", "view", "author", "statuses", "manifests", "build"];
+    let mut known = vec![
+        "editor",
+        "view",
+        "author",
+        "format",
+        "statuses",
+        "manifests",
+        "build",
+    ];
     known.extend(NAME_KEYS);
     unknown(root, "", &known, &mut settings.warnings);
     Ok(settings)

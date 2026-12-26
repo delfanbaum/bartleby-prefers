@@ -8,7 +8,7 @@ use anyhow::{Context, Result, bail};
 use toml_edit::{Array, DocumentMut, Table, value};
 
 use crate::edit;
-use crate::format;
+use crate::format::{self, Format};
 use crate::history;
 use crate::manifest::{Manifest, manifest_path};
 use crate::project::Project;
@@ -62,6 +62,8 @@ pub struct Setup {
     /// Project word target.
     pub target: Option<u64>,
     pub front: Front,
+    /// The source format's name. Unset, the files already there decide, then the config.
+    pub format: Option<String>,
     /// Pieces to list under `exclude`: left out of counts and builds, but still listed.
     pub exclude: Vec<String>,
 }
@@ -102,6 +104,8 @@ pub struct Initialized {
     pub pieces: Vec<String>,
     /// Pieces listed under `exclude`.
     pub excluded: usize,
+    /// The notes file's name.
+    pub notes_file: String,
     /// False when a notes file was already there and was left alone.
     pub created_notes: bool,
     /// What happened to each piece when its metadata entries were scaffolded, in piece order.
@@ -121,7 +125,7 @@ pub fn check(dir: &Path, setup: &Setup) -> Result<()> {
             inner.display()
         );
     }
-    excluded_pieces(&find_pieces(dir)?, setup)?;
+    excluded_pieces(&find_pieces(dir, format_for(dir, setup)?)?, setup)?;
     Ok(())
 }
 
@@ -164,7 +168,7 @@ pub fn create_project(dir: &Path, setup: &Setup) -> Result<Initialized> {
         fs::create_dir_all(&path).with_context(|| format!("cannot create {}", path.display()))
     };
     folder("")?;
-    let defaults = Manifest::default();
+    let defaults = manifest_for(format_for(dir, setup)?);
     folder(defaults.sketches_dir())?;
     folder(defaults.reference_dir())?;
     init(dir, setup)
@@ -192,23 +196,52 @@ fn excluded_pieces(pieces: &[String], setup: &Setup) -> Result<Vec<String>> {
     Ok(excluded)
 }
 
-/// Writes a manifest for the AsciiDoc files at the top of `dir`, and a notes file if there
+/// The format of a new project at `dir`: the one asked for, else whichever most of the files
+/// there are in, else the config's, else AsciiDoc.
+pub fn format_for(dir: &Path, setup: &Setup) -> Result<&'static dyn Format> {
+    let named = |name: Option<&str>| format::by_name(name).map_err(anyhow::Error::msg);
+    if let Some(name) = &setup.format {
+        return named(Some(name));
+    }
+    let preferred = named(settings::get().format.as_deref())?;
+    if !dir.is_dir() {
+        return Ok(preferred);
+    }
+    let mut best = (preferred, find_pieces(dir, preferred)?);
+    for other in format::ALL {
+        // A README says nothing about what the work is written in.
+        let mut found = find_pieces(dir, other)?;
+        found.retain(|name| !name.to_ascii_lowercase().starts_with("readme."));
+        let known = best
+            .1
+            .iter()
+            .filter(|name| !name.to_ascii_lowercase().starts_with("readme."))
+            .count();
+        if found.len() > known {
+            best = (other, found);
+        }
+    }
+    Ok(best.0)
+}
+
+/// Writes a manifest for the source files at the top of `dir`, and a notes file if there
 /// isn't one. Never overwrites anything.
 pub fn init(dir: &Path, setup: &Setup) -> Result<Initialized> {
     check(dir, setup)?;
-    let pieces = find_pieces(dir)?;
+    let format = format_for(dir, setup)?;
+    let pieces = find_pieces(dir, format)?;
     let excluded = excluded_pieces(&pieces, setup)?;
 
-    let notes_name = Manifest::default().notes_file().to_string();
+    let notes_name = manifest_for(format).notes_file().to_string();
     let notes = dir.join(&notes_name);
     let created_notes = !notes.exists();
     if created_notes {
-        create(&notes, format::ALL[0].notes_template())?;
+        create(&notes, format.notes_template())?;
     }
     // Last, so that a failure above leaves no half-made project behind.
     create(
         &manifest_path(dir),
-        &manifest_text(&pieces, &excluded, setup),
+        &manifest_text(format, &pieces, &excluded, setup),
     )?;
 
     // Give every piece (excluded ones too) empty status, description and target entries to
@@ -226,39 +259,54 @@ pub fn init(dir: &Path, setup: &Setup) -> Result<Initialized> {
     Ok(Initialized {
         pieces,
         excluded: excluded.len(),
+        notes_file: notes_name,
         created_notes,
         scaffolded,
     })
 }
 
-/// AsciiDoc files directly in `dir`, in filename order. Names starting with `_` or `.` and
-/// `bart`'s own side files are not pieces.
-fn find_pieces(dir: &Path) -> Result<Vec<String>> {
+/// A new project's manifest, as far as its names go.
+fn manifest_for(format: &dyn Format) -> Manifest {
+    Manifest {
+        format: Some(format.name().to_string()),
+        ..Manifest::default()
+    }
+}
+
+/// The format's files directly in `dir`, in filename order. Names starting with `_` or `.`,
+/// `bart`'s own side files and the notes file are not pieces.
+fn find_pieces(dir: &Path, format: &dyn Format) -> Result<Vec<String>> {
     let side_marker = format!(".{SIDE_FILE_MARKER}.");
+    let notes = manifest_for(format).notes_file().to_string();
     let mut pieces = Vec::new();
     for entry in fs::read_dir(dir).with_context(|| format!("cannot read {}", dir.display()))? {
         let path = entry?.path();
-        let is_source = path
+        let has_extension = path
             .extension()
-            .is_some_and(|e| format::ALL[0].extensions().iter().any(|known| e == *known));
-        if !is_source || !path.is_file() {
+            .is_some_and(|e| format.extensions().iter().any(|known| e == *known));
+        if !has_extension || !path.is_file() {
             continue;
         }
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
             bail!("{} has a name that is not valid UTF-8", path.display());
         };
-        let notes = Manifest::default();
-        if name.starts_with(['_', '.']) || name.contains(&side_marker) || name == notes.notes_file()
-        {
+        if name.starts_with(['_', '.']) || name.contains(&side_marker) || name == notes {
             continue;
         }
-        pieces.push(name.to_string());
+        if !format.ignores(name) {
+            pieces.push(name.to_string());
+        }
     }
     pieces.sort();
     Ok(pieces)
 }
 
-fn manifest_text(pieces: &[String], excluded: &[String], setup: &Setup) -> String {
+fn manifest_text(
+    format: &dyn Format,
+    pieces: &[String],
+    excluded: &[String],
+    setup: &Setup,
+) -> String {
     let front = &setup.front;
     let mut list: Array = pieces.iter().map(String::as_str).collect();
     // One piece per line, so reordering by hand is easy.
@@ -270,6 +318,10 @@ fn manifest_text(pieces: &[String], excluded: &[String], setup: &Setup) -> Strin
 
     let mut doc = DocumentMut::new();
     doc["type"] = value(setup.kind.unwrap_or("generic"));
+    // AsciiDoc is what a manifest with no `format` means.
+    if format.name() != format::ALL[0].name() {
+        doc["format"] = value(format.name());
+    }
     if let Some(target) = setup.target {
         doc["target"] = value(i64::try_from(target).unwrap_or(i64::MAX));
     }
@@ -290,6 +342,10 @@ fn manifest_text(pieces: &[String], excluded: &[String], setup: &Setup) -> Strin
         ("reference_dir", &global.reference_dir),
         ("todo_marker", &global.todo_marker),
     ] {
+        // A notes file named for another format doesn't go in.
+        let mine = mine
+            .as_ref()
+            .filter(|name| key != "notes_file" || format::is_source(format, name));
         if let Some(mine) = mine {
             doc[key] = value(mine.as_str());
         }

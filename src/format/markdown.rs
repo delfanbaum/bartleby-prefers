@@ -1,7 +1,7 @@
 //! Markdown: front matter, then a CommonMark body.
 //!
-//! Only reading is built. `read_only` keeps everything that would change a file away from the
-//! methods that would do it.
+//! Pieces can be read and written. Project notes and builds aren't built yet, and
+//! `notes_and_builds_pending` keeps both away from the methods that would do them.
 //!
 //! The front matter is split off here and never given to the parser. `pulldown-cmark`'s own
 //! option for it can take the text between two `---` scene breaks for metadata and drop it.
@@ -17,7 +17,7 @@ use crate::config::OutputFormat;
 
 pub struct Markdown;
 
-const NOT_YET: &str = "bart can't change or build Markdown projects yet";
+const NOT_YET: &str = "bart can't do that for Markdown projects yet";
 
 impl Format for Markdown {
     fn name(&self) -> &'static str {
@@ -28,8 +28,15 @@ impl Format for Markdown {
         "Markdown"
     }
 
-    fn read_only(&self) -> Option<&'static str> {
-        Some(NOT_YET)
+    fn notes_and_builds_pending(&self) -> bool {
+        true
+    }
+
+    /// A `README.md` is about the folder, not part of the work.
+    fn ignores(&self, name: &str) -> bool {
+        Path::new(name)
+            .file_stem()
+            .is_some_and(|stem| stem.eq_ignore_ascii_case("readme"))
     }
 
     fn notes_file(&self) -> &'static str {
@@ -66,16 +73,26 @@ impl Format for Markdown {
         }
     }
 
-    fn set_metadata(&self, source: &str, _key: MetaKey, _value: &str) -> String {
-        source.to_string()
+    fn set_metadata(&self, source: &str, key: MetaKey, value: &str) -> Result<String, String> {
+        set(source, key, value)
     }
 
-    fn scaffold_metadata(&self, source: &str, _keys: &[MetaKey]) -> String {
-        source.to_string()
+    fn scaffold_metadata(&self, source: &str, keys: &[MetaKey]) -> String {
+        let mut out = source.to_string();
+        for &key in keys {
+            let there = split(&out).0.is_some_and(|f| f.get(key.name()).is_some());
+            // A file whose front matter can't be read is left as it is.
+            if !there && let Ok(added) = set(&out, key, "") {
+                out = added;
+            }
+        }
+        out
     }
 
     fn new_piece(&self, title: &str) -> String {
-        format!("# {title}\n")
+        let header = self.scaffold_metadata("", &MetaKey::ALL);
+        // The blank line at the end is ready for the first words.
+        format!("{header}# {title}\n\n")
     }
 
     fn notes(&self, source: &str) -> Vec<String> {
@@ -252,7 +269,7 @@ impl FrontMatter<'_> {
                 .rev()
                 .filter_map(yaml_entry)
                 .find(|(k, _)| *k == key)
-                .map(|(_, v)| yaml_value(v)),
+                .map(|(_, v)| scalar(v).0),
             FrontMatter::Toml(doc) => {
                 let item = doc.get(key)?;
                 match item.as_str() {
@@ -274,24 +291,164 @@ fn yaml_entry(line: &str) -> Option<(&str, &str)> {
     (named && (value.is_empty() || value.starts_with([' ', '\t']))).then_some((key, value.trim()))
 }
 
-/// A plain or quoted scalar. Anything more YAML can do is left as written.
-fn yaml_value(written: &str) -> String {
-    if let Some(inner) = written.strip_prefix('"').and_then(|v| v.strip_suffix('"')) {
-        return inner.replace("\\\"", "\"").replace("\\\\", "\\");
-    }
-    if let Some(inner) = written
-        .strip_prefix('\'')
-        .and_then(|v| v.strip_suffix('\''))
-    {
-        return inner.replace("''", "'");
+/// A plain or quoted scalar, and what follows it on its line: space and a comment. Anything more
+/// YAML can do is left as written.
+fn scalar(written: &str) -> (String, &str) {
+    let quote = written.chars().next().filter(|c| matches!(c, '"' | '\''));
+    if let Some(quote) = quote {
+        let mut value = String::new();
+        let mut chars = written.char_indices().skip(1).peekable();
+        while let Some((at, c)) = chars.next() {
+            if c == '\\' && quote == '"' {
+                value.extend(chars.next().map(|(_, c)| c));
+            } else if c != quote {
+                value.push(c);
+            } else if quote == '\'' && chars.next_if(|(_, c)| *c == '\'').is_some() {
+                value.push('\'');
+            } else {
+                return (value, &written[at + 1..]);
+            }
+        }
     }
     if written.starts_with('#') {
-        return String::new();
+        return (String::new(), written);
     }
-    written
-        .split_once(" #")
-        .map_or(written, |(value, _)| value.trim_end())
-        .to_string()
+    let end = written.find(" #").map_or(written.len(), |at| {
+        written[..at].trim_end_matches([' ', '\t']).len()
+    });
+    (written[..end].to_string(), &written[end..])
+}
+
+/// `value` as YAML, quoted if written plain it would mean something else.
+fn yaml(key: MetaKey, value: &str) -> String {
+    let reserved = ["true", "false", "null", "yes", "no", "on", "off"];
+    let plain = value == value.trim()
+        && value.starts_with(char::is_alphanumeric)
+        && !value.contains(": ")
+        && !value.contains(" #")
+        && !value.ends_with(':')
+        && !reserved.iter().any(|r| value.eq_ignore_ascii_case(r))
+        && (key == MetaKey::Target || value.parse::<f64>().is_err());
+    if plain || value.is_empty() {
+        value.to_string()
+    } else {
+        let escaped = value.replace('\\', "\\\\").replace('"', "\\\"");
+        format!("\"{escaped}\"")
+    }
+}
+
+/// `source` with one metadata key set, by changing or adding that line of the front matter.
+fn set(source: &str, key: MetaKey, value: &str) -> Result<String, String> {
+    let name = key.name();
+    if value.contains(['\n', '\r']) {
+        return Err(format!("the {name} has to be one line"));
+    }
+    let (front, body) = split(source);
+    let bom = source.len() - source.trim_start_matches('\u{feff}').len();
+    let first = source[bom..]
+        .split_inclusive('\n')
+        .next()
+        .unwrap_or_default();
+    let newline = if first.ends_with("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let toml = first.trim_end() == "+++";
+    let written = match (toml, value.parse::<i64>()) {
+        (true, Ok(number)) if key == MetaKey::Target => number.to_string(),
+        (true, _) => toml_edit::value(value).to_string().trim().to_string(),
+        (false, _) => yaml(key, value),
+    };
+    let entry = |tail: &str| match (toml, written.is_empty()) {
+        (true, _) => format!("{name} = {written}{tail}"),
+        (false, true) => format!("{name}:{tail}"),
+        (false, false) => format!("{name}: {written}{tail}"),
+    };
+
+    let out = if front.is_none() {
+        // Something that looks like front matter but can't be read mustn't get a second block.
+        let meant = first.trim_end() == "---"
+            && source[bom + first.len()..]
+                .lines()
+                .next()
+                .and_then(yaml_entry)
+                .is_some_and(|(k, _)| k == "title" || MetaKey::ALL.iter().any(|m| m.name() == k));
+        if toml || meant {
+            return Err("the front matter at the top can't be read; fix it by hand".to_string());
+        }
+        let rest = &source[bom..];
+        format!(
+            "{}---{newline}{}{newline}---{newline}{newline}{rest}",
+            &source[..bom],
+            entry("")
+        )
+    } else {
+        let start = bom + first.len();
+        // The closing line is the last one before the body.
+        let closing = source[..body].trim_end_matches(['\n', '\r']).rfind('\n');
+        let end = closing.map_or(start, |at| at + 1).max(start);
+        let mut lines = Vec::new();
+        let mut at = start;
+        for line in source[start..end].split_inclusive('\n') {
+            lines.push((at, line.trim_end_matches(['\n', '\r'])));
+            at += line.len();
+        }
+        let is_key = |line: &str| {
+            if toml {
+                line.strip_prefix(name)
+                    .is_some_and(|rest| rest.trim_start().starts_with('='))
+            } else {
+                yaml_entry(line).is_some_and(|(k, _)| k == name)
+            }
+        };
+        // Only the top of a TOML block: what follows a `[table]` belongs to the table.
+        let top = if toml {
+            lines
+                .iter()
+                .position(|(_, l)| l.starts_with('['))
+                .unwrap_or(lines.len())
+        } else {
+            lines.len()
+        };
+        match lines[..top].iter().rposition(|(_, l)| is_key(l)) {
+            Some(i) => {
+                let (at, line) = lines[i];
+                let old = line.split_once(if toml { '=' } else { ':' });
+                let old = old.map_or("", |(_, v)| v.trim());
+                let spread = old.starts_with(['|', '>'])
+                    || old.starts_with("\"\"\"")
+                    || old.starts_with("'''")
+                    || !toml
+                        && lines.get(i + 1).is_some_and(|(_, next)| {
+                            !next.trim().is_empty()
+                                && (next.starts_with([' ', '\t']) || next.starts_with("- "))
+                        });
+                if spread {
+                    return Err(format!(
+                        "`{name}` is written over several lines; edit it by hand"
+                    ));
+                }
+                let tail = scalar(old).1;
+                let space = if tail.starts_with('#') { " " } else { "" };
+                let new = entry(&format!("{space}{tail}"));
+                format!("{}{new}{}", &source[..at], &source[at + line.len()..])
+            }
+            None => {
+                let at = lines.get(top).map_or(end, |(at, _)| *at);
+                format!("{}{}{newline}{}", &source[..at], entry(""), &source[at..])
+            }
+        }
+    };
+
+    // Better to say no than to write something that reads back differently.
+    let reads_back = split(&out).0.and_then(|f| f.get(name)).as_deref() == Some(value);
+    if !reads_back || !out.ends_with(&source[body..]) {
+        return Err(format!(
+            "bart can't set `{name}` safely here; edit the front matter by hand"
+        ));
+    }
+    Ok(out)
 }
 
 /// The front matter, if the file starts with any, and where the body begins.
@@ -422,6 +579,74 @@ mod tests {
             let analysis = Markdown.analyze(Path::new("p.md"), source).unwrap();
             assert_eq!(analysis.title.as_deref(), Some("The House"));
             assert_eq!(analysis.words, 4);
+        }
+    }
+
+    fn set_to(source: &str, key: MetaKey, value: &str) -> String {
+        Markdown.set_metadata(source, key, value).unwrap()
+    }
+
+    #[test]
+    fn setting_a_value_changes_only_its_line() {
+        let source = "---\r\ntitle: T\r\nstatus: drafting # for now\r\ntags:\r\n  - a\r\n---\r\n\r\nProse.\r\n";
+        assert_eq!(
+            set_to(source, MetaKey::Status, "done"),
+            source.replace("drafting", "done")
+        );
+        assert_eq!(
+            set_to(source, MetaKey::Target, "900"),
+            source.replace("  - a\r\n", "  - a\r\ntarget: 900\r\n")
+        );
+        let toml = "+++\nstatus = 'drafting' # for now\n[extra]\nstatus = 1\n+++\nProse.";
+        assert_eq!(
+            set_to(toml, MetaKey::Status, "done"),
+            toml.replace("'drafting'", "\"done\"")
+        );
+        assert_eq!(
+            set_to(toml, MetaKey::Target, "900"),
+            toml.replace("[extra]", "target = 900\n[extra]")
+        );
+    }
+
+    #[test]
+    fn awkward_values_read_back_as_written() {
+        for value in [
+            "yes",
+            "1984",
+            "a: b # c",
+            "\"quoted\" \\ back",
+            "- dash",
+            "it's",
+        ] {
+            for source in ["# T\n", "---\ndescription: old\n---\n", "+++\n+++\n"] {
+                let out = set_to(source, MetaKey::Description, value);
+                let read = Markdown.read_metadata(&out).description;
+                assert_eq!(read.as_deref(), Some(value), "{out}");
+            }
+        }
+    }
+
+    #[test]
+    fn front_matter_is_added_above_a_leading_scene_break() {
+        let source = "---\n\nProse.\n";
+        let out = set_to(source, MetaKey::Status, "done");
+        assert_eq!(out, format!("---\nstatus: done\n---\n\n{source}"));
+        assert_eq!(
+            Markdown.new_piece("Rain"),
+            "---\nstatus:\ndescription:\ntarget:\n---\n\n# Rain\n\n"
+        );
+    }
+
+    #[test]
+    fn what_cannot_be_changed_safely_is_refused() {
+        for source in [
+            "---\nstatus: done\nProse, never closed.\n",
+            "+++\nstatus = \n+++\n",
+            "---\ndescription: |\n  Two\n  lines\n---\n",
+            "---\ndescription: one\n  and more\n---\n",
+        ] {
+            let result = Markdown.set_metadata(source, MetaKey::Description, "new");
+            assert!(result.is_err(), "{source:?} -> {result:?}");
         }
     }
 
