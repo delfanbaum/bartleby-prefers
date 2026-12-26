@@ -1,0 +1,43 @@
+# bart's global config: ~/.config/bart/config.toml
+# (or $XDG_CONFIG_HOME/bart/config.toml)
+#
+# DRAFT: bart doesn't read this file yet.
+#
+# Everything is optional, and each line shows the default unless it says "e.g.".
+# The command line wins over a project's _book.toml, which wins over this file.
+
+# --- You ----------------------------------------------------------------
+
+# The editor, as you'd type it. Unset, bart uses $VISUAL, then $EDITOR.
+# Only this file can set it: a project can't choose what runs on your machine.
+# editor = "nvim"                # e.g. "emacs -nw", "emacsclient -t", "code --wait"
+
+# How the TUI shows a project when it opens: "table" or "cards".
+# view = "table"
+
+# The author `bart init` offers for a new project.
+# author = "A. Writer"           # e.g.
+
+# --- How projects are laid out ------------------------------------------
+# A project's _book.toml can override these. `bart init` writes the ones you've
+# changed into it, so a shared project reads the same for everyone.
+
+# The notes file in each project.
+# notes_file = "_notes.adoc"
+
+# Where `bart remove --sketch` moves a file.
+# sketches_dir = "sketches"
+
+# What marks a to-do in a comment: `// TODO: ...`
+# todo_marker = "TODO:"
+
+# The project file bart looks for. Global or --manifest only, since bart has to
+# know it before it can read any project.
+# manifest = "_book.toml"
+
+# --- Builds --------------------------------------------------------------
+# The same table as [build] in _book.toml.
+
+[build]
+# format = "html"                # or "docx"
+# output = "build"
