@@ -108,6 +108,27 @@ pub struct TodoMarker {
 pub trait Format: Send + Sync {
     fn name(&self) -> &'static str;
 
+    /// The format's name as people write it.
+    fn label(&self) -> &'static str;
+
+    /// What a project's notes file is called unless the config says otherwise.
+    fn notes_file(&self) -> &'static str;
+
+    /// The contents of a new notes file.
+    fn notes_template(&self) -> &'static str;
+
+    /// The targets of the files `source` includes, as written. A format without includes has
+    /// none.
+    fn includes(&self, source: &str) -> Vec<String>;
+
+    /// Returns `source` with each include target that `replace` gives a new one for changed.
+    /// Every other byte is preserved.
+    fn retarget_includes(
+        &self,
+        source: &str,
+        replace: &mut dyn FnMut(&str) -> Option<String>,
+    ) -> String;
+
     /// File extensions (without the dot) recognized as source files.
     fn extensions(&self) -> &'static [&'static str];
 
@@ -180,6 +201,9 @@ pub trait Format: Send + Sync {
     /// A title found without a full parse, for when `analyze` fails.
     fn quick_title(&self, source: &str) -> Option<String>;
 }
+
+/// Every format there is.
+pub const ALL: [&dyn Format; 1] = [&asciidoc::AsciiDoc];
 
 /// Looks up a format by its manifest name. `None` means the default (AsciiDoc).
 pub fn by_name(name: Option<&str>) -> Result<&'static dyn Format, String> {

@@ -8,6 +8,7 @@ use anyhow::{Context, Result, bail};
 use toml_edit::{Array, DocumentMut, Table, value};
 
 use crate::edit;
+use crate::format;
 use crate::history;
 use crate::manifest::{Manifest, manifest_path};
 use crate::project::Project;
@@ -15,11 +16,6 @@ use crate::settings;
 use crate::status::Statuses;
 use crate::workspace::{self, Location};
 use crate::write::{SIDE_FILE_MARKER, WriteOutcome};
-
-/// The default project-notes file. Not yet configurable (FR-J1).
-pub const NOTES_NAME: &str = "_notes.adoc";
-
-pub(crate) const NOTES_TEMPLATE: &str = "= Project notes\n\n== Notes\n\n== To-dos\n";
 
 /// The project types `init` offers. The first is not special; `generic` is the default.
 pub const TYPES: [&str; 5] = [
@@ -207,7 +203,7 @@ pub fn init(dir: &Path, setup: &Setup) -> Result<Initialized> {
     let notes = dir.join(&notes_name);
     let created_notes = !notes.exists();
     if created_notes {
-        create(&notes, NOTES_TEMPLATE)?;
+        create(&notes, format::ALL[0].notes_template())?;
     }
     // Last, so that a failure above leaves no half-made project behind.
     create(
@@ -242,10 +238,10 @@ fn find_pieces(dir: &Path) -> Result<Vec<String>> {
     let mut pieces = Vec::new();
     for entry in fs::read_dir(dir).with_context(|| format!("cannot read {}", dir.display()))? {
         let path = entry?.path();
-        let is_asciidoc = path
+        let is_source = path
             .extension()
-            .is_some_and(|e| e == "adoc" || e == "asciidoc");
-        if !is_asciidoc || !path.is_file() {
+            .is_some_and(|e| format::ALL[0].extensions().iter().any(|known| e == *known));
+        if !is_source || !path.is_file() {
             continue;
         }
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {

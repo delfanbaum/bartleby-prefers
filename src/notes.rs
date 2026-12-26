@@ -10,7 +10,6 @@ use anyhow::{Context, Result, bail};
 use serde::Serialize;
 
 use crate::diff::normalize;
-use crate::init::NOTES_TEMPLATE;
 use crate::project::{Piece, Project};
 use crate::write::{WriteOutcome, update_file};
 
@@ -183,10 +182,10 @@ pub fn report(project: &Project) -> Result<Report> {
                     }),
             );
             let folder = path.parent().unwrap_or(&root);
-            let included: Vec<_> = source
-                .lines()
-                .filter_map(|l| l.strip_prefix("include::")?.split_once('['))
-                .map(|(target, _)| folder.join(target))
+            let included: Vec<_> = format
+                .includes(&source)
+                .iter()
+                .map(|target| folder.join(target))
                 .collect();
             queue.extend(included.into_iter().rev());
         }
@@ -205,7 +204,7 @@ fn change(
     let name = project.manifest.notes_file();
     let path = project.root.join(name);
     match OpenOptions::new().write(true).create_new(true).open(&path) {
-        Ok(mut file) => file.write_all(NOTES_TEMPLATE.as_bytes())?,
+        Ok(mut file) => file.write_all(project.format().notes_template().as_bytes())?,
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
         Err(e) => return Err(e).with_context(|| format!("cannot create {name}")),
     }

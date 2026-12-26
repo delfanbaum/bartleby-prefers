@@ -54,7 +54,7 @@ pub fn add(
     if created {
         // `bart add notes.txt` shouldn't make `notes.txt.adoc` beside the file that was meant.
         if cwd.join(target).is_file() {
-            bail!("{target} is not an AsciiDoc file");
+            bail!("{target} is not an {} file", format.label());
         }
         if let Some(lock) = find_editor_lock(&path) {
             bail!(

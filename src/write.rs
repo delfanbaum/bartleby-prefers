@@ -368,7 +368,7 @@ fn is_unmodified(swap: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::init::NOTES_NAME;
+    const NOTES_NAME: &str = "_notes.adoc";
 
     #[test]
     fn side_file_keeps_extension() {

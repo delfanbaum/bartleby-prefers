@@ -151,7 +151,8 @@ fn render_and_write(
     // The combined document lives in a temp folder, so it never lands among the pieces. The folder
     // goes inside the output folder because WASI has no system temp folder.
     let scratch = tempfile::tempdir_in(&dir).context("cannot make a temporary folder")?;
-    let origin = scratch.path().join("combined.adoc");
+    let extension = project.format().extensions()[0];
+    let origin = scratch.path().join(format!("combined.{extension}"));
     let Rendered { bytes, warnings } = project
         .format()
         .render(&origin, text, config.format, title_page)

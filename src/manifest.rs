@@ -9,7 +9,7 @@ use jiff::civil::Date;
 use toml_edit::{Array, DocumentMut, Item, Value, value};
 
 use crate::config::{BuildConfig, OutputFormat};
-use crate::init::NOTES_NAME;
+use crate::format;
 use crate::settings::{self, Names};
 use crate::status::Statuses;
 
@@ -105,7 +105,11 @@ impl Manifest {
     pub fn notes_file(&self) -> &str {
         let own = self.names.notes_file.as_deref();
         own.or(settings::get().notes_file.as_deref())
-            .unwrap_or(NOTES_NAME)
+            .unwrap_or_else(|| {
+                // An unknown format is reported when the project loads.
+                let format = format::by_name(self.format.as_deref()).unwrap_or(format::ALL[0]);
+                format.notes_file()
+            })
     }
 
     pub fn sketches_dir(&self) -> &str {

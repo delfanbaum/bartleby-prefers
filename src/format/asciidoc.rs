@@ -36,6 +36,43 @@ impl Format for AsciiDoc {
         "asciidoc"
     }
 
+    fn label(&self) -> &'static str {
+        "AsciiDoc"
+    }
+
+    fn notes_file(&self) -> &'static str {
+        "_notes.adoc"
+    }
+
+    fn notes_template(&self) -> &'static str {
+        "= Project notes\n\n== Notes\n\n== To-dos\n"
+    }
+
+    fn includes(&self, source: &str) -> Vec<String> {
+        source
+            .lines()
+            .filter_map(include_target)
+            .map(|(target, _)| target.to_string())
+            .collect()
+    }
+
+    fn retarget_includes(
+        &self,
+        source: &str,
+        replace: &mut dyn FnMut(&str) -> Option<String>,
+    ) -> String {
+        source
+            .split_inclusive('\n')
+            .map(|line| {
+                include_target(line)
+                    .and_then(|(target, rest)| {
+                        Some(format!("include::{}[{rest}", replace(target)?))
+                    })
+                    .unwrap_or_else(|| line.to_string())
+            })
+            .collect()
+    }
+
     fn extensions(&self) -> &'static [&'static str] {
         &["adoc", "asciidoc"]
     }
@@ -537,6 +574,11 @@ fn set_attribute(source: &str, name: &str, value: &str) -> String {
         out.push_str(source);
     }
     out
+}
+
+/// The target of an `include::` line, and what follows its `[`.
+fn include_target(line: &str) -> Option<(&str, &str)> {
+    line.strip_prefix("include::")?.split_once('[')
 }
 
 /// The first title or heading outside delimited blocks, for pieces the parser rejects.

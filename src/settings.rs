@@ -11,6 +11,7 @@ use anyhow::{Context, Result, anyhow};
 use toml_edit::{DocumentMut, TableLike};
 
 use crate::config::{BuildConfig, OutputFormat};
+use crate::format;
 use crate::status::Statuses;
 
 /// What `bart config --init` writes.
@@ -145,9 +146,12 @@ pub(crate) fn layout(table: &dyn TableLike) -> Result<Names> {
         todo_marker: text(table, "todo_marker")?,
     };
     if let Some(name) = &names.notes_file {
-        let source = Path::new(name)
-            .extension()
-            .is_some_and(|e| e == "adoc" || e == "asciidoc");
+        let source = Path::new(name).extension().is_some_and(|e| {
+            format::ALL
+                .iter()
+                .flat_map(|f| f.extensions())
+                .any(|known| e == *known)
+        });
         if name.contains(['/', '\\']) || name.starts_with('.') || !source {
             return Err(anyhow!(
                 "`notes_file` must be a file name ending in .adoc, like _notes.adoc"

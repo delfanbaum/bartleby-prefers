@@ -11,6 +11,7 @@ use anyhow::{Context, Result, bail};
 
 use crate::add::piece_path;
 use crate::diff::normalize;
+use crate::format::Format;
 use crate::history;
 use crate::manifest::{manifest_path, manifests_in, renamed, without_piece};
 use crate::notes;
@@ -113,12 +114,10 @@ pub fn included_by(project: &Project, file: &str) -> Vec<String> {
         .filter(|p| {
             let folder = p.path.parent().unwrap_or(&project.root);
             fs::read_to_string(&p.path).is_ok_and(|text| {
-                text.lines().any(|line| {
-                    line.strip_prefix("include::")
-                        .and_then(|l| l.split_once('['))
-                        .and_then(|(target, _)| normalize(&folder.join(target)))
-                        .is_some_and(|found| found == wanted)
-                })
+                let targets = project.format().includes(&text);
+                targets
+                    .iter()
+                    .any(|target| normalize(&folder.join(target)).is_some_and(|f| f == wanted))
             })
         })
         .map(|p| p.file.clone())
@@ -155,6 +154,7 @@ fn relocate(
             Err(e) => return Err(e).with_context(|| format!("cannot read {shown}")),
         };
         let mut after = retarget(
+            project.format(),
             &text,
             &Move {
                 from,
@@ -283,7 +283,13 @@ struct Move<'a> {
 }
 
 /// Returns `text` with its include targets still pointing where they did. Only targets change.
-fn retarget(text: &str, mv: &Move, warnings: &mut Vec<String>, shown: &str) -> String {
+fn retarget(
+    format: &dyn Format,
+    text: &str,
+    mv: &Move,
+    warnings: &mut Vec<String>,
+    shown: &str,
+) -> String {
     let is_piece = mv.file == mv.from;
     let old_dir = mv.file.parent().unwrap_or(mv.file);
     let new_dir = if is_piece {
@@ -292,44 +298,34 @@ fn retarget(text: &str, mv: &Move, warnings: &mut Vec<String>, shown: &str) -> S
         old_dir
     };
     let old_name = mv.from.file_name().unwrap_or_default().to_string_lossy();
-    text.split_inclusive('\n')
-        .map(|line| {
-            let Some((target, rest)) = line
-                .strip_prefix("include::")
-                .and_then(|l| l.split_once('['))
-            else {
-                return line.to_string();
-            };
-            if target.contains("://") {
-                return line.to_string();
+    format.retarget_includes(text, &mut |target| {
+        if target.contains("://") {
+            return None;
+        }
+        if target.contains('{') {
+            // Attributes aren't resolved here.
+            if target.ends_with(&*old_name) || (is_piece && mv.moved_folder) {
+                warnings.push(format!("{shown}: check `include::{target}[]` by hand"));
             }
-            if target.contains('{') {
-                // Attributes aren't resolved here.
-                if target.ends_with(&*old_name) || (is_piece && mv.moved_folder) {
-                    warnings.push(format!("{shown}: check `include::{target}[]` by hand"));
-                }
-                return line.to_string();
-            }
-            let Some(found) = normalize(&old_dir.join(target)) else {
-                return line.to_string();
-            };
-            let points_at_piece = found == mv.from;
-            if !(points_at_piece || is_piece && mv.moved_folder) {
-                return line.to_string();
-            }
-            let wanted = if points_at_piece { mv.to } else { &found };
-            let new_target = if Path::new(target).is_absolute() {
-                wanted.to_path_buf()
-            } else {
-                relative_from(new_dir, wanted)
-            };
-            let mut new_target = new_target.to_string_lossy().replace('\\', "/");
-            if target.starts_with("./") && !new_target.starts_with("../") {
-                new_target.insert_str(0, "./");
-            }
-            format!("include::{new_target}[{rest}")
-        })
-        .collect()
+            return None;
+        }
+        let found = normalize(&old_dir.join(target))?;
+        let points_at_piece = found == mv.from;
+        if !(points_at_piece || is_piece && mv.moved_folder) {
+            return None;
+        }
+        let wanted = if points_at_piece { mv.to } else { &found };
+        let new_target = if Path::new(target).is_absolute() {
+            wanted.to_path_buf()
+        } else {
+            relative_from(new_dir, wanted)
+        };
+        let mut new_target = new_target.to_string_lossy().replace('\\', "/");
+        if target.starts_with("./") && !new_target.starts_with("../") {
+            new_target.insert_str(0, "./");
+        }
+        Some(new_target)
+    })
 }
 
 /// The path that leads from the folder `dir` to `path`. Both are absolute and normalized.
@@ -381,6 +377,7 @@ fn relative(root: &Path, path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::format::asciidoc::AsciiDoc;
 
     fn run(text: &str, from: &str, to: &str, file: &str) -> (String, Vec<String>) {
         let mut warnings = Vec::new();
@@ -391,7 +388,7 @@ mod tests {
             file,
             moved_folder: from.parent() != to.parent(),
         };
-        (retarget(text, &mv, &mut warnings, "x"), warnings)
+        (retarget(&AsciiDoc, text, &mv, &mut warnings, "x"), warnings)
     }
 
     #[test]
