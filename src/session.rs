@@ -7,7 +7,7 @@ use crate::edit;
 use crate::format::MetaKey;
 use crate::history;
 use crate::project::{Project, ProjectError};
-use crate::write::{WriteError, WriteOutcome};
+use crate::write::WriteOutcome;
 
 /// A piece that is about to be edited.
 #[derive(Debug)]
@@ -84,7 +84,7 @@ pub fn wrap_up(
     index: usize,
     status: Option<&str>,
     note: Option<&str>,
-) -> Result<Vec<(WriteOutcome, &'static str)>, WriteError> {
+) -> anyhow::Result<Vec<(WriteOutcome, &'static str)>> {
     let mut done = Vec::new();
     if let Some(status) = status.filter(|s| *s != project.pieces[index].status) {
         let outcome = edit::set_meta(project, index, &[(MetaKey::Status, status)])?;

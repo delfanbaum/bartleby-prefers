@@ -1,6 +1,7 @@
-//! Project notes and to-dos: the notes file, plus the `// TODO:` comments in the pieces.
+//! Project notes, to-dos and "next time" notes: the notes file, plus the `// TODO:` comments in
+//! the pieces.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::Path;
@@ -10,7 +11,7 @@ use serde::Serialize;
 
 use crate::diff::normalize;
 use crate::init::{NOTES_NAME, NOTES_TEMPLATE};
-use crate::project::Project;
+use crate::project::{Piece, Project};
 use crate::write::{WriteOutcome, update_file};
 
 /// A to-do from either place.
@@ -68,33 +69,53 @@ fn entry_named<'a>(pieces: &'a [String], name: &str) -> Option<&'a str> {
     }
 }
 
-/// Returns the notes file's text with to-dos naming `old` naming `new` instead.
+/// Returns the notes file's text with to-dos and next time entries naming `old` naming `new` instead.
 pub fn retarget_todos(project: &Project, text: &str, old: &str, new: &str) -> String {
-    let lines: HashSet<usize> = project
-        .format()
-        .project_notes(text)
+    let parsed = project.format().project_notes(text);
+    // Each entry's line, and what comes before the name on it: the box, or the bullet.
+    let lines: HashMap<usize, &str> = parsed
         .todos
         .iter()
-        .map(|t| t.line)
+        .map(|t| (t.line, "] "))
+        .chain(parsed.next.iter().map(|n| (n.line, " ")))
         .collect();
     text.split_inclusive('\n')
         .enumerate()
         .map(|(i, line)| {
-            if !lines.contains(&(i + 1)) {
-                return line.to_string();
-            }
-            // The name follows the box.
-            let Some((head, tail)) = line.split_once("] ") else {
+            let Some(before) = lines.get(&(i + 1)) else {
                 return line.to_string();
             };
+            let indent = line.len() - line.trim_start().len();
+            let Some(at) = line[indent..].find(before) else {
+                return line.to_string();
+            };
+            let (head, tail) = line.split_at(indent + at + before.len());
             match tail.trim_start().split_once(": ") {
                 Some((name, rest)) if entry_named(&project.manifest.pieces, name) == Some(old) => {
-                    format!("{head}] {new}: {rest}")
+                    format!("{head}{new}: {rest}")
                 }
                 _ => line.to_string(),
             }
         })
         .collect()
+}
+
+/// Adds to each piece the notes file's next time entries about it. They are newer than any
+/// comments in the piece, so the last of them is the piece's current note.
+pub(crate) fn attach_next_notes(project: &Project, pieces: &mut [Piece]) {
+    // A notes file that can't be read is for `check` to report.
+    let Ok(text) = read_notes_file(project) else {
+        return;
+    };
+    for entry in project.format().project_notes(&text).next {
+        let (Some(file), note) = split_piece(project, &entry.text) else {
+            continue;
+        };
+        if let Some(piece) = pieces.iter_mut().find(|p| p.file == file) {
+            piece.notes.push(note);
+            piece.next_note = piece.notes.last().cloned();
+        }
+    }
 }
 
 fn read_notes_file(project: &Project) -> Result<String> {
@@ -189,6 +210,15 @@ pub fn add_note(project: &Project, note: &str) -> Result<WriteOutcome> {
         bail!("the note is empty");
     }
     change(project, |src| project.format().add_project_note(src, note))
+}
+
+/// Adds a "next time" note about `piece`, a manifest entry.
+pub fn add_next_note(project: &Project, piece: &str, note: &str) -> Result<WriteOutcome> {
+    change(project, |src| {
+        project
+            .format()
+            .add_next_note(src, &format!("{piece}: {note}"))
+    })
 }
 
 /// Adds an open to-do, about `piece` (a manifest entry) if given.

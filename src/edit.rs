@@ -1,6 +1,9 @@
 //! Changes to pieces. Every change goes through `write::update_file`.
 
+use anyhow::{Result as AnyResult, bail};
+
 use crate::format::MetaKey;
+use crate::notes;
 use crate::manifest::{MANIFEST_NAME, Place, reordered, with_excluded, without_piece};
 use crate::project::Project;
 use crate::status::Statuses;
@@ -62,13 +65,14 @@ pub fn set_meta_scaffolded(
     Ok(outcome)
 }
 
-/// Adds a "next time" note to the end of piece `index`, then reloads that piece. Line breaks
+/// Adds a "next time" note about piece `index` to the project notes file, then
+/// reloads that piece. Line breaks
 /// in `note` become spaces.
 pub fn add_note(
     project: &mut Project,
     index: usize,
     note: &str,
-) -> Result<WriteOutcome, WriteError> {
+) -> AnyResult<WriteOutcome> {
     let note = note
         .lines()
         .map(str::trim)
@@ -76,11 +80,10 @@ pub fn add_note(
         .collect::<Vec<_>>()
         .join(" ");
     if note.is_empty() {
-        return Err(WriteError::Transform("the note is empty".to_string()));
+        bail!("the note is empty");
     }
-    let fmt = project.format();
-    let path = project.pieces[index].path.clone();
-    let outcome = update_file(&project.root, &path, |src| fmt.append_note(src, &note))?;
+    let file = project.pieces[index].file.clone();
+    let outcome = notes::add_next_note(project, &file, &note)?;
     project.reload_piece(index);
     Ok(outcome)
 }

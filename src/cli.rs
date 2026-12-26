@@ -1450,7 +1450,12 @@ fn note(
             eprintln!("{}", edit::describe(&outcome, "note"));
             std::process::exit(3);
         }
-        writeln!(out, "Added a note to {}", project.pieces[index].file)?;
+        writeln!(
+            out,
+            "Added a note about {} to {}",
+            project.pieces[index].file,
+            init::NOTES_NAME
+        )?;
         return Ok(());
     }
     let piece = &project.pieces[index];

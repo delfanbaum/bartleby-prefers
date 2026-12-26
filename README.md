@@ -231,17 +231,23 @@ deadline = 2027-06-01
 
 ### "Next time" notes
 
-`bart note <piece> "..."` adds a comment at the end of the piece:
+`bart note <piece> "..."` adds a line to the `== Next time` section of `_notes.adoc`, naming the
+piece:
 
 ```asciidoc
-// bart-next: check what Mara already knows
-// bart-next: the letters need a date
+== Next time
+
+* 02-the-house.adoc: check what Mara already knows
+* 02-the-house.adoc: the letters need a date
 ```
 
-The last one is the current note: `bart list` shows it, as does the TUI for the selected piece.
-`bart note <piece>` prints them all, oldest first. `bart` never removes a note, so prune them by
-hand when you like, or write your own: any line starting `// bart-next:` outside a code or
-comment block counts. Notes are comments, so they are never counted or built.
+The last one for a piece is its current note: `bart list` shows it, as does the TUI. `bart note
+<piece>` prints them all, oldest first. `bart` never removes a note, so prune them by hand when
+you like, or write your own. The piece itself is never changed. To mark an exact spot in a piece,
+write a `// TODO:` comment there.
+
+Notes used to be `// bart-next:` comments at the end of a piece. Those are still read, as older
+than any in `_notes.adoc`.
 
 ### Adding pieces
 
@@ -272,7 +278,8 @@ references (`xref:`), image paths and includes from outside the project are not 
 
 ### Project notes and to-dos
 
-Each project has a `_notes.adoc` with two sections:
+Each project has a `_notes.adoc` with sections for notes and to-dos (and one for "next time"
+notes, above):
 
 ```asciidoc
 = Project notes

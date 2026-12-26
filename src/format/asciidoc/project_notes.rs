@@ -1,13 +1,14 @@
-//! The project notes file (`== Notes` and `== To-dos` sections) and inline `// TODO:` markers.
+//! The project notes file (`== Notes`, `== To-dos` and `== Next time` sections) and inline `// TODO:` markers.
 //!
 //! Like the rest of the AsciiDoc editing, this works line by line, so that a change touches
 //! only the lines it has to.
 
 use super::{content, is_blank, is_line_comment, plain_lines, split_lines, terminator};
-use crate::format::{ProjectNotes, Todo, TodoMarker};
+use crate::format::{NextNote, ProjectNotes, Todo, TodoMarker};
 
 const NOTES_HEADING: &str = "Notes";
 const TODOS_HEADING: &str = "To-dos";
+const NEXT_HEADING: &str = "Next time";
 const TODO_MARKER: &str = "// TODO:";
 
 /// The lines of a section: its heading, and one past its last line.
@@ -57,6 +58,47 @@ fn is_list_item(line: &str) -> bool {
         || line.starts_with(". ")
 }
 
+/// The text of a `* text` or `- text` item.
+fn bullet_item(line: &str) -> Option<&str> {
+    let line = content(line).trim_start();
+    let stars = line.trim_start_matches('*');
+    let rest = if stars.len() < line.len() {
+        stars
+    } else {
+        line.strip_prefix('-')?
+    };
+    Some(rest.strip_prefix(' ')?.trim())
+}
+
+/// The items of the section `title` that `item` accepts: what it makes of the first line, the
+/// whole text, and the line number.
+fn items<'a, T>(
+    lines: &[&'a str],
+    title: &str,
+    item: impl Fn(&'a str) -> Option<(T, &'a str)>,
+) -> Vec<(T, String, usize)> {
+    let Some(section) = find_section(lines, title) else {
+        return Vec::new();
+    };
+    plain_lines(lines)
+        .0
+        .into_iter()
+        .filter(|&i| i > section.heading && i < section.end)
+        .filter_map(|i| {
+            let (kind, first) = item(lines[i])?;
+            let mut text = first.to_string();
+            for more in lines[i + 1..section.end]
+                .iter()
+                .take_while(|l| continues_item(l))
+            {
+                text.push(' ');
+                text.push_str(content(more).trim());
+            }
+            Some((kind, text, i + 1))
+        })
+        .collect()
+}
+
 /// Whether `line` carries on the text of the list item above it.
 fn continues_item(line: &str) -> bool {
     let text = content(line).trim();
@@ -73,31 +115,15 @@ pub(super) fn read(source: &str) -> ProjectNotes {
     let notes = find_section(&lines, NOTES_HEADING)
         .map(|s| lines[s.heading + 1..s.end].concat().trim().to_string())
         .unwrap_or_default();
-    let mut todos = Vec::new();
-    if let Some(section) = find_section(&lines, TODOS_HEADING) {
-        for i in plain_lines(&lines).0 {
-            if i <= section.heading || i >= section.end {
-                continue;
-            }
-            let Some((done, first)) = checklist_item(lines[i]) else {
-                continue;
-            };
-            let mut text = first.to_string();
-            for more in lines[i + 1..section.end]
-                .iter()
-                .take_while(|l| continues_item(l))
-            {
-                text.push(' ');
-                text.push_str(content(more).trim());
-            }
-            todos.push(Todo {
-                done,
-                text,
-                line: i + 1,
-            });
-        }
-    }
-    ProjectNotes { notes, todos }
+    let todos = items(&lines, TODOS_HEADING, checklist_item)
+        .into_iter()
+        .map(|(done, text, line)| Todo { done, text, line })
+        .collect();
+    let next = items(&lines, NEXT_HEADING, |l| Some(((), bullet_item(l)?)))
+        .into_iter()
+        .map(|((), text, line)| NextNote { text, line })
+        .collect();
+    ProjectNotes { notes, todos, next }
 }
 
 pub(super) fn todo_markers(source: &str) -> Vec<TodoMarker> {
@@ -192,6 +218,10 @@ pub(super) fn add_todo(source: &str, text: &str) -> Result<String, String> {
     append_to_section(source, TODOS_HEADING, &[&format!("* [ ] {text}")])
 }
 
+pub(super) fn add_next_note(source: &str, entry: &str) -> Result<String, String> {
+    append_to_section(source, NEXT_HEADING, &[&format!("* {entry}")])
+}
+
 /// Checks the box of the item on `line` (from 1).
 pub(super) fn complete_todo(source: &str, line: usize) -> String {
     split_lines(source)
@@ -268,6 +298,18 @@ mod tests {
         );
         let done = complete_todo(src, todos[0].line);
         assert_eq!(done, src.replace("* [ ] one", "* [x] one"));
+    }
+
+    #[test]
+    fn next_time_entries_get_their_own_section() {
+        let one = add_next_note(EMPTY, "a.adoc: first").unwrap();
+        assert_eq!(one, format!("{EMPTY}\n== Next time\n\n* a.adoc: first\n"));
+        let two = add_next_note(&one, "a.adoc: second").unwrap();
+        assert_eq!(two, format!("{one}* a.adoc: second\n"));
+        let read = read(&two);
+        let texts: Vec<_> = read.next.iter().map(|n| n.text.as_str()).collect();
+        assert_eq!(texts, ["a.adoc: first", "a.adoc: second"]);
+        assert!(read.todos.is_empty());
     }
 
     #[test]

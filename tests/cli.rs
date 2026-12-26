@@ -1135,15 +1135,14 @@ fn a_project_can_have_its_own_statuses() {
 }
 
 #[test]
-fn note_appends_to_the_piece_and_shows_the_history() {
+fn notes_for_next_time_go_in_the_notes_file_and_leave_the_piece_alone() {
     let f = Fixture::new();
     let piece = f.novel().join("01-arrival.adoc");
-    let before = fs::read_to_string(&piece).unwrap();
-    f.bart(&f.novel())
-        .args(["note", "01-arrival.adoc"])
-        .assert()
-        .success()
-        .stdout(predicate::str::contains("No notes"));
+    // A comment from before notes moved to the notes file.
+    let before = fs::read_to_string(&piece).unwrap() + "\n// bart-next: an old one\n";
+    fs::write(&piece, &before).unwrap();
+    let list = f.json(&f.novel(), &["list"]);
+    assert_eq!(list["pieces"][0]["next_note"], "an old one");
 
     f.bart(&f.novel())
         .args(["note", "01-arrival.adoc", "date the", "letters"])
@@ -1153,58 +1152,47 @@ fn note_appends_to_the_piece_and_shows_the_history() {
         .args(["note", "01-arrival.adoc", "then the boat"])
         .assert()
         .success();
-    let after = fs::read_to_string(&piece).unwrap();
-    assert!(after.starts_with(&before));
-    assert!(after.ends_with("// bart-next: date the letters\n// bart-next: then the boat\n"));
+    assert_eq!(fs::read_to_string(&piece).unwrap(), before);
+    let notes = fs::read_to_string(f.novel().join("_notes.adoc")).unwrap();
+    assert!(notes.ends_with(
+        "== Next time\n\n* 01-arrival.adoc: date the letters\n* 01-arrival.adoc: then the boat\n"
+    ));
 
     let history = f.json(&f.novel(), &["note", "01-arrival.adoc"]);
-    assert_eq!(history["notes"][0], "date the letters");
-    assert_eq!(history["notes"][1], "then the boat");
+    assert_eq!(
+        history["notes"],
+        serde_json::json!(["an old one", "date the letters", "then the boat"])
+    );
     let list = f.json(&f.novel(), &["list"]);
     assert_eq!(list["pieces"][0]["next_note"], "then the boat");
+
+    // Renaming the piece keeps its notes.
     f.bart(&f.novel())
-        .arg("list")
+        .args(["rename", "01-arrival.adoc", "01-landing"])
         .assert()
-        .success()
-        .stdout(predicate::str::contains("then the boat"));
+        .success();
+    let list = f.json(&f.novel(), &["list"]);
+    assert_eq!(list["pieces"][0]["next_note"], "then the boat");
 
     f.bart(&f.novel())
-        .args(["note", "01-arrival.adoc", "  "])
+        .args(["note", "01-landing.adoc", "  "])
         .assert()
         .failure();
 }
 
 #[test]
-fn note_writes_a_side_file_when_the_piece_is_open() {
+fn note_writes_a_side_file_when_the_notes_file_is_open() {
     let f = Fixture::new();
-    let piece = f.novel().join("01-arrival.adoc");
-    let before = fs::read_to_string(&piece).unwrap();
-    fs::write(f.novel().join(".01-arrival.adoc.swp"), "").unwrap();
+    let notes = f.novel().join("_notes.adoc");
+    let before = fs::read_to_string(&notes).unwrap();
+    fs::write(f.novel().join("._notes.adoc.swp"), "").unwrap();
     f.bart(&f.novel())
         .args(["note", "01-arrival.adoc", "later"])
         .assert()
         .code(3);
-    assert_eq!(fs::read_to_string(&piece).unwrap(), before);
-    let side = fs::read_to_string(f.novel().join("01-arrival.bart.swap.adoc")).unwrap();
-    assert!(side.ends_with("// bart-next: later\n"));
-
-    // A second change leaves the first one waiting.
-    f.bart(&f.novel())
-        .args(["note", "01-arrival.adoc", "later still"])
-        .assert()
-        .code(3)
-        .stderr(predicate::str::contains("01-arrival.bart.swap.2.adoc"));
-    let first = fs::read_to_string(f.novel().join("01-arrival.bart.swap.adoc")).unwrap();
-    assert_eq!(first, side);
-    let second = fs::read_to_string(f.novel().join("01-arrival.bart.swap.2.adoc")).unwrap();
-    assert!(second.ends_with("// bart-next: later still\n"));
-    f.bart(&f.novel())
-        .arg("check")
-        .assert()
-        .code(1)
-        .stdout(predicate::str::contains(
-            "01-arrival.bart.swap.2.adoc: left over",
-        ));
+    assert_eq!(fs::read_to_string(&notes).unwrap(), before);
+    let side = fs::read_to_string(f.novel().join("_notes.bart.swap.adoc")).unwrap();
+    assert!(side.ends_with("* 01-arrival.adoc: later\n"));
 }
 
 #[test]

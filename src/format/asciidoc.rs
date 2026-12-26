@@ -82,40 +82,7 @@ impl Format for AsciiDoc {
     }
 
     fn notes(&self, source: &str) -> Vec<String> {
-        scan_notes(&split_lines(source)).notes
-    }
-
-    fn append_note(&self, source: &str, note: &str) -> Result<String, String> {
-        let lines = split_lines(source);
-        if let Some(line) = scan_notes(&lines).open_block {
-            // A comment there would be part of the block, and could end up in a build.
-            return Err(format!(
-                "the block opened on line {line} is never closed, so a note at the end would be \
-                 inside it"
-            ));
-        }
-        let newline = match lines.first().map(|l| terminator(l)) {
-            Some("\r\n") => "\r\n",
-            _ => "\n",
-        };
-        let ends_with_newline = source.ends_with('\n');
-        let mut out = source.to_string();
-        if let Some(last) = lines.last() {
-            if !ends_with_newline {
-                out.push_str(newline);
-            }
-            // Notes stack; the first one is set off from the text by a blank line.
-            if !is_blank(last) && parse_note(last).is_none() {
-                out.push_str(newline);
-            }
-        }
-        out.push_str(NOTE_MARKER);
-        out.push(' ');
-        out.push_str(note);
-        if ends_with_newline || source.is_empty() {
-            out.push_str(newline);
-        }
-        Ok(out)
+        scan_notes(&split_lines(source))
     }
 
     fn project_notes(&self, source: &str) -> ProjectNotes {
@@ -124,6 +91,10 @@ impl Format for AsciiDoc {
 
     fn add_project_note(&self, source: &str, note: &str) -> Result<String, String> {
         project_notes::add_note(source, note)
+    }
+
+    fn add_next_note(&self, source: &str, entry: &str) -> Result<String, String> {
+        project_notes::add_next_note(source, entry)
     }
 
     fn add_todo(&self, source: &str, text: &str) -> Result<String, String> {
@@ -255,12 +226,6 @@ fn opens_verbatim_block(line: &str) -> bool {
     ['-', '.', '+', '/'].into_iter().any(repeated) || line.starts_with("```")
 }
 
-struct Notes {
-    notes: Vec<String>,
-    /// The line (from 1) of a verbatim block still open at the end of the file.
-    open_block: Option<usize>,
-}
-
 /// The indexes of the lines that are outside verbatim blocks (delimiters excluded), and the
 /// line (from 1) of a block still open at the end.
 fn plain_lines(lines: &[&str]) -> (Vec<usize>, Option<usize>) {
@@ -287,14 +252,13 @@ fn plain_lines(lines: &[&str]) -> (Vec<usize>, Option<usize>) {
 }
 
 /// Finds the notes. A marker inside a verbatim block is text, not a note.
-fn scan_notes(lines: &[&str]) -> Notes {
-    let (plain, open_block) = plain_lines(lines);
-    let notes = plain
+fn scan_notes(lines: &[&str]) -> Vec<String> {
+    plain_lines(lines)
+        .0
         .into_iter()
         .filter_map(|i| parse_note(lines[i]).filter(|n| !n.is_empty()))
         .map(str::to_string)
-        .collect();
-    Notes { notes, open_block }
+        .collect()
 }
 
 /// The text of a title, or `None` if it is empty.
@@ -864,31 +828,6 @@ mod tests {
         );
     }
 
-    fn note(source: &str, text: &str) -> String {
-        AsciiDoc.append_note(source, text).unwrap()
-    }
-
-    #[test]
-    fn notes_stack_at_the_end_and_change_nothing_else() {
-        let src = "= T\n\nBody.\n";
-        let one = note(src, "first");
-        assert_eq!(one, "= T\n\nBody.\n\n// bart-next: first\n");
-        let two = note(&one, "second");
-        assert_eq!(two, format!("{one}// bart-next: second\n"));
-        assert_eq!(AsciiDoc.notes(&two), ["first", "second"]);
-    }
-
-    #[test]
-    fn notes_keep_line_endings_and_a_missing_final_newline() {
-        assert_eq!(note("Body.", "x"), "Body.\n\n// bart-next: x");
-        assert_eq!(
-            note("Body.\r\nMore.\r\n", "x"),
-            "Body.\r\nMore.\r\n\r\n// bart-next: x\r\n"
-        );
-        assert_eq!(note("Body.\n\n", "x"), "Body.\n\n// bart-next: x\n");
-        assert_eq!(note("", "x"), "// bart-next: x\n");
-    }
-
     #[test]
     fn markers_inside_verbatim_blocks_are_not_notes() {
         let src = "----\n// bart-next: code\n----\n\n```sh\n// bart-next: fenced\n```\n\n\
@@ -897,16 +836,10 @@ mod tests {
     }
 
     #[test]
-    fn no_note_goes_into_an_unclosed_block() {
-        let err = AsciiDoc.append_note("Text.\n\n----\ncode\n", "x");
-        assert!(err.unwrap_err().contains("line 3"));
-    }
-
-    #[test]
     fn notes_are_neither_counted_nor_built() {
         for body in ["Some words.", "* one\n* two", "[quote]\n____\nSaid.\n____"] {
             let src = format!("= T\n\n{body}\n");
-            let noted = note(&note(&src, "many more words here"), "and more");
+            let noted = format!("{src}\n// bart-next: many more words here\n// bart-next: and more\n");
             let path = Path::new("piece.adoc");
             let words = |s: &str| AsciiDoc.analyze(path, s).unwrap().words;
             assert_eq!(words(&noted), words(&src), "{body}");

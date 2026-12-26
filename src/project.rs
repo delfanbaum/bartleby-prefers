@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use crate::notes;
 use crate::format::{self, Format};
 use crate::manifest::{MANIFEST_NAME, Manifest};
 use crate::status::Statuses;
@@ -146,7 +147,7 @@ impl Project {
     pub fn load(root: &Path) -> Result<Project, ProjectError> {
         let manifest = Manifest::load(&root.join(MANIFEST_NAME))?;
         let fmt = format::by_name(manifest.format.as_deref()).map_err(ProjectError::Format)?;
-        let pieces = manifest
+        let pieces: Vec<Piece> = manifest
             .pieces
             .iter()
             .map(|file| {
@@ -155,14 +156,18 @@ impl Project {
             })
             .collect();
         let title = manifest.title.clone().unwrap_or_else(|| folder_name(root));
-        Ok(Project {
+        let mut project = Project {
             root: root.to_path_buf(),
             title,
             kind: manifest.kind.clone(),
             target: manifest.target,
-            pieces,
+            pieces: Vec::new(),
             manifest,
-        })
+        };
+        let mut pieces = pieces;
+        notes::attach_next_notes(&project, &mut pieces);
+        project.pieces = pieces;
+        Ok(project)
     }
 
     pub fn format(&self) -> &'static dyn Format {
@@ -228,13 +233,15 @@ impl Project {
     pub fn reload_piece(&mut self, index: usize) {
         let fmt = self.format();
         let old = &self.pieces[index];
-        self.pieces[index] = load_piece(
+        let mut piece = load_piece(
             &self.root,
             &old.file.clone(),
             old.excluded,
             fmt,
             &self.manifest.statuses,
         );
+        notes::attach_next_notes(self, std::slice::from_mut(&mut piece));
+        self.pieces[index] = piece;
     }
 }
 

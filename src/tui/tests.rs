@@ -122,9 +122,11 @@ fn editing_asks_for_a_status_and_a_note() {
     assert!(app.modal.is_none());
     let piece = f.read("01-arrival.adoc");
     assert!(piece.contains(":status: done"), "{piece}");
+    assert!(!piece.contains("read it"), "{piece}");
+    let notes = f.read("_notes.adoc");
     assert!(
-        piece.ends_with("// bart-next: read it 2 times\n"),
-        "{piece}"
+        notes.ends_with("== Next time\n\n* 01-arrival.adoc: read it 2 times\n"),
+        "{notes}"
     );
 }
 

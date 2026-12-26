@@ -76,6 +76,16 @@ pub struct ProjectNotes {
     pub notes: String,
     /// The checklist items of the To-dos section, in order.
     pub todos: Vec<Todo>,
+    /// The list items of the Next time section, in order.
+    pub next: Vec<NextNote>,
+}
+
+/// One "next time" entry, as written: `piece.adoc: text`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NextNote {
+    pub text: String,
+    /// The line (from 1) holding its bullet.
+    pub line: usize,
 }
 
 /// One checklist item.
@@ -115,12 +125,9 @@ pub trait Format: Send + Sync {
     /// The contents of a new piece: its title and empty metadata entries.
     fn new_piece(&self, title: &str) -> String;
 
-    /// The piece's "next time" notes, oldest first.
+    /// The "next time" notes written as comments in the piece itself, oldest first. New notes go
+    /// in the project notes file, so these are only ever read.
     fn notes(&self, source: &str) -> Vec<String>;
-
-    /// Returns `source` with a "next time" note added at the end. Every byte already there is
-    /// preserved, and so is whether the file ends with a newline. `note` is a single line.
-    fn append_note(&self, source: &str, note: &str) -> Result<String, String>;
 
     /// Reads the project notes file.
     fn project_notes(&self, source: &str) -> ProjectNotes;
@@ -130,6 +137,9 @@ pub trait Format: Send + Sync {
 
     /// Returns the notes file with an open item added at the end of its To-dos section.
     fn add_todo(&self, source: &str, text: &str) -> Result<String, String>;
+
+    /// Returns the notes file with `entry` added at the end of its Next time section.
+    fn add_next_note(&self, source: &str, entry: &str) -> Result<String, String>;
 
     /// Returns the notes file with the item on `line` (from 1) checked off.
     fn complete_todo(&self, source: &str, line: usize) -> String;
