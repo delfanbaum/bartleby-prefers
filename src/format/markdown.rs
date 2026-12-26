@@ -1,7 +1,7 @@
 //! Markdown: front matter, then a CommonMark body.
 //!
-//! Pieces can be read and written. Project notes and builds aren't built yet, and
-//! `notes_and_builds_pending` keeps both away from the methods that would do them.
+//! Pieces and project notes can be read and written. Builds and previews aren't there yet, and
+//! `builds_pending` keeps building away from the methods that would do it.
 //!
 //! The front matter is split off here and never given to the parser. `pulldown-cmark`'s own
 //! option for it can take the text between two `---` scene breaks for metadata and drop it.
@@ -14,6 +14,8 @@ use toml_edit::DocumentMut;
 
 use super::{Analysis, BuildFront, Format, MetaKey, Metadata, ProjectNotes, Rendered, TodoMarker};
 use crate::config::OutputFormat;
+
+mod project_notes;
 
 pub struct Markdown;
 
@@ -28,7 +30,7 @@ impl Format for Markdown {
         "Markdown"
     }
 
-    fn notes_and_builds_pending(&self) -> bool {
+    fn builds_pending(&self) -> bool {
         true
     }
 
@@ -105,24 +107,24 @@ impl Format for Markdown {
             .collect()
     }
 
-    fn project_notes(&self, _source: &str) -> ProjectNotes {
-        ProjectNotes::default()
+    fn project_notes(&self, source: &str) -> ProjectNotes {
+        project_notes::read(source)
     }
 
-    fn add_project_note(&self, _source: &str, _note: &str) -> Result<String, String> {
-        Err(NOT_YET.to_string())
+    fn add_project_note(&self, source: &str, note: &str) -> Result<String, String> {
+        project_notes::add_note(source, note)
     }
 
-    fn add_todo(&self, _source: &str, _text: &str) -> Result<String, String> {
-        Err(NOT_YET.to_string())
+    fn add_todo(&self, source: &str, text: &str) -> Result<String, String> {
+        project_notes::add_todo(source, text)
     }
 
-    fn add_next_note(&self, _source: &str, _entry: &str) -> Result<String, String> {
-        Err(NOT_YET.to_string())
+    fn add_next_note(&self, source: &str, entry: &str) -> Result<String, String> {
+        project_notes::add_next_note(source, entry)
     }
 
-    fn complete_todo(&self, source: &str, _line: usize) -> String {
-        source.to_string()
+    fn complete_todo(&self, source: &str, line: usize) -> String {
+        project_notes::complete_todo(source, line)
     }
 
     fn todo_markers(&self, source: &str, marker: &str) -> Vec<TodoMarker> {

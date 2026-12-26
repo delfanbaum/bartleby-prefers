@@ -112,9 +112,8 @@ pub trait Format: Send + Sync {
     /// The format's name as people write it.
     fn label(&self) -> &'static str;
 
-    /// Whether project notes and builds are still to be written for this format. Both check
-    /// this first.
-    fn notes_and_builds_pending(&self) -> bool {
+    /// Whether builds are still to be written for this format. Building checks this first.
+    fn builds_pending(&self) -> bool {
         false
     }
 

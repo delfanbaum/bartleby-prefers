@@ -1926,11 +1926,23 @@ fn a_markdown_folder_can_be_adopted_and_worked_in() {
         .success()
         .stdout(predicate::str::contains("more"));
     for args in [
-        &["todo", "add", "x"][..],
-        &["note", "01.md", "x"],
-        &["build"],
-        &["outline"],
+        &["todo", "add", "check the tide", "--piece", "02-tide.md"][..],
+        &["notes", "A", "second", "thought"],
+        &["note", "01.md", "start at the door"],
+        &["todo", "done", "1"],
+        &["rename", "02-tide.md", "03-ebb"],
     ] {
+        f.bart(&dir).args(args).assert().success();
+    }
+    let notes = fs::read_to_string(dir.join("_notes.md")).unwrap();
+    for part in [
+        "## Notes\n\nA second thought\n",
+        "- [x] 03-ebb.md: check the tide",
+        "## Next time\n\n- 01.md: start at the door",
+    ] {
+        assert!(notes.contains(part), "{notes}");
+    }
+    for args in [&["build"][..], &["outline"]] {
         f.bart(&dir)
             .args(args)
             .assert()

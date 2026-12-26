@@ -35,7 +35,7 @@ pub struct BuildOutput {
 
 /// Builds the project. Pieces always come out in manifest order.
 pub fn build(project: &Project, request: &BuildRequest) -> Result<BuildOutput> {
-    if project.format().notes_and_builds_pending() {
+    if project.format().builds_pending() {
         anyhow::bail!("bart can't build Markdown projects yet");
     }
     // Pieces are combined with `include::`, and asciidocr can't resolve includes under WASI: it
@@ -80,7 +80,7 @@ pub fn build(project: &Project, request: &BuildRequest) -> Result<BuildOutput> {
 
 /// Writes a document listing each included piece's title, description, status and word count.
 pub fn outline(project: &Project, config: &ResolvedBuild) -> Result<BuildOutput> {
-    if project.format().notes_and_builds_pending() {
+    if project.format().builds_pending() {
         anyhow::bail!("bart can't build Markdown projects yet");
     }
     let included: Vec<_> = project.pieces.iter().filter(|p| !p.excluded).collect();

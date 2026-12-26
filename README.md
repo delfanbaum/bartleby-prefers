@@ -54,8 +54,8 @@ bart rename <piece> <new-name>          # or into a folder: part-one/
 ```
 
 Projects are AsciiDoc or Markdown. `init` goes by the files it finds; `--format` or `format` in
-your config settles it otherwise. Markdown support is partway: project notes, builds and previews
-aren't there yet.
+your config settles it otherwise. Markdown support is partway: builds and previews aren't there yet. Its
+notes file is `_notes.md`, with `## Notes`, `## To-dos` and `## Next time` sections.
 
 `new` creates the folder (or uses an empty one) with a `_book.toml`, a notes file and
 `sketches/` and `reference/`, and asks the same questions as `init`.

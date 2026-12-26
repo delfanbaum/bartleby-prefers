@@ -201,9 +201,6 @@ fn change(
     project: &Project,
     transform: impl FnOnce(&str) -> Result<String, String>,
 ) -> Result<WriteOutcome> {
-    if project.format().notes_and_builds_pending() {
-        bail!("bart can't write notes in Markdown projects yet");
-    }
     let name = project.manifest.notes_file();
     let path = project.root.join(name);
     match OpenOptions::new().write(true).create_new(true).open(&path) {

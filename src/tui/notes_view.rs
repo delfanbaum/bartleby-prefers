@@ -304,7 +304,11 @@ fn notes_lines(pv: &ProjectView, view: &NotesView, width: u16) -> Vec<Line<'stat
             .and_then(|t| t.into_text().map_err(|e| e.to_string()));
         match text {
             Ok(text) => lines.extend(text.lines),
-            Err(e) => lines.push(Line::from(e).red()),
+            // Without a preview, the notes are shown as written.
+            Err(_) => {
+                let written = view.report.notes.lines();
+                lines.extend(written.flat_map(|l| wrap(l, width.into())).map(Line::from));
+            }
         }
     }
     let next: Vec<_> = pv
