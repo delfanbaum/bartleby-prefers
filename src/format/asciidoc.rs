@@ -24,7 +24,9 @@ use asciidocr::graph::inlines::Inline;
 use asciidocr::parser::{Parser, UnresolvedInclude};
 use asciidocr::scanner::Scanner;
 
-use super::{Analysis, BuildFront, Format, MetaKey, Metadata, ProjectNotes, Rendered, TodoMarker};
+use super::{
+    Analysis, BuildFront, Format, MetaKey, Metadata, OutlineRow, ProjectNotes, Rendered, TodoMarker,
+};
 use crate::config::OutputFormat;
 
 mod project_notes;
@@ -210,68 +212,111 @@ impl Format for AsciiDoc {
         first_heading(source)
     }
 
-    fn assemble(&self, front: Option<&BuildFront>, pieces: &[&Path]) -> String {
-        let mut out = String::new();
-        if let Some(front) = front
-            && let Some(title) = front.title.as_deref().filter(|t| !t.is_empty())
-        {
-            out.push_str(&format!("= {title}\n"));
-            if let Some(author) = front.author.as_deref().filter(|a| !a.is_empty()) {
-                out.push_str(&format!("{author}\n"));
-            }
-            for (name, value) in &front.attributes {
-                if let Some(unset) = name.strip_suffix('!') {
-                    out.push_str(&format!(":{unset}!:\n"));
-                } else if value.is_empty() {
-                    out.push_str(&format!(":{name}:\n"));
-                } else {
-                    out.push_str(&format!(":{name}: {value}\n"));
-                }
-            }
-            out.push('\n');
-        }
-        for piece in pieces {
-            out.push_str(&format!("include::{}[leveloffset=+1]\n\n", piece.display()));
-        }
-        out
+    fn outputs(&self) -> &'static [OutputFormat] {
+        &OutputFormat::ALL
     }
 
-    fn render(
+    fn build(
         &self,
-        origin: &Path,
-        text: &str,
+        scratch: &Path,
+        front: Option<&BuildFront>,
+        pieces: &[&Path],
         output: OutputFormat,
-        title_page: bool,
     ) -> Result<Rendered, String> {
-        let origin = PathBuf::from(origin);
-        let text = text.to_string();
-        let result = catch_unwind(AssertUnwindSafe(move || {
-            let mut parser = Parser::new(origin);
-            parser.skip_unresolved_includes = true;
-            let graph = parser
-                .parse(Scanner::new(&text))
-                .map_err(|e| e.to_string())?;
-            let warnings: Vec<String> = parser
-                .unresolved_includes()
-                .iter()
-                .map(describe_unresolved)
-                .collect();
-            let bytes = match output {
-                OutputFormat::Html => render_asciidoctor_html(&graph)
-                    .map_err(|e| e.to_string())?
-                    .into_bytes(),
-                OutputFormat::Docx => {
-                    let mut options = DocxOptions::default();
-                    options.title_page = title_page && graph.header.is_some();
-                    render_docx_to_bytes(&graph, &options).map_err(|e| e.to_string())?
-                }
-            };
-            Ok::<_, String>(Rendered { bytes, warnings })
-        }));
-        match result {
-            Ok(r) => r,
-            Err(_) => Err("the AsciiDoc renderer crashed on this document".to_string()),
+        // Pieces are combined with `include::`, and asciidocr can't resolve includes under WASI:
+        // it would write a document with the text missing.
+        if cfg!(target_family = "wasm") {
+            return Err("bart build doesn't work under WASI yet for AsciiDoc".to_string());
         }
+        let text = assemble(front, pieces);
+        render(
+            &scratch.join("combined.adoc"),
+            &text,
+            output,
+            front.is_some(),
+        )
+    }
+
+    fn outline(
+        &self,
+        scratch: &Path,
+        title: &str,
+        rows: &[OutlineRow],
+        output: OutputFormat,
+    ) -> Result<Rendered, String> {
+        let mut text = format!("= {title}: outline\n\n");
+        text.push_str("[cols=\"1,4,6,2,2\"]\n|===\n|# |Title |Description |Status |Words\n\n");
+        for row in rows {
+            for cell in row {
+                text.push_str(&format!("|{}\n", cell.replace('|', "\\|")));
+            }
+            text.push('\n');
+        }
+        text.push_str("|===\n");
+        render(&scratch.join("outline.adoc"), &text, output, false)
+    }
+}
+/// A throwaway document that includes `pieces` under a header made from `front`.
+fn assemble(front: Option<&BuildFront>, pieces: &[&Path]) -> String {
+    let mut out = String::new();
+    if let Some(front) = front
+        && let Some(title) = front.title.as_deref().filter(|t| !t.is_empty())
+    {
+        out.push_str(&format!("= {title}\n"));
+        if let Some(author) = front.author.as_deref().filter(|a| !a.is_empty()) {
+            out.push_str(&format!("{author}\n"));
+        }
+        for (name, value) in &front.attributes {
+            if let Some(unset) = name.strip_suffix('!') {
+                out.push_str(&format!(":{unset}!:\n"));
+            } else if value.is_empty() {
+                out.push_str(&format!(":{name}:\n"));
+            } else {
+                out.push_str(&format!(":{name}: {value}\n"));
+            }
+        }
+        out.push('\n');
+    }
+    for piece in pieces {
+        out.push_str(&format!("include::{}[leveloffset=+1]\n\n", piece.display()));
+    }
+    out
+}
+
+fn render(
+    origin: &Path,
+    text: &str,
+    output: OutputFormat,
+    title_page: bool,
+) -> Result<Rendered, String> {
+    let origin = PathBuf::from(origin);
+    let text = text.to_string();
+    let result = catch_unwind(AssertUnwindSafe(move || {
+        let mut parser = Parser::new(origin);
+        parser.skip_unresolved_includes = true;
+        let graph = parser
+            .parse(Scanner::new(&text))
+            .map_err(|e| e.to_string())?;
+        let warnings: Vec<String> = parser
+            .unresolved_includes()
+            .iter()
+            .map(describe_unresolved)
+            .collect();
+        let bytes = match output {
+            OutputFormat::Html => render_asciidoctor_html(&graph)
+                .map_err(|e| e.to_string())?
+                .into_bytes(),
+            OutputFormat::Docx => {
+                let mut options = DocxOptions::default();
+                options.title_page = title_page && graph.header.is_some();
+                render_docx_to_bytes(&graph, &options).map_err(|e| e.to_string())?
+            }
+        };
+        Ok::<_, String>(Rendered { bytes, warnings })
+    }));
+    match result {
+        Ok(r) => r,
+        Err(_) => Err("the AsciiDoc renderer crashed on this document".to_string()),
     }
 }
 
@@ -919,7 +964,7 @@ mod tests {
             let words = |s: &str| AsciiDoc.analyze(path, s).unwrap().words;
             assert_eq!(words(&noted), words(&src), "{body}");
             let html = |s: &str| {
-                let out = AsciiDoc.render(path, s, OutputFormat::Html, false);
+                let out = render(path, s, OutputFormat::Html, false);
                 let page = String::from_utf8(out.unwrap().bytes).unwrap();
                 // The footer holds the time of the render, which can differ between the two.
                 page.lines()

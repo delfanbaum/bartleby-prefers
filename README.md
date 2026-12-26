@@ -25,7 +25,7 @@ rustup target add wasm32-wasip1
 cargo build --release --no-default-features --target wasm32-wasip1
 ```
 
-Under WASI, `bart build`, `bart diff` and `bart edit` don't work, `include::` directives aren't resolved (so
+Under WASI, AsciiDoc builds, `bart diff` and `bart edit` don't work, `include::` directives aren't resolved (so
 included text isn't counted), and writes are made without the project lock.
 
 ## Usage
@@ -54,8 +54,9 @@ bart rename <piece> <new-name>          # or into a folder: part-one/
 ```
 
 Projects are AsciiDoc or Markdown. `init` goes by the files it finds; `--format` or `format` in
-your config settles it otherwise. Markdown support is partway: builds and previews aren't there yet. Its
-notes file is `_notes.md`, with `## Notes`, `## To-dos` and `## Next time` sections.
+your config settles it otherwise. A Markdown project's notes file is `_notes.md`, with `## Notes`,
+`## To-dos` and `## Next time` sections. Its pieces have YAML (or TOML) front matter, and `---` with
+a blank line before it is a scene break. Previews aren't there yet.
 
 `new` creates the folder (or uses an empty one) with a `_book.toml`, a notes file and
 `sketches/` and `reference/`, and asks the same questions as `init`.
@@ -110,7 +111,8 @@ bart build --include-excluded               # build excluded pieces too
 ```
 
 Naming an excluded piece is an error unless `--include-excluded` is given. Formats are `html`
-and `docx`. `bart outline` takes `--format` and `--output` as well, and writes
+and `docx`. Markdown projects build to HTML only, with curly quotes and dashes filled in and HTML
+comments left out; for DOCX, convert the HTML with `pandoc`. `bart outline` takes `--format` and `--output` as well, and writes
 `<title>-outline.<ext>` with the included pieces in a table.
 
 Format and folder can be set once per project, and the command line wins:

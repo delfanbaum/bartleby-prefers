@@ -1942,13 +1942,44 @@ fn a_markdown_folder_can_be_adopted_and_worked_in() {
     ] {
         assert!(notes.contains(part), "{notes}");
     }
-    for args in [&["build"][..], &["outline"]] {
-        f.bart(&dir)
-            .args(args)
-            .assert()
-            .failure()
-            .stderr(predicate::str::contains("Markdown projects yet"));
-    }
+}
+
+#[test]
+fn a_markdown_project_builds_to_html_only() {
+    let f = Fixture::new();
+    let dir = f.root.join("md");
+    fs::create_dir(&dir).unwrap();
+    fs::write(
+        dir.join("01.md"),
+        "# Rain\n\nIt \"rained\" <!-- TODO: how -->.\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("02.md"),
+        "---\nstatus: done\n---\n\n# Tide\n\nOut.\n---\n",
+    )
+    .unwrap();
+    f.bart(&dir).arg("init").assert().success();
+    // A global choice of DOCX is for the projects that can be built that way.
+    fs::write(f.config(), "[build]\nformat = \"docx\"\n").unwrap();
+    f.bart(&dir)
+        .arg("build")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("build/md.html (2 pieces)"))
+        .stderr(predicate::str::contains("02.md: line 10:"));
+    let html = fs::read_to_string(dir.join("build/md.html")).unwrap();
+    assert!(html.find("<h2>Rain</h2>").unwrap() < html.find("Tide").unwrap());
+    assert!(html.contains("\u{201c}rained\u{201d}"), "{html}");
+    assert!(!html.contains("TODO") && !html.contains("status"), "{html}");
+    f.bart(&dir).arg("outline").assert().success();
+    let outline = fs::read_to_string(dir.join("build/md-outline.html")).unwrap();
+    assert!(outline.contains("<td>Rain</td>") && outline.contains("<td>done</td>"));
+    f.bart(&dir)
+        .args(["build", "--format", "docx"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("pandoc"));
 }
 
 #[test]

@@ -62,6 +62,9 @@ pub struct BuildFront {
     pub attributes: Vec<(String, String)>,
 }
 
+/// A piece in an outline: number, title, description, status and word count.
+pub type OutlineRow = [String; 5];
+
 /// A rendered output, ready to write.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Rendered {
@@ -112,10 +115,8 @@ pub trait Format: Send + Sync {
     /// The format's name as people write it.
     fn label(&self) -> &'static str;
 
-    /// Whether builds are still to be written for this format. Building checks this first.
-    fn builds_pending(&self) -> bool {
-        false
-    }
+    /// The outputs this format can be built as.
+    fn outputs(&self) -> &'static [OutputFormat];
 
     /// Whether a source file at the top of a project is something other than a piece.
     fn ignores(&self, _name: &str) -> bool {
@@ -187,19 +188,24 @@ pub trait Format: Send + Sync {
     /// Parses the piece for its title and word count. `path` is used to resolve includes.
     fn analyze(&self, path: &Path, source: &str) -> Result<Analysis, String>;
 
-    /// The text of a throwaway document that combines `pieces` (absolute paths, in order) under
-    /// `front`. Each piece's headings move down one level, so its title becomes a chapter
-    /// heading. With no `front`, the document has no header.
-    fn assemble(&self, front: Option<&BuildFront>, pieces: &[&Path]) -> String;
-
-    /// Renders the combined document `text` as `output`. `origin` is where the document would
-    /// live, so relative includes resolve from there.
-    fn render(
+    /// Builds `pieces` (absolute paths, in order) under `front` into one document. With no
+    /// `front`, the document has no header. Each piece's headings move down one level, so its
+    /// title becomes a chapter heading. `scratch` is an empty folder for working files.
+    fn build(
         &self,
-        origin: &Path,
-        text: &str,
+        scratch: &Path,
+        front: Option<&BuildFront>,
+        pieces: &[&Path],
         output: OutputFormat,
-        title_page: bool,
+    ) -> Result<Rendered, String>;
+
+    /// A document tabling the pieces of the project called `title`.
+    fn outline(
+        &self,
+        scratch: &Path,
+        title: &str,
+        rows: &[OutlineRow],
+        output: OutputFormat,
     ) -> Result<Rendered, String>;
 
     /// The document laid out to read in a terminal, `width` columns wide, as text with color

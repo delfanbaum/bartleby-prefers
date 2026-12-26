@@ -1,7 +1,6 @@
 //! Markdown: front matter, then a CommonMark body.
 //!
-//! Pieces and project notes can be read and written. Builds and previews aren't there yet, and
-//! `builds_pending` keeps building away from the methods that would do it.
+//! Builds are HTML only. Previews aren't there yet.
 //!
 //! The front matter is split off here and never given to the parser. `pulldown-cmark`'s own
 //! option for it can take the text between two `---` scene breaks for metadata and drop it.
@@ -12,14 +11,15 @@ use std::path::Path;
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use toml_edit::DocumentMut;
 
-use super::{Analysis, BuildFront, Format, MetaKey, Metadata, ProjectNotes, Rendered, TodoMarker};
+use super::{
+    Analysis, BuildFront, Format, MetaKey, Metadata, OutlineRow, ProjectNotes, Rendered, TodoMarker,
+};
 use crate::config::OutputFormat;
 
+mod html;
 mod project_notes;
 
 pub struct Markdown;
-
-const NOT_YET: &str = "bart can't do that for Markdown projects yet";
 
 impl Format for Markdown {
     fn name(&self) -> &'static str {
@@ -30,8 +30,8 @@ impl Format for Markdown {
         "Markdown"
     }
 
-    fn builds_pending(&self) -> bool {
-        true
+    fn outputs(&self) -> &'static [OutputFormat] {
+        &[OutputFormat::Html]
     }
 
     /// A `README.md` is about the folder, not part of the work.
@@ -219,18 +219,26 @@ impl Format for Markdown {
         })
     }
 
-    fn assemble(&self, _front: Option<&BuildFront>, _pieces: &[&Path]) -> String {
-        String::new()
+    fn build(
+        &self,
+        _scratch: &Path,
+        front: Option<&BuildFront>,
+        pieces: &[&Path],
+        output: OutputFormat,
+    ) -> Result<Rendered, String> {
+        only_html(output)?;
+        html::book(front, pieces)
     }
 
-    fn render(
+    fn outline(
         &self,
-        _origin: &Path,
-        _text: &str,
-        _output: OutputFormat,
-        _title_page: bool,
+        _scratch: &Path,
+        title: &str,
+        rows: &[OutlineRow],
+        output: OutputFormat,
     ) -> Result<Rendered, String> {
-        Err(NOT_YET.to_string())
+        only_html(output)?;
+        Ok(html::outline(title, rows))
     }
 
     #[cfg(feature = "tui")]
@@ -246,6 +254,16 @@ impl Format for Markdown {
 
     fn quick_title(&self, source: &str) -> Option<String> {
         self.analyze(Path::new(""), source).ok()?.title
+    }
+}
+
+fn only_html(output: OutputFormat) -> Result<(), String> {
+    match output {
+        OutputFormat::Html => Ok(()),
+        OutputFormat::Docx => Err(
+            "bart builds Markdown to HTML only; for DOCX, build HTML and convert it with pandoc"
+                .to_string(),
+        ),
     }
 }
 

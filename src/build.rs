@@ -1,14 +1,14 @@
 //! Building a project's pieces into one output, and the outline of the project.
 //!
-//! A build writes a throwaway combined document in a temp folder (never among the pieces), has
-//! the source format render it, and writes the result atomically into the output folder.
+//! The source format renders the document, using a temp folder for anything it has to write on
+//! the way (never among the pieces), and the result is written atomically into the output folder.
 
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
 use crate::config::ResolvedBuild;
-use crate::format::{BuildFront, Rendered};
+use crate::format::{BuildFront, OutlineRow, Rendered};
 use crate::project::Project;
 use crate::write;
 
@@ -35,14 +35,6 @@ pub struct BuildOutput {
 
 /// Builds the project. Pieces always come out in manifest order.
 pub fn build(project: &Project, request: &BuildRequest) -> Result<BuildOutput> {
-    if project.format().builds_pending() {
-        anyhow::bail!("bart can't build Markdown projects yet");
-    }
-    // Pieces are combined with `include::`, and asciidocr can't resolve includes under WASI: it
-    // would write a document with the text missing.
-    if cfg!(target_family = "wasm") {
-        bail!("bart build doesn't work under WASI yet");
-    }
     let selected = select(project, request)?;
     for &i in &selected {
         let piece = &project.pieces[i];
@@ -64,14 +56,24 @@ pub fn build(project: &Project, request: &BuildRequest) -> Result<BuildOutput> {
         author: project.manifest.author.clone(),
         attributes: project.manifest.attributes.clone(),
     });
-    let fmt = project.format();
-    let text = fmt.assemble(front.as_ref(), &paths);
+    let format = project.format();
     let name = format!(
         "{}.{}",
         slug(&project.title),
         request.config.format.extension()
     );
-    let rendered = render_and_write(project, &request.config, &text, front.is_some(), &name)?;
+    let mut rendered = write_output(project, &request.config, &name, |scratch| {
+        format.build(scratch, front.as_ref(), &paths, request.config.format)
+    })?;
+    // What `check` would say about the pieces' own text is worth hearing again here.
+    for &i in &selected {
+        let piece = &project.pieces[i];
+        let source = std::fs::read_to_string(&piece.path).unwrap_or_default();
+        let found = format.warnings(&source);
+        rendered
+            .warnings
+            .extend(found.into_iter().map(|w| format!("{}: {w}", piece.file)));
+    }
     Ok(BuildOutput {
         pieces: selected.len(),
         ..rendered
@@ -80,30 +82,30 @@ pub fn build(project: &Project, request: &BuildRequest) -> Result<BuildOutput> {
 
 /// Writes a document listing each included piece's title, description, status and word count.
 pub fn outline(project: &Project, config: &ResolvedBuild) -> Result<BuildOutput> {
-    if project.format().builds_pending() {
-        anyhow::bail!("bart can't build Markdown projects yet");
-    }
     let included: Vec<_> = project.pieces.iter().filter(|p| !p.excluded).collect();
-    let mut text = format!("= {}: outline\n\n", project.title);
-    text.push_str("[cols=\"1,4,6,2,2\"]\n|===\n|# |Title |Description |Status |Words\n\n");
-    for (n, piece) in included.iter().enumerate() {
-        let words = piece.words.map(|w| w.to_string()).unwrap_or_default();
-        text.push_str(&format!(
-            "|{}\n|{}\n|{}\n|{}\n|{}\n\n",
-            n + 1,
-            cell(&piece.title),
-            cell(piece.description.as_deref().unwrap_or("")),
-            cell(&piece.status),
-            words
-        ));
-    }
-    text.push_str("|===\n");
+    let rows: Vec<OutlineRow> = included
+        .iter()
+        .enumerate()
+        .map(|(n, piece)| {
+            [
+                (n + 1).to_string(),
+                piece.title.clone(),
+                piece.description.clone().unwrap_or_default(),
+                piece.status.to_string(),
+                piece.words.map(|w| w.to_string()).unwrap_or_default(),
+            ]
+        })
+        .collect();
     let name = format!(
         "{}-outline.{}",
         slug(&project.title),
         config.format.extension()
     );
-    let out = render_and_write(project, config, &text, false, &name)?;
+    let out = write_output(project, config, &name, |scratch| {
+        project
+            .format()
+            .outline(scratch, &project.title, &rows, config.format)
+    })?;
     Ok(BuildOutput {
         pieces: included.len(),
         ..out
@@ -145,24 +147,18 @@ fn select(project: &Project, request: &BuildRequest) -> Result<Vec<usize>> {
     Ok(chosen)
 }
 
-fn render_and_write(
+fn write_output(
     project: &Project,
     config: &ResolvedBuild,
-    text: &str,
-    title_page: bool,
     name: &str,
+    render: impl FnOnce(&Path) -> Result<Rendered, String>,
 ) -> Result<BuildOutput> {
     let dir = project.root.join(&config.output);
     std::fs::create_dir_all(&dir).with_context(|| format!("cannot create {}", dir.display()))?;
-    // The combined document lives in a temp folder, so it never lands among the pieces. The folder
-    // goes inside the output folder because WASI has no system temp folder.
+    // Working files go in a temp folder, so they never land among the pieces. The folder goes
+    // inside the output folder because WASI has no system temp folder.
     let scratch = tempfile::tempdir_in(&dir).context("cannot make a temporary folder")?;
-    let extension = project.format().extensions()[0];
-    let origin = scratch.path().join(format!("combined.{extension}"));
-    let Rendered { bytes, warnings } = project
-        .format()
-        .render(&origin, text, config.format, title_page)
-        .map_err(anyhow::Error::msg)?;
+    let Rendered { bytes, warnings } = render(scratch.path()).map_err(anyhow::Error::msg)?;
     let path = dir.join(name);
     write::atomic_write(&path, &bytes, None)?;
     Ok(BuildOutput {
@@ -190,11 +186,6 @@ pub fn slug(title: &str) -> String {
     }
 }
 
-/// Text safe to put in a table cell.
-fn cell(text: &str) -> String {
-    text.replace('|', "\\|")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -204,10 +195,5 @@ mod tests {
         assert_eq!(slug("The Salt Year"), "the-salt-year");
         assert_eq!(slug("  Hello, World!  "), "hello-world");
         assert_eq!(slug("???"), "book");
-    }
-
-    #[test]
-    fn cells_escape_pipes() {
-        assert_eq!(cell("a|b"), "a\\|b");
     }
 }

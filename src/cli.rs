@@ -715,11 +715,11 @@ fn resolve_config(
         format,
         output: output.clone(),
     };
-    config::resolve(
-        cli,
-        project.manifest.build.clone(),
-        settings::get().build.clone(),
-    )
+    let mut global = settings::get().build.clone();
+    // A format set for all projects doesn't apply to one that can't be built that way.
+    let outputs = project.format().outputs();
+    global.format = global.format.filter(|f| outputs.contains(f));
+    config::resolve(cli, project.manifest.build.clone(), global)
 }
 
 fn report_build(out: &mut impl Write, project: &Project, done: build::BuildOutput) -> Result<()> {
