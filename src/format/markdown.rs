@@ -1,6 +1,6 @@
 //! Markdown: front matter, then a CommonMark body.
 //!
-//! Builds are HTML only. Previews aren't there yet.
+//! Builds are HTML only.
 //!
 //! The front matter is split off here and never given to the parser. `pulldown-cmark`'s own
 //! option for it can take the text between two `---` scene breaks for metadata and drop it.
@@ -18,6 +18,8 @@ use crate::config::OutputFormat;
 
 mod html;
 mod project_notes;
+#[cfg(feature = "tui")]
+mod term;
 
 pub struct Markdown;
 
@@ -245,11 +247,11 @@ impl Format for Markdown {
     fn preview(
         &self,
         _path: &Path,
-        _source: &str,
-        _width: usize,
-        _line_numbers: bool,
+        source: &str,
+        width: usize,
+        line_numbers: bool,
     ) -> Result<String, String> {
-        Err("Markdown previews aren't built yet".to_string())
+        Ok(term::render(source, width, line_numbers))
     }
 
     fn quick_title(&self, source: &str) -> Option<String> {
