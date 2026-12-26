@@ -1,9 +1,22 @@
 use clap::Parser;
 
 use bart::cli::{self, Cli};
+use bart::settings;
 
 fn main() {
     let cli = Cli::parse();
+    match settings::load() {
+        Ok(settings) => {
+            for warning in &settings.warnings {
+                eprintln!("warning: {warning}");
+            }
+            settings::install(settings);
+        }
+        Err(e) => {
+            eprintln!("bart: {e:#}");
+            std::process::exit(1);
+        }
+    }
     let result = match &cli.command {
         Some(command) => cli::run(&cli, command),
         None => run_bare(&cli),

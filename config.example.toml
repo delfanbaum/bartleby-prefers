@@ -1,8 +1,6 @@
 # bart's global config: ~/.config/bart/config.toml
 # (or $XDG_CONFIG_HOME/bart/config.toml)
 #
-# DRAFT: bart doesn't read this file yet.
-#
 # Everything is optional. Each commented line shows the default unless it says
 # "e.g.", and the lines that aren't commented are set to the defaults.
 # The command line wins over a project's _book.toml, which wins over this file.
@@ -19,24 +17,7 @@
 # The author `bart init` offers for a new project.
 # author = "A. Writer"           # e.g.
 
-# --- How projects are laid out ------------------------------------------
-# A project's _book.toml can override these. `bart init` writes the ones you've
-# changed into it, so a shared project reads the same for everyone.
-
-# The notes file in each project.
-# notes_file = "_notes.adoc"
-
-# Where `bart remove --sketch` moves a file.
-# sketches_dir = "sketches"
-
-# What marks a to-do in a comment: `// TODO: ...`
-# todo_marker = "TODO:"
-
-# The names a project file can have. A folder holding any of them is a project.
-# If it holds more than one, the first listed here wins, and `bart init` creates
-# the first. Only this file (or --manifest) can set them, since bart has to know
-# them before it can read any project.
-manifests = ["_book.toml", "_project.toml"]
+# --- Projects ------------------------------------------------------------
 
 # The statuses a piece can have, in order. A piece with none counts as the first.
 # A project with its own `statuses` uses those instead.

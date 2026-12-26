@@ -18,6 +18,7 @@ pub mod project;
 pub mod rename;
 pub mod report;
 pub mod session;
+pub mod settings;
 pub mod status;
 #[cfg(feature = "tui")]
 pub mod tui;

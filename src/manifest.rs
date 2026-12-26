@@ -9,6 +9,7 @@ use jiff::civil::Date;
 use toml_edit::{Array, DocumentMut, Item, Value, value};
 
 use crate::config::{BuildConfig, OutputFormat};
+use crate::settings;
 use crate::status::Statuses;
 
 pub const MANIFEST_NAME: &str = "_book.toml";
@@ -21,6 +22,8 @@ pub struct Manifest {
     pub format: Option<String>,
     /// The statuses a piece can have (`statuses`), or the default three.
     pub statuses: Statuses,
+    /// Whether the statuses are the project's own, not the global or default ones.
+    pub own_statuses: bool,
     /// The day the target is due (`deadline = 2027-06-01`).
     pub deadline: Option<Date>,
     /// Project word target.
@@ -103,7 +106,7 @@ impl Manifest {
         };
 
         let statuses = match doc.get("statuses") {
-            None => Statuses::default(),
+            None => settings::get().statuses.clone().unwrap_or_default(),
             Some(item) => {
                 let not_names = || field_err("statuses", "must be a list of names");
                 let names = item
@@ -190,6 +193,7 @@ impl Manifest {
         };
 
         Ok(Manifest {
+            own_statuses: doc.contains_key("statuses"),
             kind: get_str(doc.get("type"), "type")?,
             format: get_str(doc.get("format"), "format")?,
             statuses,

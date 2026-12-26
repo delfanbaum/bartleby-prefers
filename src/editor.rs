@@ -5,15 +5,24 @@ use std::process::{Command, ExitStatus};
 
 use anyhow::{Context, Result, bail};
 
-/// The editor to use: `$VISUAL`, or else `$EDITOR`.
-pub fn from_env() -> Result<String> {
+use crate::settings;
+
+/// The editor to use: the one in the global config, or else `$VISUAL`, or else `$EDITOR`.
+pub fn configured() -> Result<String> {
+    match &settings::get().editor {
+        Some(editor) => Ok(editor.clone()),
+        None => from_env(),
+    }
+}
+
+fn from_env() -> Result<String> {
     let set = ["VISUAL", "EDITOR"]
         .into_iter()
         .filter_map(|name| std::env::var(name).ok())
         .find(|value| !value.trim().is_empty());
     match set {
         Some(editor) => Ok(editor),
-        None => bail!("no editor is set: put your editor's command in $EDITOR"),
+        None => bail!("no editor is set: put your editor's command in $EDITOR, or `editor` in the config"),
     }
 }
 

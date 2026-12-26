@@ -1,0 +1,221 @@
+//! The global config, `~/.config/bart/config.toml`: the person's own settings, under whatever a
+//! project says.
+//!
+//! The binary loads it once, at startup, and [`install`]s it. Everything else asks [`get`],
+//! which has the built-in defaults until then.
+
+use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, OnceLock};
+
+use anyhow::{Context, Result, anyhow};
+use toml_edit::{DocumentMut, TableLike};
+
+use crate::config::{BuildConfig, OutputFormat};
+use crate::status::Statuses;
+
+/// What `bart config --init` writes.
+pub const EXAMPLE: &str = include_str!("../config.example.toml");
+
+/// How the TUI shows a project when it opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum View {
+    Table,
+    Cards,
+}
+
+impl View {
+    pub fn name(self) -> &'static str {
+        match self {
+            View::Table => "table",
+            View::Cards => "cards",
+        }
+    }
+}
+
+/// The global config. A field of `None` means the file doesn't say.
+#[derive(Debug, Clone, Default)]
+pub struct Settings {
+    /// Where the file is looked for, if there's anywhere to look.
+    pub path: Option<PathBuf>,
+    /// Whether it was there.
+    pub found: bool,
+    pub editor: Option<String>,
+    pub view: Option<View>,
+    pub author: Option<String>,
+    pub statuses: Option<Statuses>,
+    pub build: BuildConfig,
+    /// Things in the file that were ignored.
+    pub warnings: Vec<String>,
+}
+
+static INSTALLED: OnceLock<Settings> = OnceLock::new();
+static DEFAULTS: LazyLock<Settings> = LazyLock::new(Settings::default);
+
+/// Makes `settings` the ones [`get`] returns. Only the first call counts.
+pub fn install(settings: Settings) {
+    let _ = INSTALLED.set(settings);
+}
+
+pub fn get() -> &'static Settings {
+    INSTALLED.get().unwrap_or_else(|| &DEFAULTS)
+}
+
+/// `$BART_CONFIG`, or else `bart/config.toml` in `$XDG_CONFIG_HOME` or `~/.config`.
+pub fn config_path() -> Option<PathBuf> {
+    let var = |name| std::env::var_os(name).filter(|v| !v.is_empty());
+    if let Some(path) = var("BART_CONFIG") {
+        return Some(path.into());
+    }
+    let base = var("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| var("HOME").map(|home| Path::new(&home).join(".config")))?;
+    Some(base.join("bart").join("config.toml"))
+}
+
+/// Reads the global config. A missing file is an empty one.
+pub fn load() -> Result<Settings> {
+    let Some(path) = config_path() else {
+        return Ok(Settings::default());
+    };
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => Some(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e).with_context(|| format!("cannot read {}", path.display())),
+    };
+    let mut settings = match &text {
+        Some(text) => parse(text).with_context(|| format!("in {}", path.display()))?,
+        None => Settings::default(),
+    };
+    settings.found = text.is_some();
+    settings.path = Some(path);
+    Ok(settings)
+}
+
+fn text(table: &dyn TableLike, key: &str) -> Result<Option<String>> {
+    let Some(item) = table.get(key) else {
+        return Ok(None);
+    };
+    let value = item
+        .as_str()
+        .ok_or_else(|| anyhow!("`{key}` must be a string"))?
+        .trim();
+    if value.is_empty() || value.contains(char::is_control) {
+        return Err(anyhow!("`{key}` must be one line, and not empty"));
+    }
+    Ok(Some(value.to_string()))
+}
+
+/// A list of names, as `statuses` is written.
+pub(crate) fn names(table: &dyn TableLike, key: &str) -> Result<Option<Vec<String>>> {
+    let Some(item) = table.get(key) else {
+        return Ok(None);
+    };
+    let wrong = || anyhow!("`{key}` must be a list of names");
+    item.as_array()
+        .ok_or_else(wrong)?
+        .iter()
+        .map(|v| v.as_str().map(str::to_string).ok_or_else(wrong))
+        .collect::<Result<Vec<_>>>()
+        .map(Some)
+}
+
+/// Parses the file's text.
+pub fn parse(source: &str) -> Result<Settings> {
+    let doc: DocumentMut = source
+        .parse()
+        .map_err(|e: toml_edit::TomlError| anyhow!("not valid TOML: {}", e.message()))?;
+    let root: &dyn TableLike = doc.as_table();
+    let mut settings = Settings {
+        editor: text(root, "editor")?,
+        author: text(root, "author")?,
+        ..Settings::default()
+    };
+    settings.view = match text(root, "view")?.as_deref() {
+        None => None,
+        Some("table") => Some(View::Table),
+        Some("cards") => Some(View::Cards),
+        Some(other) => return Err(anyhow!("`view` is table or cards, not `{other}`")),
+    };
+    settings.statuses = names(root, "statuses")?
+        .map(|list| Statuses::new(list).map_err(|m| anyhow!("`statuses` {m}")))
+        .transpose()?;
+    if let Some(item) = root.get("build") {
+        let build = item
+            .as_table_like()
+            .ok_or_else(|| anyhow!("`build` must be a table"))?;
+        settings.build = BuildConfig {
+            format: text(build, "format")?
+                .map(|f| OutputFormat::parse(&f).map_err(|m| anyhow!("`build.format`: {m}")))
+                .transpose()?,
+            output: text(build, "output")?.map(PathBuf::from),
+        };
+        unknown(build, "build.", &["format", "output"], &mut settings.warnings);
+    }
+    let known = ["editor", "view", "author", "statuses", "build"];
+    unknown(root, "", &known, &mut settings.warnings);
+    Ok(settings)
+}
+
+/// A typo shouldn't pass unnoticed, nor should it stop `bart` working.
+fn unknown(table: &dyn TableLike, prefix: &str, known: &[&str], warnings: &mut Vec<String>) {
+    for (key, _) in table.iter() {
+        if !known.contains(&key) {
+            warnings.push(format!("unknown setting `{prefix}{key}` in the config"));
+        }
+    }
+}
+
+/// Writes the example config, unless there's a file already. Returns where.
+pub fn create(path: &Path) -> Result<()> {
+    if let Some(folder) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(folder)
+            .with_context(|| format!("cannot create {}", folder.display()))?;
+    }
+    use std::io::Write;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .and_then(|mut file| file.write_all(EXAMPLE.as_bytes()))
+        .with_context(|| format!("cannot create {}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_example_loads_without_warnings() {
+        let settings = parse(EXAMPLE).unwrap();
+        assert!(settings.warnings.is_empty(), "{:?}", settings.warnings);
+        assert_eq!(settings.statuses, Some(Statuses::default()));
+    }
+
+    #[test]
+    fn reads_each_setting_and_warns_about_typos() {
+        let settings = parse(
+            "editor = \"emacs -nw\"\nview = \"cards\"\nauthor = \"A\"\nedtior = 1\n\
+             [build]\nformat = \"docx\"\n",
+        )
+        .unwrap();
+        assert_eq!(settings.editor.as_deref(), Some("emacs -nw"));
+        assert_eq!(settings.view, Some(View::Cards));
+        assert_eq!(settings.build.format, Some(OutputFormat::Docx));
+        assert_eq!(settings.warnings, ["unknown setting `edtior` in the config"]);
+    }
+
+    #[test]
+    fn wrong_values_are_errors() {
+        for bad in [
+            "editor = 3",
+            "editor = \"\"",
+            "view = \"grid\"",
+            "statuses = []",
+            "statuses = \"done\"",
+            "[build]\nformat = \"pdf\"",
+            "editor = ",
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
+}

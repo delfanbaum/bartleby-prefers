@@ -39,8 +39,16 @@ impl Fixture {
 
     fn bart(&self, dir: &Path) -> Command {
         let mut cmd = Command::cargo_bin("bart").unwrap();
-        cmd.current_dir(dir).env("XDG_STATE_HOME", &self.state);
+        cmd.current_dir(dir)
+            .env("XDG_STATE_HOME", &self.state)
+            // Never the real one.
+            .env("BART_CONFIG", self.config());
         cmd
+    }
+
+    /// Where the test's global config goes. There is none unless a test writes it.
+    fn config(&self) -> PathBuf {
+        self.state.join("config.toml")
     }
 
     fn json(&self, dir: &Path, args: &[&str]) -> Value {
@@ -1683,4 +1691,48 @@ fn edit_opens_other_files_and_reports_a_failed_editor() {
         .assert()
         .failure()
         .stderr(predicate::str::contains("$EDITOR"));
+}
+
+#[test]
+fn the_global_config_sets_statuses_the_editor_and_new_projects() {
+    let f = Fixture::new();
+    f.bart(&f.root)
+        .arg("config")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("not there"));
+    f.bart(&f.root).args(["config", "--init"]).assert().success();
+    f.bart(&f.root).args(["config", "--init"]).assert().failure();
+
+    fs::write(
+        f.config(),
+        "editor = \"true\"\nauthor = \"Me\"\nstatuses = [\"idea\", \"drafting\", \"revision\", \"done\"]\nnope = 1\n",
+    )
+    .unwrap();
+    f.bart(&f.novel())
+        .arg("config")
+        .env("EDITOR", "false")
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("unknown setting `nope`"))
+        .stdout(predicate::str::is_match("editor +true +config").unwrap())
+        .stdout(predicate::str::is_match("statuses +idea, drafting").unwrap());
+    f.bart(&f.novel())
+        .args(["set", "01-arrival.adoc", "--status", "idea"])
+        .assert()
+        .success();
+
+    let new = f.root.join("new");
+    fs::create_dir(&new).unwrap();
+    f.bart(&new).args(["init", "-y"]).assert().success();
+    let manifest = fs::read_to_string(new.join("_book.toml")).unwrap();
+    assert!(manifest.contains("statuses = [\"idea\""), "{manifest}");
+    assert!(manifest.contains("author = \"Me\""), "{manifest}");
+
+    fs::write(f.config(), "view = 3").unwrap();
+    f.bart(&f.novel())
+        .arg("status")
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("config.toml"));
 }

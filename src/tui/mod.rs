@@ -21,6 +21,7 @@ use crate::edit;
 use crate::format::MetaKey;
 use crate::manifest::Place;
 use crate::project::Project;
+use crate::settings::{self, View};
 use crate::report::{self, TreeRow, WorkspaceReport};
 use crate::workspace::Location;
 
@@ -85,7 +86,7 @@ impl App {
         let mut app = App {
             workspace: None,
             project: None,
-            cards: false,
+            cards: settings::get().view == Some(View::Cards),
             modal: None,
             action: None,
             message: None,
@@ -96,6 +97,9 @@ impl App {
             Location::Project(root) => {
                 app.project = Some(ProjectView::new(Project::load(&root)?));
             }
+        }
+        if let Some(warning) = settings::get().warnings.first() {
+            app.warn(warning.clone());
         }
         Ok(app)
     }

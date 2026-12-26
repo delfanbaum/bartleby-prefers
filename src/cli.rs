@@ -25,6 +25,7 @@ use crate::project::{Project, Rollup};
 use crate::rename;
 use crate::report::{self, ProjectSummary, TreeRow};
 use crate::session::{self, Session};
+use crate::settings::{self, View};
 use crate::workspace::{self, Location};
 use crate::write::WriteOutcome;
 
@@ -53,6 +54,12 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
+    /// Show your settings and where each one comes from
+    Config {
+        /// Write a commented config file to start from
+        #[arg(long)]
+        init: bool,
+    },
     /// Make the current folder a project, listing its AsciiDoc files
     Init {
         /// Title for the manifest's [front] table
@@ -304,6 +311,7 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
     let location = workspace::locate(&start);
     let mut out = std::io::stdout().lock();
     match command {
+        Command::Config { init } => show_config(&mut out, &location, *init),
         Command::Init {
             title,
             author,
@@ -518,7 +526,90 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
     }
 }
 
-/// The command line over the project's `[build]` table over the (future) global config.
+fn show_config(out: &mut impl Write, location: &Location, create: bool) -> Result<()> {
+    let global = settings::get();
+    let path = global.path.as_deref();
+    if create {
+        let path = path.context("there's no home folder to put a config in")?;
+        if global.found {
+            bail!("{} is already there", path.display());
+        }
+        settings::create(path)?;
+        writeln!(out, "Created {}.", path.display())?;
+        return Ok(());
+    }
+    match path {
+        Some(path) if global.found => writeln!(out, "config: {}", path.display())?,
+        Some(path) => writeln!(
+            out,
+            "config: {} (not there; `bart config --init` makes it)",
+            path.display()
+        )?,
+        None => writeln!(out, "config: none")?,
+    }
+    writeln!(out)?;
+
+    let project = match location {
+        Location::Project(root) => Some(load(root)?),
+        Location::Workspace(_) => None,
+    };
+    let mut rows = Vec::new();
+    let mut row = |name: &str, value: String, from: &str| {
+        rows.push(vec![name.to_string(), value, from.to_string()]);
+    };
+    let source = |set: bool| if set { "config" } else { "default" };
+
+    let env = ["VISUAL", "EDITOR"]
+        .into_iter()
+        .find(|name| std::env::var(name).is_ok_and(|v| !v.trim().is_empty()));
+    match editor::configured() {
+        Ok(editor) if global.editor.is_some() => row("editor", editor, "config"),
+        Ok(editor) => row("editor", editor, &format!("${}", env.unwrap_or("EDITOR"))),
+        Err(_) => row("editor", "(none)".into(), ""),
+    }
+    row(
+        "view",
+        global.view.unwrap_or(View::Table).name().into(),
+        source(global.view.is_some()),
+    );
+    row(
+        "author",
+        global.author.clone().unwrap_or_else(|| "(none)".into()),
+        source(global.author.is_some()),
+    );
+
+    // Inside a project, what it says wins.
+    let own = project.as_ref().filter(|p| p.manifest.own_statuses);
+    let statuses = match &project {
+        Some(project) => project.manifest.statuses.clone(),
+        None => global.statuses.clone().unwrap_or_default(),
+    };
+    row(
+        "statuses",
+        statuses.iter().collect::<Vec<_>>().join(", "),
+        if own.is_some() {
+            "project"
+        } else {
+            source(global.statuses.is_some())
+        },
+    );
+    let mine = project.as_ref().map(|p| p.manifest.build.clone()).unwrap_or_default();
+    let from = |project: bool, config: bool| if project { "project" } else { source(config) };
+    let build = config::resolve(BuildConfig::default(), mine.clone(), global.build.clone());
+    row(
+        "build.format",
+        build.format.name().into(),
+        from(mine.format.is_some(), global.build.format.is_some()),
+    );
+    row(
+        "build.output",
+        build.output.display().to_string(),
+        from(mine.output.is_some(), global.build.output.is_some()),
+    );
+    print_table(out, &rows)
+}
+
+/// The command line over the project's `[build]` table over the global config.
 fn resolve_config(
     project: &Project,
     format: Option<OutputFormat>,
@@ -528,7 +619,11 @@ fn resolve_config(
         format,
         output: output.clone(),
     };
-    config::resolve(cli, project.manifest.build.clone(), BuildConfig::default())
+    config::resolve(
+        cli,
+        project.manifest.build.clone(),
+        settings::get().build.clone(),
+    )
 }
 
 fn report_build(out: &mut impl Write, project: &Project, done: build::BuildOutput) -> Result<()> {
@@ -577,7 +672,11 @@ fn initialize(out: &mut impl Write, dir: &Path, mut setup: init::Setup, yes: boo
             setup.front.title = ask(out, "Title (Enter to use the folder name)", text)?;
         }
         if setup.front.author.is_none() {
-            setup.front.author = ask(out, "Author (Enter to skip)", text)?;
+            let question = match &settings::get().author {
+                Some(author) => format!("Author (Enter for {author})"),
+                None => "Author (Enter to skip)".to_string(),
+            };
+            setup.front.author = ask(out, &question, text)?;
         }
         if setup.kind.is_none() {
             writeln!(out, "Project type:")?;
@@ -594,6 +693,7 @@ fn initialize(out: &mut impl Write, dir: &Path, mut setup: init::Setup, yes: boo
             )?;
         }
     }
+    setup.front.author = setup.front.author.or(settings::get().author.clone());
     let done = init::init(dir, &setup)?;
     let n = done.pieces.len();
     write!(
@@ -1182,7 +1282,7 @@ fn edit_file(
     file: &str,
     no_prompt: bool,
 ) -> Result<()> {
-    let editor = editor::from_env()?;
+    let editor = editor::configured()?;
     let path = cwd.join(file);
     // A project that can't be loaded must not stop its files being opened and fixed.
     if let Location::Project(root) = location

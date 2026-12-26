@@ -11,6 +11,8 @@ use crate::edit;
 use crate::history;
 use crate::manifest::MANIFEST_NAME;
 use crate::project::Project;
+use crate::settings;
+use crate::status::Statuses;
 use crate::workspace::{self, Location};
 use crate::write::{SIDE_FILE_MARKER, WriteOutcome};
 
@@ -233,6 +235,12 @@ fn manifest_text(pieces: &[String], excluded: &[String], setup: &Setup) -> Strin
     doc["pieces"] = value(list);
     if !excluded.is_empty() {
         doc["exclude"] = value(excluded.iter().map(String::as_str).collect::<Array>());
+    }
+    // A list of your own goes in the file, so the project reads the same for everyone.
+    if let Some(statuses) = &settings::get().statuses
+        && *statuses != Statuses::default()
+    {
+        doc["statuses"] = value(statuses.iter().collect::<Array>());
     }
     let mut table = Table::new();
     for (key, val) in [("title", &front.title), ("author", &front.author)] {

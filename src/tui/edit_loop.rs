@@ -38,7 +38,7 @@ pub(crate) struct Review {
 
 impl App {
     pub(super) fn perform(&mut self, action: Action, terminal: &mut DefaultTerminal) -> Result<()> {
-        let editor = match editor::from_env() {
+        let editor = match editor::configured() {
             Ok(editor) => editor,
             Err(e) => {
                 self.warn(e.to_string());
