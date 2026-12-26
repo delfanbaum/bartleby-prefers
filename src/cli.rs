@@ -18,7 +18,7 @@ use crate::editor;
 use crate::format::MetaKey;
 use crate::history::{self, History};
 use crate::init;
-use crate::manifest::{MANIFEST_NAME, Manifest, Place};
+use crate::manifest::{Manifest, Place, manifest_names, manifest_path};
 use crate::notes;
 use crate::progress;
 use crate::project::{Project, Rollup};
@@ -47,6 +47,10 @@ pub struct Cli {
     /// Run as if bart were started in DIR
     #[arg(short = 'C', long = "dir", global = true, value_name = "DIR")]
     pub dir: Option<PathBuf>,
+
+    /// The project file's name, in place of the configured ones
+    #[arg(long, global = true, value_name = "NAME")]
+    pub manifest: Option<String>,
 
     #[command(subcommand)]
     pub command: Option<Command>,
@@ -648,6 +652,11 @@ fn show_config(out: &mut impl Write, location: &Location, create: bool) -> Resul
             from(own == Some(true), set).to_string(),
         ]);
     }
+    rows.push(vec![
+        "manifests".to_string(),
+        manifest_names().join(", "),
+        source(global.manifests.is_some()).to_string(),
+    ]);
     print_table(out, &rows)
 }
 
@@ -740,7 +749,8 @@ fn initialize(out: &mut impl Write, dir: &Path, mut setup: init::Setup, yes: boo
     let n = done.pieces.len();
     write!(
         out,
-        "Created {MANIFEST_NAME} with {n} piece{}",
+        "Created {} with {n} piece{}",
+        manifest_path(dir).file_name().unwrap_or_default().to_string_lossy(),
         if n == 1 { "" } else { "s" }
     )?;
     if done.excluded > 0 {
@@ -894,8 +904,9 @@ fn project_root(location: &Location) -> Result<PathBuf> {
     match location {
         Location::Project(root) => Ok(root.clone()),
         Location::Workspace(dir) => bail!(
-            "{} is not inside a project (no _book.toml here or above)",
-            dir.display()
+            "{} is not inside a project (no {} here or above)",
+            dir.display(),
+            manifest_names().join(" or ")
         ),
     }
 }
@@ -952,7 +963,7 @@ fn workspace_status(out: &mut impl Write, root: &Path, json: bool) -> Result<()>
     }
     if ws.projects.is_empty() {
         writeln!(out, "No projects found under {}.", root.display())?;
-        writeln!(out, "A project is a folder with a _book.toml manifest.")?;
+        writeln!(out, "A project is a folder with a {} file.", manifest_names().join(" or "))?;
         return Ok(());
     }
     writeln!(

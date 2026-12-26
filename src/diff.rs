@@ -12,7 +12,7 @@ use anyhow::{Context, Result, bail};
 use serde::Serialize;
 
 use crate::format::{self, Format};
-use crate::manifest::{MANIFEST_NAME, Manifest};
+use crate::manifest::{Manifest, manifest_path};
 use crate::project::{Piece, ProblemKind, Project, load_piece};
 use crate::status::Statuses;
 
@@ -54,7 +54,7 @@ pub enum State {
 /// lists every piece that changed; otherwise just those, changed or not.
 pub fn diff(project: &Project, selected: &[usize]) -> Result<DiffReport> {
     let mut head = Head::open(&project.root)?;
-    let manifest = head.manifest()?;
+    let manifest = head.manifest(&manifest_path(&project.root))?;
 
     let files: Vec<&str> = if selected.is_empty() {
         let mut seen = BTreeSet::new();
@@ -186,8 +186,9 @@ impl Head {
     }
 
     /// `None` if the project wasn't committed yet.
-    fn manifest(&mut self) -> Result<Option<Manifest>> {
-        let path = self.prefix.join(MANIFEST_NAME);
+    fn manifest(&mut self, current: &Path) -> Result<Option<Manifest>> {
+        let name = current.file_name().context("the manifest has no name")?;
+        let path = self.prefix.join(name);
         self.fetch(&path)?;
         let copy = self.tree().join(path);
         if !copy.is_file() {

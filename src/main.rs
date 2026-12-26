@@ -6,7 +6,16 @@ use bart::settings;
 fn main() {
     let cli = Cli::parse();
     match settings::load() {
-        Ok(settings) => {
+        Ok(mut settings) => {
+            if let Some(name) = &cli.manifest {
+                match settings::check_manifests(vec![name.clone()]) {
+                    Ok(names) => settings.manifests = Some(names),
+                    Err(e) => {
+                        eprintln!("bart: {e:#}");
+                        std::process::exit(1);
+                    }
+                }
+            }
             for warning in &settings.warnings {
                 eprintln!("warning: {warning}");
             }

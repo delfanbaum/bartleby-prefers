@@ -3,7 +3,7 @@
 use anyhow::{Result as AnyResult, bail};
 
 use crate::format::MetaKey;
-use crate::manifest::{MANIFEST_NAME, Place, reordered, with_excluded, without_piece};
+use crate::manifest::{Place, manifest_path, reordered, with_excluded, without_piece};
 use crate::notes;
 use crate::project::Project;
 use crate::status::Statuses;
@@ -92,7 +92,7 @@ pub fn set_excluded(
     excluded: bool,
 ) -> Result<WriteOutcome, WriteError> {
     let file = project.pieces[index].file.clone();
-    let path = project.root.join(MANIFEST_NAME);
+    let path = manifest_path(&project.root);
     let outcome = update_file(&project.root, &path, |src| {
         with_excluded(src, &file, excluded)
     })?;
@@ -115,7 +115,7 @@ pub fn reorder(
     place: Place,
 ) -> Result<WriteOutcome, WriteError> {
     let file = project.pieces[index].file.clone();
-    let path = project.root.join(MANIFEST_NAME);
+    let path = manifest_path(&project.root);
     let outcome = update_file(&project.root, &path, |src| reordered(src, &file, place))?;
     if matches!(outcome, WriteOutcome::Written(_)) {
         *project =
@@ -128,7 +128,7 @@ pub fn reorder(
 /// touched.
 pub fn remove_piece(project: &mut Project, index: usize) -> Result<WriteOutcome, WriteError> {
     let file = project.pieces[index].file.clone();
-    let path = project.root.join(MANIFEST_NAME);
+    let path = manifest_path(&project.root);
     let outcome = update_file(&project.root, &path, |src| without_piece(src, &file))?;
     project.pieces.retain(|p| p.file != file);
     project.manifest.pieces.retain(|p| *p != file);

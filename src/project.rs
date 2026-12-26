@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::format::{self, Format};
-use crate::manifest::{MANIFEST_NAME, Manifest};
+use crate::manifest::{Manifest, manifest_path};
 use crate::notes;
 use crate::status::Statuses;
 
@@ -143,9 +143,9 @@ pub enum ProjectError {
 }
 
 impl Project {
-    /// Loads the project rooted at `root` (the folder holding `_book.toml`).
+    /// Loads the project rooted at `root` (the folder holding its manifest).
     pub fn load(root: &Path) -> Result<Project, ProjectError> {
-        let manifest = Manifest::load(&root.join(MANIFEST_NAME))?;
+        let manifest = Manifest::load(&manifest_path(root))?;
         let fmt = format::by_name(manifest.format.as_deref()).map_err(ProjectError::Format)?;
         let pieces: Vec<Piece> = manifest
             .pieces

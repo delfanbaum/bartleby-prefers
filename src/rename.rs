@@ -12,7 +12,7 @@ use anyhow::{Context, Result, bail};
 use crate::add::piece_path;
 use crate::diff::normalize;
 use crate::history;
-use crate::manifest::{MANIFEST_NAME, renamed, without_piece};
+use crate::manifest::{manifest_path, manifests_in, renamed, without_piece};
 use crate::notes;
 use crate::project::Project;
 use crate::workspace;
@@ -179,7 +179,7 @@ fn relocate(
     }
     let updated = changes.iter().map(|c| relative(root, &c.path)).collect();
 
-    let manifest = root.join(MANIFEST_NAME);
+    let manifest = manifest_path(root);
     let before = fs::read_to_string(&manifest).context("cannot read the manifest")?;
     let after = edit_manifest(&before).map_err(anyhow::Error::msg)?;
     changes.push(Change {
@@ -268,7 +268,7 @@ fn find_sources(dir: &Path, extensions: &[&str], found: &mut Vec<PathBuf>) {
     files.sort();
     found.extend(files.iter().filter_map(|p| normalize(p)));
     for sub in workspace::subfolders(dir) {
-        if !sub.join(MANIFEST_NAME).is_file() {
+        if manifests_in(&sub).is_empty() {
             find_sources(&sub, extensions, found);
         }
     }

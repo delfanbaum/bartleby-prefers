@@ -1781,3 +1781,36 @@ fn a_project_and_the_global_config_can_rename_things() {
         .success();
     assert!(f.novel().join("offcuts/04-tide.adoc").is_file());
 }
+
+#[test]
+fn a_project_file_can_have_any_of_the_configured_names() {
+    let f = Fixture::new();
+    fs::rename(f.novel().join("_book.toml"), f.novel().join("_project.toml")).unwrap();
+    assert_eq!(f.json(&f.novel(), &["list"])["title"], "The Salt Year");
+    f.bart(&f.novel())
+        .args(["exclude", "04-tide.adoc"])
+        .assert()
+        .success();
+    assert!(!f.novel().join("_book.toml").exists());
+
+    fs::write(f.config(), "manifests = [\"story.toml\"]\n").unwrap();
+    f.bart(&f.novel()).arg("list").assert().failure();
+    let new = f.root.join("new");
+    fs::create_dir(&new).unwrap();
+    f.bart(&new).args(["init", "-y"]).assert().success();
+    assert!(new.join("story.toml").is_file());
+
+    // The command line wins, and a folder with two says which it ignores.
+    fs::remove_file(f.config()).unwrap();
+    f.bart(&new)
+        .args(["status", "--manifest", "story.toml"])
+        .assert()
+        .success();
+    fs::write(new.join("_book.toml"), "pieces = []\n").unwrap();
+    fs::write(new.join("_project.toml"), "pieces = []\n").unwrap();
+    f.bart(&new)
+        .arg("check")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("_project.toml is ignored"));
+}

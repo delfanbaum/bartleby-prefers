@@ -43,6 +43,7 @@ pub struct Settings {
     pub view: Option<View>,
     pub author: Option<String>,
     pub statuses: Option<Statuses>,
+    pub manifests: Option<Vec<String>>,
     pub notes_file: Option<String>,
     pub sketches_dir: Option<String>,
     pub todo_marker: Option<String>,
@@ -162,6 +163,19 @@ pub(crate) fn layout(table: &dyn TableLike) -> Result<Names> {
     Ok(names)
 }
 
+/// Checks the names a project file can have.
+pub fn check_manifests(list: Vec<String>) -> Result<Vec<String>> {
+    let bare = |name: &String| {
+        name.ends_with(".toml") && !name.starts_with('.') && !name.contains(['/', '\\'])
+    };
+    if list.is_empty() || !list.iter().all(bare) {
+        return Err(anyhow!(
+            "project file names must be names ending in .toml, like _book.toml"
+        ));
+    }
+    Ok(list)
+}
+
 /// Parses the file's text.
 pub fn parse(source: &str) -> Result<Settings> {
     let doc: DocumentMut = source
@@ -186,6 +200,9 @@ pub fn parse(source: &str) -> Result<Settings> {
     settings.statuses = names(root, "statuses")?
         .map(|list| Statuses::new(list).map_err(|m| anyhow!("`statuses` {m}")))
         .transpose()?;
+    settings.manifests = names(root, "manifests")?
+        .map(check_manifests)
+        .transpose()?;
     if let Some(item) = root.get("build") {
         let build = item
             .as_table_like()
@@ -203,7 +220,14 @@ pub fn parse(source: &str) -> Result<Settings> {
             &mut settings.warnings,
         );
     }
-    let mut known = vec!["editor", "view", "author", "statuses", "build"];
+    let mut known = vec![
+        "editor",
+        "view",
+        "author",
+        "statuses",
+        "manifests",
+        "build",
+    ];
     known.extend(NAME_KEYS);
     unknown(root, "", &known, &mut settings.warnings);
     Ok(settings)
@@ -267,6 +291,8 @@ mod tests {
             "editor = \"\"",
             "view = \"grid\"",
             "statuses = []",
+            "manifests = []",
+            "manifests = [\"a/b.toml\"]",
             "statuses = \"done\"",
             "notes_file = \"notes/all.adoc\"",
             "notes_file = \"notes.txt\"",

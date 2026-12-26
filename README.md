@@ -126,11 +126,27 @@ The project view is a table, or a grid of cards with each piece's description an
 - `J`/`K` reorder, `s` cycles status (number keys set it directly), `d` edits the description,
   `t` edits the target, `r` reloads and `q` quits.
 
+## Configuration
+
+Your own settings go in `~/.config/bart/config.toml` (or under `$XDG_CONFIG_HOME`, or wherever
+`$BART_CONFIG` points). Everything is optional. `bart config --init` writes a commented file to
+start from (the same as [config.example.toml](config.example.toml)), and `bart config` shows each
+setting and where it comes from.
+
+It sets your editor, the TUI's starting view (table or cards), the author for new projects, the
+statuses, build defaults, the names a project file can have, the notes file, the sketches folder
+and the to-do marker. The command line wins over a project's own file, which wins over this one.
+A project can't set the editor, since that would let a downloaded project run any command.
+
+Changing your statuses also changes existing projects that don't list their own. `bart init`
+writes a list that isn't the default into the project, so it reads the same for everyone.
+
 ## Conventions
 
 ### Workspaces and projects
 
-A **project** is a folder with a `_book.toml` manifest. A **workspace** is any
+A **project** is a folder with a `_book.toml` or `_project.toml` manifest (the names are
+configurable). A **workspace** is any
 folder above projects, with no file of its own. Grouping folders such as
 `prose/` and `poetry/` are fine at any depth. `bart` skips hidden folders and
 `build/` folders, and never looks for projects inside a project. Running `bart`

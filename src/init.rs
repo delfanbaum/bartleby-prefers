@@ -9,7 +9,7 @@ use toml_edit::{Array, DocumentMut, Table, value};
 
 use crate::edit;
 use crate::history;
-use crate::manifest::{MANIFEST_NAME, Manifest};
+use crate::manifest::{Manifest, manifest_path};
 use crate::project::Project;
 use crate::settings;
 use crate::status::Statuses;
@@ -118,7 +118,7 @@ pub fn check(dir: &Path, setup: &Setup) -> Result<()> {
     if let Location::Project(root) = workspace::locate(dir) {
         bail!(
             "already in a project: {}",
-            root.join(MANIFEST_NAME).display()
+            manifest_path(&root).display()
         );
     }
     if let Some(inner) = workspace::discover(dir).first() {
@@ -169,7 +169,7 @@ pub fn init(dir: &Path, setup: &Setup) -> Result<Initialized> {
     }
     // Last, so that a failure above leaves no half-made project behind.
     create(
-        &dir.join(MANIFEST_NAME),
+        &manifest_path(dir),
         &manifest_text(&pieces, &excluded, setup),
     )?;
 

@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use serde::Serialize;
 
+use crate::manifest::manifests_in;
 use crate::edit;
 use crate::project::{ProblemKind, Project};
 use crate::workspace;
@@ -145,6 +146,22 @@ fn findings_for(project: &Project) -> Vec<Finding> {
             Some(&name),
             "in the project folder but not listed under `pieces`",
         ));
+    }
+
+    let manifests = manifests_in(root);
+    if let [used, extra @ ..] = manifests.as_slice() {
+        for other in extra {
+            findings.push(Finding::new(
+                Severity::Note,
+                "extra-manifest",
+                None,
+                format!(
+                    "{} is ignored, since {} is there too",
+                    relative(root, other),
+                    relative(root, used)
+                ),
+            ));
+        }
     }
 
     let notes = project.manifest.notes_file();

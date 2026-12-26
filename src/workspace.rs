@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::manifest::MANIFEST_NAME;
+use crate::manifest::manifests_in;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Location {
@@ -16,7 +16,7 @@ pub enum Location {
 }
 
 pub fn is_project(dir: &Path) -> bool {
-    dir.join(MANIFEST_NAME).is_file()
+    !manifests_in(dir).is_empty()
 }
 
 /// Walks up from `start` to the nearest manifest. Without one, `start` is the workspace.
@@ -79,6 +79,7 @@ fn walk(dir: &Path, found: &mut Vec<PathBuf>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    const MANIFEST_NAME: &str = crate::manifest::DEFAULT_MANIFESTS[0];
     use std::fs;
 
     fn touch_manifest(dir: &Path) {

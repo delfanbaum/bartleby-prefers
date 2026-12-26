@@ -8,7 +8,7 @@ use anyhow::{Context, Result, bail};
 
 use crate::diff::normalize;
 use crate::history;
-use crate::manifest::{MANIFEST_NAME, Place, with_piece};
+use crate::manifest::{Place, manifest_path, manifests_in, with_piece};
 use crate::project::Project;
 use crate::write::{SIDE_FILE_MARKER, WriteOutcome, find_editor_lock, update_file};
 
@@ -74,7 +74,7 @@ pub fn add(
         bail!("{file} already exists, so --title would mean editing it");
     }
 
-    let manifest = project.root.join(MANIFEST_NAME);
+    let manifest = manifest_path(&project.root);
     let outcome = update_file(&project.root, &manifest, |src| {
         with_piece(src, &file, place)
     });
@@ -145,7 +145,7 @@ pub(crate) fn piece_path(
     }
     let mut folder = path.parent();
     while let Some(dir) = folder.filter(|d| *d != root) {
-        if dir.join(MANIFEST_NAME).is_file() {
+        if !manifests_in(dir).is_empty() {
             bail!("{entry} is inside another project");
         }
         folder = dir.parent();

@@ -1,9 +1,9 @@
-//! The project manifest, `_book.toml`.
+//! The project manifest, `_book.toml` or another of the configured names.
 //!
 //! The manifest is parsed with `toml_edit`, so writes (so far only `exclude`) keep comments and
 //! layout.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use jiff::civil::Date;
 use toml_edit::{Array, DocumentMut, Item, Value, value};
@@ -13,7 +13,34 @@ use crate::init::NOTES_NAME;
 use crate::settings::{self, Names};
 use crate::status::Statuses;
 
-pub const MANIFEST_NAME: &str = "_book.toml";
+/// The names a manifest can have unless the global config says otherwise. `init` creates the
+/// first.
+pub const DEFAULT_MANIFESTS: [&str; 2] = ["_book.toml", "_project.toml"];
+
+/// The names a manifest can have, the preferred one first.
+pub fn manifest_names() -> Vec<String> {
+    match &settings::get().manifests {
+        Some(names) => names.clone(),
+        None => DEFAULT_MANIFESTS.map(String::from).to_vec(),
+    }
+}
+
+/// The manifests in `dir`, the preferred one first.
+pub fn manifests_in(dir: &Path) -> Vec<PathBuf> {
+    manifest_names()
+        .iter()
+        .map(|name| dir.join(name))
+        .filter(|path| path.is_file())
+        .collect()
+}
+
+/// The manifest of the project in `dir`: the one there, or where a new one would go.
+pub fn manifest_path(dir: &Path) -> PathBuf {
+    manifests_in(dir)
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| dir.join(&manifest_names()[0]))
+}
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Manifest {
@@ -67,7 +94,7 @@ pub const DEFAULT_TODO_MARKER: &str = "TODO:";
 
 /// The name of the notes file of the project in `dir`, if it is one.
 pub fn notes_file_in(dir: &Path) -> String {
-    match Manifest::load(&dir.join(MANIFEST_NAME)) {
+    match Manifest::load(&manifest_path(dir)) {
         Ok(manifest) => manifest.notes_file().to_string(),
         Err(_) => Manifest::default().notes_file().to_string(),
     }

@@ -7,6 +7,7 @@ use ratatui::widgets::{Block, Borders, Cell, Clear, Padding, Paragraph, Row, Tab
 use super::cards;
 use super::edit_loop::Review;
 use super::{App, Modal, ProjectView, WorkspaceView};
+use crate::manifest::manifest_names;
 use crate::format::MetaKey;
 use crate::history::{self, History};
 use crate::progress::{self, Progress};
@@ -279,7 +280,11 @@ fn draw_workspace(frame: &mut Frame, area: Rect, ws: &mut WorkspaceView) {
         frame.render_widget(
             Paragraph::new(vec![
                 Line::from("No projects found here."),
-                Line::from("A project is a folder with a _book.toml manifest.").dim(),
+                Line::from(format!(
+                    "A project is a folder with a {} file.",
+                    manifest_names().join(" or ")
+                ))
+                .dim(),
             ]),
             area,
         );
@@ -460,7 +465,7 @@ fn draw_project(frame: &mut Frame, area: Rect, pv: &mut ProjectView, progress: &
         frame.render_widget(
             Paragraph::new(vec![
                 Line::from("This project has no pieces yet."),
-                Line::from("List files under `pieces` in _book.toml.").dim(),
+                Line::from("List files under `pieces` in the project file.").dim(),
             ]),
             area,
         );
