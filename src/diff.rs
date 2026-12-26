@@ -207,10 +207,7 @@ impl Head {
         let root = self.tree().join(&self.prefix);
         let path = root.join(file);
         let folder = path.parent().unwrap_or(&root);
-        loop {
-            let Ok(source) = std::fs::read_to_string(&path) else {
-                break;
-            };
+        while let Ok(source) = std::fs::read_to_string(&path) {
             let Ok(analysis) = fmt.analyze(&path, &source) else {
                 break;
             };

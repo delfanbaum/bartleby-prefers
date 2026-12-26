@@ -2,6 +2,8 @@
 name = "bart"
 version = "0.1.9"
 edition = "2024"
+# The oldest Rust that builds it. Raise it when something newer is used.
+rust-version = "1.89"
 description = "A terminal project manager for long-form writing kept in plain text"
 license = "MIT"
 

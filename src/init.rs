@@ -75,29 +75,6 @@ pub struct Front {
     pub author: Option<String>,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn types_by_number_or_name() {
-        assert_eq!(parse_type("1"), Ok("novel"));
-        assert_eq!(parse_type(" Story Collection "), Ok("story collection"));
-        assert_eq!(parse_type("5"), Ok("generic"));
-        assert!(parse_type("0").is_err());
-        assert!(parse_type("6").is_err());
-        assert!(parse_type("memoir").is_err());
-    }
-
-    #[test]
-    fn targets_allow_separators() {
-        assert_eq!(parse_target("90,000"), Ok(90000));
-        assert_eq!(parse_target("1_000"), Ok(1000));
-        assert!(parse_target("lots").is_err());
-        assert!(parse_target("-5").is_err());
-    }
-}
-
 #[derive(Debug)]
 pub struct Initialized {
     /// The pieces listed in the new manifest, in order.
@@ -379,4 +356,27 @@ fn create(path: &Path, contents: &str) -> Result<()> {
         .open(path)
         .and_then(|mut f| f.write_all(contents.as_bytes()))
         .with_context(|| format!("cannot create {}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn types_by_number_or_name() {
+        assert_eq!(parse_type("1"), Ok("novel"));
+        assert_eq!(parse_type(" Story Collection "), Ok("story collection"));
+        assert_eq!(parse_type("5"), Ok("generic"));
+        assert!(parse_type("0").is_err());
+        assert!(parse_type("6").is_err());
+        assert!(parse_type("memoir").is_err());
+    }
+
+    #[test]
+    fn targets_allow_separators() {
+        assert_eq!(parse_target("90,000"), Ok(90000));
+        assert_eq!(parse_target("1_000"), Ok(1000));
+        assert!(parse_target("lots").is_err());
+        assert!(parse_target("-5").is_err());
+    }
 }
