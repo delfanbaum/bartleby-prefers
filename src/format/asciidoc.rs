@@ -24,12 +24,16 @@ use asciidocr::graph::inlines::Inline;
 use asciidocr::parser::{Parser, UnresolvedInclude};
 use asciidocr::scanner::Scanner;
 
+#[cfg(feature = "tui")]
+use super::Section;
 use super::{
     Analysis, BuildFront, Format, MetaKey, Metadata, OutlineRow, ProjectNotes, Rendered, TodoMarker,
 };
 use crate::config::OutputFormat;
 
 mod project_notes;
+#[cfg(feature = "tui")]
+mod sections;
 
 pub struct AsciiDoc;
 
@@ -206,6 +210,11 @@ impl Format for AsciiDoc {
             render_term(&graph, &options).map_err(|e| e.to_string())
         }));
         rendered.unwrap_or_else(|_| Err("the AsciiDoc parser crashed on this file".to_string()))
+    }
+
+    #[cfg(feature = "tui")]
+    fn sections(&self, path: &Path, source: &str) -> Vec<Section> {
+        sections::split(path, source)
     }
 
     fn quick_title(&self, source: &str) -> Option<String> {

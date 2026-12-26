@@ -1,6 +1,7 @@
 //! Drives the TUI with key presses against a copy of the fixtures, and renders it to a test
 //! backend.
 
+use crate::notes;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -341,4 +342,80 @@ fn vims_paging_keys_scroll_the_preview() {
     // `ctrl-e` isn't `e`.
     ctrl(&mut app, 'e');
     assert!(app.action.is_none());
+}
+
+#[test]
+fn enter_opens_the_details_and_jumps_to_a_section() {
+    let f = Fixture::new();
+    let mut app = f.project();
+    let file = app.project.as_ref().unwrap().project.pieces[0].path.clone();
+    let filler: String = (1..=40).map(|n| format!("Line number {n}.\n\n")).collect();
+    let source = format!(
+        "= Long\n:description: A long one.\n\n{filler}'''\n\nThe far side.\n\n\
+         // TODO: fix the far side\n\n{filler}"
+    );
+    fs::write(file, source).unwrap();
+    keys(&mut app, "r");
+    press(&mut app, KeyCode::Enter);
+    let shown = screen(&mut app, 100, 24);
+    for part in [
+        "A long one.",
+        "Sections",
+        "line 4",
+        "The far side.",
+        "··· fix the far side",
+    ] {
+        assert!(shown.contains(part), "{part}: {shown}");
+    }
+    keys(&mut app, "j");
+    press(&mut app, KeyCode::Enter);
+    let shown = screen(&mut app, 100, 24);
+    let top = shown.lines().nth(2).unwrap();
+    assert!(
+        top.contains("│") && top.ends_with("The far side."),
+        "{shown}"
+    );
+    // The panel hides, and comes back.
+    keys(&mut app, "i");
+    assert!(!screen(&mut app, 100, 24).contains("Sections"));
+    keys(&mut app, "i");
+    assert!(screen(&mut app, 100, 24).contains("Sections"));
+    // A narrow screen shows one at a time.
+    let shown = screen(&mut app, 60, 20);
+    assert!(
+        shown.contains("Sections") && !shown.contains("Line number 9."),
+        "{shown}"
+    );
+    press(&mut app, KeyCode::Tab);
+    let shown = screen(&mut app, 60, 20);
+    assert!(
+        !shown.contains("Sections") && shown.contains("Line number 7."),
+        "{shown}"
+    );
+    keys(&mut app, "l");
+    screen(&mut app, 30, 8);
+    press(&mut app, KeyCode::Esc);
+    assert!(app.screen.is_none());
+}
+
+#[test]
+fn space_in_the_panel_ticks_a_todo() {
+    let f = Fixture::new();
+    let mut app = f.project();
+    let project = &app.project.as_ref().unwrap().project;
+    notes::add_todo(project, "Mind the gap", Some("01-arrival.adoc")).unwrap();
+    press(&mut app, KeyCode::Enter);
+    screen(&mut app, 100, 30);
+    keys(&mut app, "G");
+    // The last thing listed is a comment, so the one before it is the new to-do.
+    let shown = screen(&mut app, 100, 30);
+    if shown.contains("··· ") {
+        keys(&mut app, "k");
+    }
+    keys(&mut app, " ");
+    assert!(
+        f.read("_notes.adoc")
+            .contains("[x] 01-arrival.adoc: Mind the gap")
+    );
+    assert!(!screen(&mut app, 100, 30).contains("Mind the gap"));
 }

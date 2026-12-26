@@ -1,6 +1,7 @@
 //! The TUI: a workspace overview and a project view.
 
 mod cards;
+mod detail;
 mod edit_loop;
 mod notes_view;
 mod pieces;
@@ -284,6 +285,11 @@ impl App {
             KeyCode::Char('p') => {
                 if pv.state.selected().is_some() {
                     self.screen = Some(Screen::Preview(Preview::default()));
+                }
+            }
+            KeyCode::Enter => {
+                if pv.state.selected().is_some() {
+                    self.screen = Some(Screen::Preview(Preview::with_panel()));
                 }
             }
             KeyCode::Char('E') => self.action = Some(Action::EditNotes),

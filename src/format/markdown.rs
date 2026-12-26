@@ -11,6 +11,8 @@ use std::path::Path;
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use toml_edit::DocumentMut;
 
+#[cfg(feature = "tui")]
+use super::Section;
 use super::{
     Analysis, BuildFront, Format, MetaKey, Metadata, OutlineRow, ProjectNotes, Rendered,
     TodoMarker, after_marker,
@@ -19,6 +21,8 @@ use crate::config::OutputFormat;
 
 mod html;
 mod project_notes;
+#[cfg(feature = "tui")]
+mod sections;
 #[cfg(feature = "tui")]
 mod term;
 
@@ -253,6 +257,11 @@ impl Format for Markdown {
         line_numbers: bool,
     ) -> Result<String, String> {
         Ok(term::render(source, width, line_numbers))
+    }
+
+    #[cfg(feature = "tui")]
+    fn sections(&self, _path: &Path, source: &str) -> Vec<Section> {
+        sections::split(source)
     }
 
     fn quick_title(&self, source: &str) -> Option<String> {

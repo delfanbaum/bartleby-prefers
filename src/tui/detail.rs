@@ -1,0 +1,186 @@
+//! The panel beside a preview: what the piece is, its sections, its notes and its to-dos.
+
+use ratatui::Frame;
+use ratatui::layout::Rect;
+use ratatui::style::Stylize;
+use ratatui::text::{Line, Span};
+use ratatui::widgets::Paragraph;
+
+use super::ProjectView;
+use super::notes_view::wrap;
+use super::preview::Preview;
+use crate::notes::{self, Item};
+use crate::report;
+
+/// Something in the panel that can be picked.
+#[derive(Debug, Clone)]
+pub(super) enum Target {
+    /// A section, by the line it starts on.
+    Section(usize),
+    Note,
+    Todo(Item),
+}
+
+struct Panel {
+    width: usize,
+    lines: Vec<Line<'static>>,
+    targets: Vec<Target>,
+    /// The lines the picked one takes.
+    picked: (usize, usize),
+    selected: usize,
+    focused: bool,
+}
+
+impl Panel {
+    fn heading(&mut self, text: String) {
+        if !self.lines.is_empty() {
+            self.lines.push(Line::default());
+        }
+        self.lines.push(Line::from(text).green().bold());
+    }
+
+    fn text(&mut self, text: &str) {
+        let wrapped = wrap(text, self.width.saturating_sub(1));
+        self.lines
+            .extend(wrapped.into_iter().map(|l| Line::from(format!(" {l}"))));
+    }
+
+    /// Adds something to pick: `first` after the bar on its first line, and `rest` below,
+    /// dimmed.
+    fn item(&mut self, target: Target, first: Vec<String>, rest: Vec<String>) {
+        let on = self.focused && self.targets.len() == self.selected;
+        let start = self.lines.len();
+        let bar = || Span::from(if on { "▌" } else { " " }).cyan();
+        for part in first {
+            let part = Span::from(part);
+            let part = if on { part.bold() } else { part };
+            self.lines.push(Line::from(vec![bar(), part]));
+        }
+        for part in rest {
+            self.lines
+                .push(Line::from(vec![bar(), Span::from(part).dim()]));
+        }
+        if self.targets.len() == self.selected {
+            self.picked = (start, self.lines.len());
+        }
+        self.targets.push(target);
+    }
+}
+
+fn build(pv: &ProjectView, index: usize, view: &Preview, width: usize) -> Panel {
+    let piece = &pv.project.pieces[index];
+    let mut panel = Panel {
+        width,
+        lines: Vec::new(),
+        targets: Vec::new(),
+        picked: (0, 0),
+        selected: view.selected,
+        focused: view.focus_panel,
+    };
+    if let Some(description) = &piece.description {
+        panel.text(description);
+    }
+    let room = width.saturating_sub(1);
+
+    let source = std::fs::read_to_string(&piece.path).unwrap_or_default();
+    let sections = pv.project.format().sections(&piece.path, &source);
+    if !sections.is_empty() {
+        panel.heading("Sections".to_string());
+    }
+    for (n, section) in sections.iter().enumerate() {
+        let lead = format!("{:>2}  line {}", n + 1, section.line);
+        let words = report::thousands(section.words);
+        let gap = room.saturating_sub(lead.len() + words.len() + 1).max(1);
+        let first = format!("{lead}{}{words}", " ".repeat(gap));
+        // A heading names the section; without one, its first words do.
+        let name = section.title.as_deref().unwrap_or(&section.opening);
+        let name = cut(name, room.saturating_sub(4));
+        let name = format!("    {name}");
+        let rest = if section.title.is_some() {
+            (vec![first, name], Vec::new())
+        } else {
+            (vec![first], vec![name])
+        };
+        panel.item(Target::Section(section.line), rest.0, rest.1);
+    }
+
+    if !piece.notes.is_empty() {
+        panel.heading("Next time".to_string());
+    }
+    // Newest first, so the current one is at the top.
+    for note in piece.notes.iter().rev() {
+        let lines = wrap(note, room.saturating_sub(2));
+        let lines = lines.into_iter().enumerate();
+        let lines = lines.map(|(n, l)| format!("{} {l}", if n == 0 { "-" } else { " " }));
+        panel.item(Target::Note, lines.collect(), Vec::new());
+    }
+
+    let todos: Vec<Item> = notes::report(&pv.project)
+        .map(|r| r.todos)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|t| !t.done && t.piece.as_deref() == Some(piece.file.as_str()))
+        .collect();
+    if !todos.is_empty() {
+        panel.heading(format!("To-dos  {} open", todos.len()));
+    }
+    for item in todos {
+        let mark = if item.number.is_some() {
+            "[ ] "
+        } else {
+            "··· "
+        };
+        let lines = wrap(&item.text, room.saturating_sub(4));
+        let lines = lines.into_iter().enumerate();
+        let lines = lines.map(|(n, l)| format!("{}{l}", if n == 0 { mark } else { "    " }));
+        let lines = lines.collect();
+        panel.item(Target::Todo(item), lines, Vec::new());
+    }
+    if panel.lines.is_empty() {
+        panel.text("Nothing noted about this piece yet.");
+    }
+    panel
+}
+
+/// The start of `text`, with an ellipsis if there's more than fits.
+fn cut(text: &str, room: usize) -> String {
+    let lines = wrap(text, room.saturating_sub(1).max(2));
+    match lines.as_slice() {
+        [only] => only.clone(),
+        [first, ..] => format!("{first}…"),
+        [] => String::new(),
+    }
+}
+
+/// Draws the panel in `area`, and notes what can be picked in it.
+pub(super) fn draw(
+    frame: &mut Frame,
+    area: Rect,
+    pv: &ProjectView,
+    index: usize,
+    view: &mut Preview,
+) {
+    let width = usize::from(area.width);
+    let mut panel = build(pv, index, view, width);
+    // The piece may have changed so that there is less to pick than there was.
+    let last = panel.targets.len().saturating_sub(1);
+    if view.selected > last {
+        view.selected = last;
+        panel = build(pv, index, view, width);
+    }
+    let height = usize::from(area.height);
+    let (start, end) = panel.picked;
+    // Scroll only as far as it takes to show the picked one. The first one brings the top back.
+    view.list_scroll = if view.selected == 0 {
+        0
+    } else {
+        view.list_scroll
+            .max(end.saturating_sub(height))
+            .min(start)
+            .min(panel.lines.len().saturating_sub(height))
+    };
+    let until = panel.lines.len().min(view.list_scroll + height);
+    let shown: Vec<Line> = panel.lines.drain(view.list_scroll..until).collect();
+    frame.render_widget(Paragraph::new(shown), area);
+    view.targets = panel.targets;
+}

@@ -37,7 +37,7 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
     let keys = match (app.screen.as_mut(), app.project.as_ref()) {
         (Some(Screen::Preview(view)), Some(pv)) => {
             preview::draw(frame, body, pv, view);
-            preview::KEYS
+            preview::keys(view)
         }
         (Some(Screen::Notes(view)), Some(pv)) => {
             notes_view::draw(frame, body, pv, view);
@@ -119,12 +119,13 @@ fn progress_line(progress: &Progress, no_history: bool) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("  ·  "))
 }
 
-const HELP: [(&str, &str); 17] = [
+const HELP: [(&str, &str); 18] = [
     ("h j k l", "move"),
     ("v", "table or cards"),
     ("J K", "reorder"),
     ("e", "edit the piece"),
     ("p", "preview the piece"),
+    ("enter", "piece details"),
     ("a", "add a piece"),
     ("x", "exclude or include"),
     ("n", "notes and to-dos"),

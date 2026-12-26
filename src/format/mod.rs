@@ -109,6 +109,20 @@ fn after_marker<'a>(comment: &'a str, marker: &str) -> Option<&'a str> {
         .then(|| comment[marker.len()..].trim())
 }
 
+/// A stretch of a piece between one heading or scene break and the next.
+#[cfg(feature = "tui")]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Section {
+    /// Where it starts (from 1): its heading, or else its first text.
+    pub line: usize,
+    /// Its heading, if it has one.
+    pub title: Option<String>,
+    /// The start of its first line of text.
+    pub opening: String,
+    /// Its own words, its heading's included.
+    pub words: usize,
+}
+
 /// An inline TODO comment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TodoMarker {
@@ -227,6 +241,11 @@ pub trait Format: Send + Sync {
         width: usize,
         line_numbers: bool,
     ) -> Result<String, String>;
+
+    /// The piece split at its headings and scene breaks, in order. The document's title isn't
+    /// part of any section, and a stretch with no words isn't one.
+    #[cfg(feature = "tui")]
+    fn sections(&self, path: &Path, source: &str) -> Vec<Section>;
 
     /// A title found without a full parse, for when `analyze` fails.
     fn quick_title(&self, source: &str) -> Option<String>;

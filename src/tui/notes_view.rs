@@ -181,11 +181,17 @@ impl App {
 
     /// Checks off the picked to-do.
     fn tick(&mut self) {
-        let (Some(Screen::Notes(view)), Some(pv)) = (self.screen.as_ref(), self.project.as_ref())
-        else {
+        let Some(Screen::Notes(view)) = self.screen.as_ref() else {
             return;
         };
         let Some(item) = view.shown().get(view.selected).map(|t| (*t).clone()) else {
+            return;
+        };
+        self.tick_item(item);
+    }
+
+    pub(super) fn tick_item(&mut self, item: Item) {
+        let Some(pv) = self.project.as_ref() else {
             return;
         };
         if item.number.is_none() {
@@ -280,7 +286,7 @@ impl App {
 }
 
 /// `text` broken into lines of at most `width` columns, at spaces where it can be.
-fn wrap(text: &str, width: usize) -> Vec<String> {
+pub(super) fn wrap(text: &str, width: usize) -> Vec<String> {
     let width = width.max(2);
     let fits = |s: &str| Line::from(s).width() <= width;
     let mut lines = vec![String::new()];
