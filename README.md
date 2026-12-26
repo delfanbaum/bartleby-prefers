@@ -327,6 +327,11 @@ repository to be counted on the committed side.
   A side file still waiting there is never overwritten: the next one is
   `name.bart.swap.2.adoc`, then `.3`, and so on. Each holds the piece as it was
   when written, plus that one change, so reconcile all of them.
+- The notes file is the exception, so you can keep it open beside your work. If Vim or Neovim
+  has it open with **no unsaved changes**, `bart` writes it directly. Your editor picks up the
+  change when it next checks (`:checktime`, or returning to the pane if focus events reach it:
+  tmux needs `set -g focus-events on`), and warns you if you save before it has. Classic Vim asks
+  before reloading unless you `set autoread`; Neovim has it on already.
 - A hidden `.bart.lock` in the project root keeps two `bart` processes from
   writing at once. You can safely ignore it in git.
 

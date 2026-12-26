@@ -17,7 +17,7 @@ use crate::manifest::{MANIFEST_NAME, renamed, without_piece};
 use crate::notes;
 use crate::project::Project;
 use crate::workspace;
-use crate::write::{ProjectLock, SIDE_FILE_MARKER, atomic_write, find_editor_lock, has_side_file};
+use crate::write::{ProjectLock, SIDE_FILE_MARKER, atomic_write, blocking_lock, has_side_file};
 
 #[derive(Debug)]
 pub struct Renamed {
@@ -197,7 +197,7 @@ fn relocate(
         .map(|c| if c.path == to { from } else { &c.path })
         .chain([from]);
     for path in touched {
-        if let Some(lock) = find_editor_lock(path) {
+        if let Some(lock) = blocking_lock(path) {
             bail!(
                 "{} is open in an editor ({}). Close it and try again; nothing was changed.",
                 relative(root, path),

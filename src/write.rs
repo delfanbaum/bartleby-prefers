@@ -9,8 +9,10 @@
 //!   goes stale.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+
+use crate::init::NOTES_NAME;
 
 pub const PROJECT_LOCK_NAME: &str = ".bart.lock";
 pub const SIDE_FILE_MARKER: &str = "bart.swap";
@@ -98,7 +100,7 @@ pub fn update_file(
     if updated == original {
         return Ok(WriteOutcome::Unchanged(path.to_path_buf()));
     }
-    if let Some(editor_lock) = find_editor_lock(path) {
+    if let Some(editor_lock) = blocking_lock(path) {
         let (side, waiting) = choose_side_file(path, updated.as_bytes())?;
         if !waiting {
             atomic_write(&side, updated.as_bytes(), Some(path))?;
@@ -223,8 +225,12 @@ pub fn atomic_write(
 /// An editor whose open-file markers `bart` can recognize.
 pub trait EditorLockDetector {
     fn editor(&self) -> &'static str;
-    /// A lock or swap file showing `path` is open, if there is one.
-    fn find(&self, path: &Path) -> Option<PathBuf>;
+    /// Every lock or swap file showing `path` is open.
+    fn find_all(&self, path: &Path) -> Vec<PathBuf>;
+    /// One of them, if there are any.
+    fn find(&self, path: &Path) -> Option<PathBuf> {
+        self.find_all(path).pop()
+    }
 }
 
 /// Vim (and Neovim with `directory` set to `.`): `.name.swp`, `.name.swo`, … beside the file.
@@ -235,8 +241,10 @@ impl EditorLockDetector for VimSameDir {
         "vim"
     }
 
-    fn find(&self, path: &Path) -> Option<PathBuf> {
-        let name = path.file_name()?.to_string_lossy();
+    fn find_all(&self, path: &Path) -> Vec<PathBuf> {
+        let Some(name) = path.file_name().map(|n| n.to_string_lossy()) else {
+            return Vec::new();
+        };
         let dir = path
             .parent()
             .filter(|d| !d.as_os_str().is_empty())
@@ -268,17 +276,20 @@ impl EditorLockDetector for NeovimStateDir {
         "neovim"
     }
 
-    fn find(&self, path: &Path) -> Option<PathBuf> {
-        let dir = self.swap_dir.as_ref()?;
-        let full = path.canonicalize().ok()?;
+    fn find_all(&self, path: &Path) -> Vec<PathBuf> {
+        let (Some(dir), Ok(full)) = (self.swap_dir.as_ref(), path.canonicalize()) else {
+            return Vec::new();
+        };
         let encoded = full.to_string_lossy().replace('/', "%");
         find_swap_in(dir, &format!("{encoded}.sw"))
     }
 }
 
 /// Looks in `dir` for `{prefix}X` where `X` is one letter (`.swp`, `.swo`, … `.swa`).
-fn find_swap_in(dir: &Path, prefix: &str) -> Option<PathBuf> {
-    let entries = fs::read_dir(dir).ok()?;
+fn find_swap_in(dir: &Path, prefix: &str) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
     let mut hits: Vec<PathBuf> = entries
         .filter_map(|e| e.ok())
         .filter(|e| {
@@ -291,7 +302,7 @@ fn find_swap_in(dir: &Path, prefix: &str) -> Option<PathBuf> {
         .map(|e| e.path())
         .collect();
     hits.sort();
-    hits.pop()
+    hits
 }
 
 pub fn default_detectors() -> Vec<Box<dyn EditorLockDetector>> {
@@ -299,7 +310,34 @@ pub fn default_detectors() -> Vec<Box<dyn EditorLockDetector>> {
 }
 
 pub fn find_editor_lock(path: &Path) -> Option<PathBuf> {
-    default_detectors().iter().find_map(|d| d.find(path))
+    default_detectors()
+        .iter()
+        .find_map(|d| d.find(path))
+}
+
+/// The lock that stops `path` being written, if there is one. For a piece or the manifest, any
+/// sign that it's open. The notes file matters less than the work, and may well be left open
+/// beside it, so only an editor with unsaved changes to it (or one that can't be read) counts.
+pub fn blocking_lock(path: &Path) -> Option<PathBuf> {
+    if path.file_name().is_none_or(|n| n != NOTES_NAME) {
+        return find_editor_lock(path);
+    }
+    default_detectors()
+        .iter()
+        .flat_map(|d| d.find_all(path))
+        .find(|swap| !is_unmodified(swap))
+}
+
+/// Whether a Vim or Neovim swap file says its buffer has no unsaved changes. The first block
+/// starts `b0VIM`, and ends its file name field with a flag that is `U` while there are some.
+fn is_unmodified(swap: &Path) -> bool {
+    const FLAG: usize = 1007;
+    let mut block = [0; FLAG + 1];
+    File::open(swap)
+        .and_then(|mut file| file.read_exact(&mut block))
+        .is_ok()
+        && block.starts_with(b"b0VIM")
+        && block[FLAG] == 0
 }
 
 #[cfg(test)]
@@ -316,6 +354,38 @@ mod tests {
             side_file_path(Path::new("x.md"), 2),
             PathBuf::from("x.bart.swap.2.md")
         );
+    }
+
+    /// The start of a swap file, as much as is looked at.
+    fn swap(modified: bool) -> Vec<u8> {
+        let mut block = vec![0; 1024];
+        block[..5].copy_from_slice(b"b0VIM");
+        block[1007] = if modified { b'U' } else { 0 };
+        block
+    }
+
+    #[test]
+    fn only_unsaved_changes_keep_the_notes_file_from_being_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let notes = dir.path().join(NOTES_NAME);
+        let piece = dir.path().join("a.adoc");
+        let open = |name: &str, contents: &[u8]| {
+            fs::write(dir.path().join(name), contents).unwrap();
+        };
+        fs::write(&notes, "x").unwrap();
+        fs::write(&piece, "x").unwrap();
+
+        open("._notes.adoc.swp", &swap(false));
+        open(".a.adoc.swp", &swap(false));
+        assert_eq!(blocking_lock(&notes), None);
+        // A piece is left alone however clean the buffer is.
+        assert!(blocking_lock(&piece).is_some());
+
+        // A second editor with changes is enough, and so is a swap file that can't be read.
+        open("._notes.adoc.swo", &swap(true));
+        assert!(blocking_lock(&notes).is_some());
+        open("._notes.adoc.swo", b"");
+        assert!(blocking_lock(&notes).is_some());
     }
 
     #[test]
