@@ -6,7 +6,8 @@ use ratatui::widgets::{Block, Borders, Cell, Clear, Padding, Paragraph, Row, Tab
 
 use super::cards;
 use super::edit_loop::Review;
-use super::{App, Modal, ProjectView, WorkspaceView};
+use super::preview;
+use super::{App, Modal, ProjectView, Screen, WorkspaceView};
 use crate::format::MetaKey;
 use crate::history::{self, History};
 use crate::manifest::manifest_names;
@@ -16,6 +17,36 @@ use crate::report::{self, TreeRow};
 use crate::status::Statuses;
 
 pub(super) fn draw(frame: &mut Frame, app: &mut App) {
+    if app.screen.is_some() {
+        draw_screen(frame, app);
+    } else {
+        draw_views(frame, app);
+    }
+    match (&app.modal, &app.project) {
+        (Some(Modal::Review(review)), Some(pv)) => draw_review(frame, review, pv),
+        (Some(Modal::Help), _) => draw_help(frame, app),
+        _ => {}
+    }
+}
+
+/// A view over the whole screen, with one line below it for keys and messages.
+fn draw_screen(frame: &mut Frame, app: &mut App) {
+    let [body, footer] =
+        Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(frame.area());
+    let keys = match (app.screen.as_mut(), app.project.as_ref()) {
+        (Some(Screen::Preview(view)), Some(pv)) => {
+            preview::draw(frame, body, pv, view);
+            preview::KEYS
+        }
+        _ => return,
+    };
+    match &app.message {
+        Some(_) => draw_footer(frame, footer, app),
+        None => frame.render_widget(Paragraph::new(format!(" {keys}").dim()), footer),
+    }
+}
+
+fn draw_views(frame: &mut Frame, app: &mut App) {
     // Worked out on each draw, so that it can't fall behind the project.
     let progress = app.project.as_ref().map(|pv| {
         let history = History::load(&pv.project.root);
@@ -52,11 +83,6 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App) {
         draw_workspace_detail(frame, detail, ws);
     }
     draw_footer(frame, footer, app);
-    match (&app.modal, &app.project) {
-        (Some(Modal::Review(review)), Some(pv)) => draw_review(frame, review, pv),
-        (Some(Modal::Help), _) => draw_help(frame, app),
-        _ => {}
-    }
 }
 
 /// `today +412  ·  this week +1,070  ·  521 a day to reach 90,000 by 2027-06-01`
@@ -84,11 +110,12 @@ fn progress_line(progress: &Progress, no_history: bool) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("  ·  "))
 }
 
-const HELP: [(&str, &str); 15] = [
+const HELP: [(&str, &str); 16] = [
     ("h j k l", "move"),
     ("v", "table or cards"),
     ("J K", "reorder"),
     ("e", "edit the piece"),
+    ("p", "preview the piece"),
     ("a", "add a piece"),
     ("x", "exclude or include"),
     ("E", "edit the notes file"),
@@ -583,9 +610,9 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
         return;
     }
     let help = if app.project.is_some() && app.cards {
-        "v table · e edit · a add · x exclude · s status · d description · t target · ? more · q quit"
+        "v table · p preview · e edit · a add · x exclude · s status · d description · t target · ? more · q quit"
     } else if app.project.is_some() {
-        "v cards · e edit · a add · x exclude · s status · d description · t target · ? more · q quit"
+        "v cards · p preview · e edit · a add · x exclude · s status · d description · t target · ? more · q quit"
     } else {
         "j/k move · enter open · r reload · q quit"
     };

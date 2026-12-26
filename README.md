@@ -126,6 +126,8 @@ The project view is a table, or a grid of cards with each piece's description an
 - `e` opens the piece in your editor. When you quit it, a dialog shows the words you added and
   takes a new status (`tab` or a number) and a "next time" note. `enter` saves and `esc` skips
   both, as does quitting the editor with an error. `E` opens the notes file.
+- `p` previews the piece, laid out to read, without comments. `#` shows source line numbers,
+  `←`/`→` move between pieces and `esc` goes back.
 - `a` adds a piece after the selected one, and `x` excludes it or includes it again.
 - `J`/`K` reorder, `s` cycles status (number keys set it directly), `d` edits the description,
   `t` edits the target, `r` reloads and `q` quits.

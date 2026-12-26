@@ -17,6 +17,8 @@ use std::path::{Path, PathBuf};
 
 use asciidocr::backends::asciidoctor::render_asciidoctor_html;
 use asciidocr::backends::docx::{DocxOptions, render_docx_to_bytes};
+#[cfg(feature = "tui")]
+use asciidocr::backends::term::{TermOptions, render_term};
 use asciidocr::graph::blocks::Block;
 use asciidocr::graph::inlines::Inline;
 use asciidocr::parser::{Parser, UnresolvedInclude};
@@ -141,6 +143,30 @@ impl Format for AsciiDoc {
             problems: unresolved.iter().map(describe_unresolved).collect(),
             missing_includes: unresolved.iter().map(unresolved_path).collect(),
         })
+    }
+
+    #[cfg(feature = "tui")]
+    fn preview(
+        &self,
+        path: &Path,
+        source: &str,
+        width: usize,
+        line_numbers: bool,
+    ) -> Result<String, String> {
+        let origin = PathBuf::from(path);
+        let src = source.to_string();
+        let rendered = catch_unwind(AssertUnwindSafe(move || {
+            let mut parser = Parser::new(origin);
+            parser.skip_unresolved_includes = true;
+            let graph = parser
+                .parse(Scanner::new(&src))
+                .map_err(|e| e.to_string())?;
+            let mut options = TermOptions::default();
+            options.width = width;
+            options.line_numbers = line_numbers;
+            render_term(&graph, &options).map_err(|e| e.to_string())
+        }));
+        rendered.unwrap_or_else(|_| Err("the AsciiDoc parser crashed on this file".to_string()))
     }
 
     fn quick_title(&self, source: &str) -> Option<String> {

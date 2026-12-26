@@ -3,6 +3,7 @@
 mod cards;
 mod edit_loop;
 mod pieces;
+mod preview;
 mod ui;
 
 #[cfg(test)]
@@ -16,6 +17,7 @@ use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, Ke
 use ratatui::widgets::TableState;
 
 use self::edit_loop::{Action, Review};
+use self::preview::Preview;
 
 use crate::edit;
 use crate::format::MetaKey;
@@ -63,6 +65,11 @@ pub(crate) enum Modal {
     Help,
 }
 
+/// A view that takes the whole screen, over the project view.
+pub(crate) enum Screen {
+    Preview(Preview),
+}
+
 pub(crate) struct Message {
     pub text: String,
     pub warn: bool,
@@ -75,6 +82,7 @@ pub(crate) struct App {
     /// Whether projects show their pieces as cards instead of a table.
     pub cards: bool,
     pub modal: Option<Modal>,
+    pub screen: Option<Screen>,
     /// Something that needs the terminal, for the run loop to do.
     action: Option<Action>,
     pub message: Option<Message>,
@@ -88,6 +96,7 @@ impl App {
             project: None,
             cards: settings::get().view == Some(View::Cards),
             modal: None,
+            screen: None,
             action: None,
             message: None,
             quit: false,
@@ -149,10 +158,19 @@ impl App {
             None => {}
         }
         self.message = None;
-        if self.project.is_some() {
+        if self.screen.is_some() {
+            self.handle_screen_key(key);
+        } else if self.project.is_some() {
             self.handle_project_key(key);
         } else {
             self.handle_workspace_key(key);
+        }
+    }
+
+    fn handle_screen_key(&mut self, key: KeyEvent) {
+        match self.screen {
+            Some(Screen::Preview(_)) => self.handle_preview_key(key),
+            None => {}
         }
     }
 
@@ -249,6 +267,11 @@ impl App {
             KeyCode::Char('e') => {
                 if let Some(i) = pv.state.selected() {
                     self.action = Some(Action::EditPiece(i));
+                }
+            }
+            KeyCode::Char('p') => {
+                if pv.state.selected().is_some() {
+                    self.screen = Some(Screen::Preview(Preview::default()));
                 }
             }
             KeyCode::Char('E') => self.action = Some(Action::EditNotes),

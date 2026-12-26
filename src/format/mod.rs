@@ -165,6 +165,18 @@ pub trait Format: Send + Sync {
         title_page: bool,
     ) -> Result<Rendered, String>;
 
+    /// The document laid out to read in a terminal, `width` columns wide, as text with color
+    /// codes. Comments are left out. `path` is used to resolve includes, and `line_numbers` puts
+    /// the source line beside each line that starts one.
+    #[cfg(feature = "tui")]
+    fn preview(
+        &self,
+        path: &Path,
+        source: &str,
+        width: usize,
+        line_numbers: bool,
+    ) -> Result<String, String>;
+
     /// A title found without a full parse, for when `analyze` fails.
     fn quick_title(&self, source: &str) -> Option<String>;
 }

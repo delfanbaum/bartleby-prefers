@@ -251,3 +251,22 @@ fn any_size_of_terminal_can_be_drawn() {
         }
     }
 }
+
+#[test]
+fn p_previews_the_piece_and_moves_between_pieces() {
+    let f = Fixture::new();
+    let mut app = f.project();
+    keys(&mut app, "p");
+    let shown = screen(&mut app, 100, 24);
+    assert!(shown.contains("The boat came in at dawn"), "{shown}");
+    // Comments aren't part of the page.
+    assert!(!shown.contains("TODO"), "{shown}");
+    keys(&mut app, "l");
+    let shown = screen(&mut app, 100, 24);
+    assert!(shown.contains("02-the-house.adoc"), "{shown}");
+    keys(&mut app, "G#");
+    screen(&mut app, 30, 8);
+    press(&mut app, KeyCode::Esc);
+    assert!(app.screen.is_none());
+    assert_eq!(app.project.as_ref().unwrap().state.selected(), Some(1));
+}
