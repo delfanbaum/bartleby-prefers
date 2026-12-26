@@ -154,7 +154,9 @@ pub(crate) fn layout(table: &dyn TableLike) -> Result<Names> {
             .components()
             .all(|c| matches!(c, Component::Normal(p) if !p.to_string_lossy().starts_with('.')));
         if !inside {
-            return Err(anyhow!("`sketches_dir` must be a folder inside the project"));
+            return Err(anyhow!(
+                "`sketches_dir` must be a folder inside the project"
+            ));
         }
     }
     Ok(names)

@@ -169,14 +169,19 @@ pub fn report(project: &Project) -> Result<Report> {
                 .unwrap_or(&path)
                 .to_string_lossy()
                 .into_owned();
-            todos.extend(format.todo_markers(&source, project.manifest.todo_marker()).into_iter().map(|m| Item {
-                number: None,
-                done: false,
-                piece: Some(piece.file.clone()),
-                text: m.text,
-                file: file.clone(),
-                line: m.line,
-            }));
+            todos.extend(
+                format
+                    .todo_markers(&source, project.manifest.todo_marker())
+                    .into_iter()
+                    .map(|m| Item {
+                        number: None,
+                        done: false,
+                        piece: Some(piece.file.clone()),
+                        text: m.text,
+                        file: file.clone(),
+                        line: m.line,
+                    }),
+            );
             let folder = path.parent().unwrap_or(&root);
             let included: Vec<_> = source
                 .lines()

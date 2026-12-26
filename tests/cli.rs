@@ -1746,7 +1746,11 @@ fn the_global_config_sets_statuses_the_editor_and_new_projects() {
 #[test]
 fn a_project_and_the_global_config_can_rename_things() {
     let f = Fixture::new();
-    fs::write(f.config(), "todo_marker = \"FIXME:\"\nsketches_dir = \"offcuts\"\n").unwrap();
+    fs::write(
+        f.config(),
+        "todo_marker = \"FIXME:\"\nsketches_dir = \"offcuts\"\n",
+    )
+    .unwrap();
     let manifest = f.novel().join("_book.toml");
     let text = fs::read_to_string(&manifest).unwrap();
     fs::write(&manifest, format!("notes_file = \"journal.adoc\"\n{text}")).unwrap();

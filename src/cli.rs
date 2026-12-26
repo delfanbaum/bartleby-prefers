@@ -612,21 +612,30 @@ fn show_config(out: &mut impl Write, location: &Location, create: bool) -> Resul
     let names = [
         (
             "notes_file",
-            project.as_ref().map(|p| p.manifest.names.notes_file.is_some()),
+            project
+                .as_ref()
+                .map(|p| p.manifest.names.notes_file.is_some()),
             global.notes_file.is_some(),
         ),
         (
             "sketches_dir",
-            project.as_ref().map(|p| p.manifest.names.sketches_dir.is_some()),
+            project
+                .as_ref()
+                .map(|p| p.manifest.names.sketches_dir.is_some()),
             global.sketches_dir.is_some(),
         ),
         (
             "todo_marker",
-            project.as_ref().map(|p| p.manifest.names.todo_marker.is_some()),
+            project
+                .as_ref()
+                .map(|p| p.manifest.names.todo_marker.is_some()),
             global.todo_marker.is_some(),
         ),
     ];
-    let here = project.as_ref().map(|p| p.manifest.clone()).unwrap_or_default();
+    let here = project
+        .as_ref()
+        .map(|p| p.manifest.clone())
+        .unwrap_or_default();
     for (name, own, set) in names {
         let value = match name {
             "notes_file" => here.notes_file(),

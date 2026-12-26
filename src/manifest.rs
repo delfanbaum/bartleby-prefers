@@ -8,8 +8,8 @@ use std::path::Path;
 use jiff::civil::Date;
 use toml_edit::{Array, DocumentMut, Item, Value, value};
 
-use crate::init::NOTES_NAME;
 use crate::config::{BuildConfig, OutputFormat};
+use crate::init::NOTES_NAME;
 use crate::settings::{self, Names};
 use crate::status::Statuses;
 
