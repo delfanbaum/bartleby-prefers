@@ -270,3 +270,49 @@ fn p_previews_the_piece_and_moves_between_pieces() {
     assert!(app.screen.is_none());
     assert_eq!(app.project.as_ref().unwrap().state.selected(), Some(1));
 }
+
+#[test]
+fn n_shows_notes_beside_todos_and_ticks_them_off() {
+    let f = Fixture::new();
+    let mut app = f.project();
+    let open = |text: &str| text.lines().filter(|l| l.starts_with("* [ ]")).count();
+    let before = open(&f.read("_notes.adoc"));
+    keys(&mut app, "n");
+    let shown = screen(&mut app, 100, 30);
+    assert!(
+        shown.contains("notes") && shown.contains("To-dos"),
+        "{shown}"
+    );
+    keys(&mut app, "aCheck the tides");
+    press(&mut app, KeyCode::Enter);
+    keys(&mut app, "oA second thought");
+    press(&mut app, KeyCode::Enter);
+    let notes = f.read("_notes.adoc");
+    assert!(notes.contains("Check the tides") && notes.contains("A second thought"));
+    assert_eq!(open(&notes), before + 1);
+
+    keys(&mut app, " ");
+    assert_eq!(open(&f.read("_notes.adoc")), before);
+    // Narrow screens stack the panes.
+    screen(&mut app, 40, 12);
+    press(&mut app, KeyCode::Tab);
+    keys(&mut app, "Gfd");
+    screen(&mut app, 100, 8);
+    press(&mut app, KeyCode::Esc);
+    assert!(app.screen.is_none());
+}
+
+#[test]
+fn f_narrows_to_the_selected_piece_and_new_todos_are_about_it() {
+    let f = Fixture::new();
+    let mut app = f.project();
+    keys(&mut app, "jnfaFix the stairs");
+    press(&mut app, KeyCode::Enter);
+    assert!(
+        f.read("_notes.adoc")
+            .contains("02-the-house.adoc: Fix the stairs")
+    );
+    let shown = screen(&mut app, 100, 30);
+    assert!(shown.contains("only The House"), "{shown}");
+    assert!(shown.contains("Fix the stairs"), "{shown}");
+}

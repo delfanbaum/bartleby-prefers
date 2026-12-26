@@ -2,6 +2,7 @@
 
 mod cards;
 mod edit_loop;
+mod notes_view;
 mod pieces;
 mod preview;
 mod ui;
@@ -17,6 +18,7 @@ use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, Ke
 use ratatui::widgets::TableState;
 
 use self::edit_loop::{Action, Review};
+use self::notes_view::NotesView;
 use self::preview::Preview;
 
 use crate::edit;
@@ -61,6 +63,8 @@ pub(crate) enum Modal {
     Review(Review),
     /// Asking for the name of a piece to add.
     Add(String),
+    /// Typing a new to-do, or a new note.
+    Jot { todo: bool, text: String },
     /// The list of keys. Any key closes it.
     Help,
 }
@@ -68,6 +72,7 @@ pub(crate) enum Modal {
 /// A view that takes the whole screen, over the project view.
 pub(crate) enum Screen {
     Preview(Preview),
+    Notes(NotesView),
 }
 
 pub(crate) struct Message {
@@ -143,6 +148,11 @@ impl App {
     }
 
     fn handle_key(&mut self, key: KeyEvent) {
+        self.dispatch_key(key);
+        self.refresh_notes();
+    }
+
+    fn dispatch_key(&mut self, key: KeyEvent) {
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
             self.quit = true;
             return;
@@ -151,6 +161,7 @@ impl App {
             Some(Modal::Input(_)) => return self.handle_input_key(key),
             Some(Modal::Review(_)) => return self.handle_review_key(key),
             Some(Modal::Add(_)) => return self.handle_add_key(key),
+            Some(Modal::Jot { .. }) => return self.handle_jot_key(key),
             Some(Modal::Help) => {
                 self.modal = None;
                 return;
@@ -170,6 +181,7 @@ impl App {
     fn handle_screen_key(&mut self, key: KeyEvent) {
         match self.screen {
             Some(Screen::Preview(_)) => self.handle_preview_key(key),
+            Some(Screen::Notes(_)) => self.handle_notes_key(key),
             None => {}
         }
     }
@@ -275,6 +287,7 @@ impl App {
                 }
             }
             KeyCode::Char('E') => self.action = Some(Action::EditNotes),
+            KeyCode::Char('n') => self.open_notes(),
             KeyCode::Char('?') => self.modal = Some(Modal::Help),
             KeyCode::Char('a') => self.modal = Some(Modal::Add(String::new())),
             KeyCode::Char('x') => self.toggle_excluded(),

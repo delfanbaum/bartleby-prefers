@@ -21,6 +21,11 @@ use crate::write::WriteOutcome;
 pub(crate) enum Action {
     EditPiece(usize),
     EditNotes,
+    /// Open the file a to-do is in, at its line.
+    OpenItem {
+        file: String,
+        line: usize,
+    },
 }
 
 /// The panel shown after editing a piece.
@@ -45,16 +50,22 @@ impl App {
             }
         };
         let mut screen = Ok(());
+        let line = match &action {
+            Action::OpenItem { line, .. } => Some(*line),
+            _ => None,
+        };
         let open = |path: &Path| {
             let (status, restored) =
-                with_terminal_released(terminal, || editor::open(&editor, path));
+                with_terminal_released(terminal, || editor::open_at(&editor, path, line));
             screen = restored;
             status
         };
         match action {
             Action::EditPiece(index) => self.edit_piece(index, open),
             Action::EditNotes => self.edit_notes(open),
+            Action::OpenItem { file, .. } => self.open_item(&file, open),
         }
+        self.refresh_notes();
         screen
     }
 
@@ -112,10 +123,33 @@ impl App {
     }
 
     pub(super) fn edit_notes(&mut self, open: impl FnOnce(&Path) -> Result<ExitStatus>) {
+        let Some(pv) = self.project.as_ref() else {
+            return;
+        };
+        let notes = pv.project.manifest.notes_file().to_string();
+        self.edit_file(&notes, open);
+    }
+
+    /// Opens the file a to-do is written in. A piece gets a full editing session.
+    pub(super) fn open_item(&mut self, file: &str, open: impl FnOnce(&Path) -> Result<ExitStatus>) {
         let Some(pv) = self.project.as_mut() else {
             return;
         };
-        let status = open(&pv.project.root.join(pv.project.manifest.notes_file()));
+        match pv.project.pieces.iter().position(|p| p.file == file) {
+            Some(index) => {
+                pv.state.select(Some(index));
+                self.edit_piece(index, open);
+            }
+            None => self.edit_file(file, open),
+        }
+    }
+
+    /// Opens a file of the project that isn't a piece, then reads the project again.
+    fn edit_file(&mut self, file: &str, open: impl FnOnce(&Path) -> Result<ExitStatus>) {
+        let Some(pv) = self.project.as_mut() else {
+            return;
+        };
+        let status = open(&pv.project.root.join(file));
         match Project::load(&pv.project.root) {
             Ok(project) => pv.replace(project, pv.state.selected()),
             Err(e) => return self.warn(e.to_string()),

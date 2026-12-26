@@ -6,6 +6,7 @@ use ratatui::widgets::{Block, Borders, Cell, Clear, Padding, Paragraph, Row, Tab
 
 use super::cards;
 use super::edit_loop::Review;
+use super::notes_view;
 use super::preview;
 use super::{App, Modal, ProjectView, Screen, WorkspaceView};
 use crate::format::MetaKey;
@@ -38,8 +39,16 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
             preview::draw(frame, body, pv, view);
             preview::KEYS
         }
+        (Some(Screen::Notes(view)), Some(pv)) => {
+            notes_view::draw(frame, body, pv, view);
+            notes_view::KEYS
+        }
         _ => return,
     };
+    if let Some(Modal::Jot { todo, text }) = &app.modal {
+        let prompt = if *todo { " To-do: " } else { " Note: " };
+        return draw_typing(frame, footer, prompt, text, "enter save · esc cancel");
+    }
     match &app.message {
         Some(_) => draw_footer(frame, footer, app),
         None => frame.render_widget(Paragraph::new(format!(" {keys}").dim()), footer),
@@ -110,7 +119,7 @@ fn progress_line(progress: &Progress, no_history: bool) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("  ·  "))
 }
 
-const HELP: [(&str, &str); 16] = [
+const HELP: [(&str, &str); 17] = [
     ("h j k l", "move"),
     ("v", "table or cards"),
     ("J K", "reorder"),
@@ -118,6 +127,7 @@ const HELP: [(&str, &str); 16] = [
     ("p", "preview the piece"),
     ("a", "add a piece"),
     ("x", "exclude or include"),
+    ("n", "notes and to-dos"),
     ("E", "edit the notes file"),
     ("s", "cycle status"),
     ("1-9", "set status"),
@@ -610,9 +620,9 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
         return;
     }
     let help = if app.project.is_some() && app.cards {
-        "v table · p preview · e edit · a add · x exclude · s status · d description · t target · ? more · q quit"
+        "v table · p preview · n notes · e edit · a add · x exclude · s status · d description · t target · ? more · q quit"
     } else if app.project.is_some() {
-        "v cards · p preview · e edit · a add · x exclude · s status · d description · t target · ? more · q quit"
+        "v cards · p preview · n notes · e edit · a add · x exclude · s status · d description · t target · ? more · q quit"
     } else {
         "j/k move · enter open · r reload · q quit"
     };
