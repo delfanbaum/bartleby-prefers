@@ -17,7 +17,9 @@ use crate::manifest::{manifest_path, manifests_in, renamed, without_piece};
 use crate::notes;
 use crate::project::Project;
 use crate::workspace;
-use crate::write::{ProjectLock, SIDE_FILE_MARKER, atomic_write, blocking_lock, has_side_file};
+use crate::write::{
+    ProjectLock, SIDE_FILE_MARKER, atomic_write, blocking_lock, check_writable, has_side_file,
+};
 
 #[derive(Debug)]
 pub struct Renamed {
@@ -193,6 +195,13 @@ fn relocate(
         .iter()
         .map(|c| if c.path == to { from } else { &c.path })
         .chain([from]);
+    for path in touched.clone().filter(|path| *path != from) {
+        check_writable(root, path)?;
+    }
+    // Moving a link is fine; rewriting what's in it isn't.
+    if changes.iter().any(|c| c.path == to) {
+        check_writable(root, from)?;
+    }
     for path in touched {
         if let Some(lock) = blocking_lock(path) {
             bail!(

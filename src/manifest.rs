@@ -93,6 +93,15 @@ pub const DEFAULT_SKETCHES: &str = "sketches";
 pub const DEFAULT_REFERENCE: &str = "reference";
 pub const DEFAULT_TODO_MARKER: &str = "TODO:";
 
+/// Whether a path written in a manifest stays inside its project.
+fn is_inside(path: &str) -> bool {
+    use std::path::Component;
+    !path.contains(char::is_control)
+        && Path::new(path)
+            .components()
+            .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
+}
+
 /// The name of the notes file of the project in `dir`, if it is one.
 pub fn notes_file_in(dir: &Path) -> String {
     match Manifest::load(&manifest_path(dir)) {
@@ -275,6 +284,36 @@ impl Manifest {
             message: e.to_string(),
         })?;
 
+        let title = get_str(front_get("title"), "front.title")?;
+        let author = get_str(front_get("author"), "front.author")?;
+        // These go into the header of a build, where a second line could say anything.
+        let broken = |text: &str| text.contains(char::is_control);
+        for (key, value) in [("front.title", &title), ("front.author", &author)] {
+            if value.as_deref().is_some_and(broken) {
+                return Err(field_err(key, "must be one line"));
+            }
+        }
+        if attributes.iter().any(|(n, v)| broken(n) || broken(v)) {
+            return Err(field_err("front.attributes", "must each be one line"));
+        }
+
+        let pieces = get_list("pieces")?;
+        let exclude = get_list("exclude")?;
+        for (key, list) in [("pieces", &pieces), ("exclude", &exclude)] {
+            if let Some(file) = list.iter().find(|f| !is_inside(f)) {
+                let message = format!("has {file:?}, which isn't a file inside the project");
+                return Err(field_err(key, &message));
+            }
+        }
+        if let Some(output) = build.output.as_ref().and_then(|p| p.to_str())
+            && !is_inside(output)
+        {
+            return Err(field_err(
+                "build.output",
+                "must be a folder inside the project; `bart build --output` can go anywhere",
+            ));
+        }
+
         Ok(Manifest {
             names,
             own_statuses: doc.contains_key("statuses"),
@@ -283,10 +322,10 @@ impl Manifest {
             statuses,
             deadline,
             target,
-            pieces: get_list("pieces")?,
-            exclude: get_list("exclude")?,
-            title: get_str(front_get("title"), "front.title")?,
-            author: get_str(front_get("author"), "front.author")?,
+            pieces,
+            exclude,
+            title,
+            author,
             attributes,
             build,
         })

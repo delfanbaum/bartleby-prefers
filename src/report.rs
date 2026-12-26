@@ -196,6 +196,41 @@ pub fn piece_count(r: &Rollup) -> String {
     }
 }
 
+/// Text safe to print: nothing in it can drive the terminal. Titles, notes and file names come
+/// from files that someone else may have written.
+pub fn clean(text: &str) -> String {
+    let allowed = |c: &char| !c.is_control() || matches!(c, '\n' | '\t');
+    text.chars().filter(allowed).collect()
+}
+
+/// Passes on what's written to it, cleaned. Each write has to be whole UTF-8, as formatted
+/// output is.
+pub struct Cleaned<W>(pub W);
+
+impl<W: std::io::Write> std::io::Write for Cleaned<W> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let text = String::from_utf8_lossy(buf);
+        self.0.write_all(clean(&text).as_bytes())?;
+        Ok(buf.len())
+    }
+
+    fn write_all(&mut self, buf: &[u8]) -> std::io::Result<()> {
+        self.write(buf).map(drop)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.0.flush()
+    }
+}
+
+/// `eprintln!`, cleaned.
+#[macro_export]
+macro_rules! warn_line {
+    ($($arg:tt)*) => {
+        eprintln!("{}", $crate::report::clean(&format!($($arg)*)))
+    };
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

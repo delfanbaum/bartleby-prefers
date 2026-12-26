@@ -246,6 +246,13 @@ author = "A. Writer"
 
 Excluded pieces are never counted in project or workspace totals.
 
+A manifest can't reach outside its project: `pieces`, `exclude` and `[build] output` are paths
+inside it. (`bart build --output` and your own config can send output anywhere.) `bart` also won't
+change a piece that's a symbolic link, or one in a linked folder that leads outside.
+
+An AsciiDoc `include::` can pull in any file you can read, and it will be in what you build. Look
+over a project someone else wrote before building it and sending the result on.
+
 `[front]` gives a built document its title and author.
 
 ### Creating one

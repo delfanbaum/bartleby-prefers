@@ -42,6 +42,10 @@ pub enum WriteError {
     },
     #[error("{0}")]
     Transform(String),
+    #[error("{0} is a link to another file, so bart won't change it; edit the file it points to")]
+    Link(PathBuf),
+    #[error("{0} is in a folder that leads outside the project, so bart won't change it")]
+    Outside(PathBuf),
 }
 
 fn io_err(path: &Path) -> impl FnOnce(std::io::Error) -> WriteError + '_ {
@@ -87,6 +91,26 @@ impl ProjectLock {
     }
 }
 
+/// Whether `bart` may rewrite `path`, a file of the project at `root`. A link would be replaced
+/// by a copy, leaving the file it points to behind, and a linked folder could put the write
+/// anywhere.
+pub fn check_writable(root: &Path, path: &Path) -> Result<(), WriteError> {
+    if fs::symlink_metadata(path).is_ok_and(|m| m.is_symlink()) {
+        return Err(WriteError::Link(path.to_path_buf()));
+    }
+    let folder = path
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    // A folder that can't be resolved isn't there, and the write will say so.
+    if let (Ok(folder), Ok(root)) = (folder.canonicalize(), root.canonicalize())
+        && !folder.starts_with(&root)
+    {
+        return Err(WriteError::Outside(path.to_path_buf()));
+    }
+    Ok(())
+}
+
 /// Reads `path`, applies `transform`, and writes the result back safely, all under the project
 /// lock.
 pub fn update_file(
@@ -100,6 +124,7 @@ pub fn update_file(
     if updated == original {
         return Ok(WriteOutcome::Unchanged(path.to_path_buf()));
     }
+    check_writable(project_root, path)?;
     if let Some(editor_lock) = blocking_lock(path) {
         let (side, waiting) = choose_side_file(path, updated.as_bytes())?;
         if !waiting {

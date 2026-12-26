@@ -26,6 +26,7 @@ use crate::rename;
 use crate::report::{self, ProjectSummary, TreeRow};
 use crate::session::{self, Session};
 use crate::settings::{self, View};
+use crate::warn_line;
 use crate::workspace::{self, Location};
 use crate::write::WriteOutcome;
 
@@ -351,7 +352,7 @@ impl Cli {
 pub fn run(cli: &Cli, command: &Command) -> Result<()> {
     let start = cli.start_dir()?;
     let location = workspace::locate(&start);
-    let mut out = std::io::stdout().lock();
+    let mut out = report::Cleaned(std::io::stdout().lock());
     match command {
         Command::Config { init } => show_config(&mut out, &location, *init),
         Command::New {
@@ -461,12 +462,12 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
                 place(*to, &other, before.is_some(), count)?.unwrap_or(Place::At(count - 1));
             let done = add::add(&mut project, file, title.as_deref(), place, &start)?;
             if let Some(warning) = &done.warning {
-                eprintln!("warning: progress not recorded: {warning}");
+                warn_line!("warning: progress not recorded: {warning}");
             }
             let verb = if done.created { "Created" } else { "Found" };
             if matches!(done.outcome, WriteOutcome::SideFile { .. }) {
-                eprintln!("{verb} {}.", done.file);
-                eprintln!("{}", edit::describe(&done.outcome, "list of pieces"));
+                warn_line!("{verb} {}.", done.file);
+                warn_line!("{}", edit::describe(&done.outcome, "list of pieces"));
                 std::process::exit(3);
             }
             let number = project
@@ -507,7 +508,7 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
                 .map_err(anyhow::Error::msg)?;
             let done = rename::rename(&mut project, index, new, &start)?;
             for warning in &done.warnings {
-                eprintln!("warning: {warning}");
+                warn_line!("warning: {warning}");
             }
             writeln!(out, "Renamed {} to {}", done.old, done.new)?;
             if !done.updated.is_empty() {
@@ -734,7 +735,7 @@ fn resolve_config(
 
 fn report_build(out: &mut impl Write, project: &Project, done: build::BuildOutput) -> Result<()> {
     for warning in &done.warnings {
-        eprintln!("warning: {warning}");
+        warn_line!("warning: {warning}");
     }
     let shown = done.path.strip_prefix(&project.root).unwrap_or(&done.path);
     writeln!(
@@ -904,10 +905,13 @@ fn initialize(out: &mut impl Write, dir: &Path, mut setup: init::Setup, yes: boo
         )?;
     }
     let mut side_files = false;
+    for reason in &done.skipped {
+        warn_line!("warning: {reason}");
+    }
     for outcome in &done.scaffolded {
         if matches!(outcome, WriteOutcome::SideFile { .. }) {
             // Not an error, but the piece itself didn't change.
-            eprintln!("{}", edit::describe(outcome, "metadata entries"));
+            warn_line!("{}", edit::describe(outcome, "metadata entries"));
             side_files = true;
         }
     }
@@ -1021,7 +1025,7 @@ fn run_check(out: &mut impl Write, location: &Location, json: bool, no_input: bo
 
 /// Asks a yes/no question on the terminal. Anything but yes is no.
 fn ask_yes(question: &str) -> bool {
-    print!("{question} [y/N] ");
+    print!("{} [y/N] ", report::clean(question));
     let _ = std::io::stdout().flush();
     let mut line = String::new();
     std::io::stdin().read_line(&mut line).is_ok()
@@ -1262,7 +1266,7 @@ fn word_diff(
 ) -> Result<()> {
     let report = diff::diff(project, selected)?;
     for warning in &report.warnings {
-        eprintln!("warning: {warning}");
+        warn_line!("warning: {warning}");
     }
     if json {
         return print_json(out, &report);
@@ -1379,7 +1383,7 @@ fn reorder(
         .map_or(0, |i| i + 1);
     match outcome {
         WriteOutcome::SideFile { .. } => {
-            eprintln!("{}", edit::describe(&outcome, "order"));
+            warn_line!("{}", edit::describe(&outcome, "order"));
             std::process::exit(3);
         }
         WriteOutcome::Unchanged(_) => writeln!(out, "{file} is already there")?,
@@ -1416,7 +1420,7 @@ fn remove(
     if sketch {
         let done = rename::shelve(project, index)?;
         for warning in &done.warnings {
-            eprintln!("warning: {warning}");
+            warn_line!("warning: {warning}");
         }
         writeln!(
             out,
@@ -1432,7 +1436,7 @@ fn remove(
 
     let outcome = edit::remove_piece(project, index)?;
     if matches!(outcome, WriteOutcome::SideFile { .. }) {
-        eprintln!("{}", edit::describe(&outcome, "list of pieces"));
+        warn_line!("{}", edit::describe(&outcome, "list of pieces"));
         std::process::exit(3);
     }
     let kept = if present {
@@ -1456,7 +1460,7 @@ fn remove(
 fn warn_included(project: &Project, file: &str) {
     let by = rename::included_by(project, file);
     if !by.is_empty() {
-        eprintln!(
+        warn_line!(
             "warning: still included by {}, so its words are still counted and built there",
             by.join(", ")
         );
@@ -1500,7 +1504,7 @@ fn edit_file(
 
 fn warn(warning: Option<String>) {
     if let Some(warning) = warning {
-        eprintln!("warning: {warning}");
+        warn_line!("warning: {warning}");
     }
 }
 
@@ -1534,7 +1538,7 @@ fn edit_piece(
         )?,
         _ => {
             for problem in &piece.problems {
-                eprintln!("{file}: {problem}");
+                warn_line!("{file}: {problem}");
             }
         }
     }
@@ -1573,7 +1577,7 @@ fn edit_piece(
     let written = session::wrap_up(&mut project, index, new_status.as_deref(), note.as_deref())?;
     for (outcome, what) in written {
         if matches!(outcome, WriteOutcome::SideFile { .. }) {
-            eprintln!("{}", edit::describe(&outcome, what));
+            warn_line!("{}", edit::describe(&outcome, what));
             side_files = true;
         }
     }
@@ -1592,7 +1596,7 @@ fn show_progress(
 ) -> Result<()> {
     // Recording is how work done in another editor gets into the log.
     if let Err(e) = history::record(project) {
-        eprintln!("warning: progress not recorded: {e}");
+        warn_line!("warning: progress not recorded: {e}");
     }
     let history = History::load(&project.root);
     let progress = progress::progress(project, &history, history::today(), since);
@@ -1665,7 +1669,7 @@ fn piece_entry(project: &Project, cwd: &Path, query: &Option<String>) -> Result<
 
 fn report_notes_write(out: &mut impl Write, outcome: &WriteOutcome, done: &str) -> Result<()> {
     if matches!(outcome, WriteOutcome::SideFile { .. }) {
-        eprintln!("{}", edit::describe(outcome, "notes"));
+        warn_line!("{}", edit::describe(outcome, "notes"));
         std::process::exit(3);
     }
     let (WriteOutcome::Written(path)
@@ -1740,7 +1744,7 @@ fn note(
     if !text.is_empty() {
         let outcome = edit::add_note(project, index, &text.join(" "))?;
         if matches!(outcome, WriteOutcome::SideFile { .. }) {
-            eprintln!("{}", edit::describe(&outcome, "note"));
+            warn_line!("{}", edit::describe(&outcome, "note"));
             std::process::exit(3);
         }
         writeln!(
@@ -1833,7 +1837,7 @@ fn set(
     let outcome = edit::set_meta_scaffolded(project, index, scaffold, &changes)?;
     if matches!(outcome, WriteOutcome::SideFile { .. }) {
         // Not an error, but scripts should know the piece itself didn't change.
-        eprintln!("{}", edit::describe(&outcome, &what));
+        warn_line!("{}", edit::describe(&outcome, &what));
         std::process::exit(3);
     }
     let message = match &outcome {

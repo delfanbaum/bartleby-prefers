@@ -15,7 +15,7 @@ use crate::project::Project;
 use crate::settings;
 use crate::status::Statuses;
 use crate::workspace::{self, Location};
-use crate::write::{SIDE_FILE_MARKER, WriteOutcome};
+use crate::write::{self, SIDE_FILE_MARKER, WriteOutcome};
 
 /// The project types `init` offers. The first is not special; `generic` is the default.
 pub const TYPES: [&str; 5] = [
@@ -110,6 +110,8 @@ pub struct Initialized {
     pub created_notes: bool,
     /// What happened to each piece when its metadata entries were scaffolded, in piece order.
     pub scaffolded: Vec<WriteOutcome>,
+    /// Why pieces that `bart` won't write to were given no entries.
+    pub skipped: Vec<String>,
 }
 
 /// Fails if `dir` can't become a project. `init` does this itself; it is public so a caller can
@@ -249,7 +251,13 @@ pub fn init(dir: &Path, setup: &Setup) -> Result<Initialized> {
     // side file instead.
     let mut project = Project::load(dir)?;
     let mut scaffolded = Vec::new();
+    let mut skipped = Vec::new();
     for index in 0..project.pieces.len() {
+        let piece = &project.pieces[index];
+        if let Err(e) = write::check_writable(&project.root, &piece.path) {
+            skipped.push(e.to_string());
+            continue;
+        }
         scaffolded.push(edit::set_meta_scaffolded(&mut project, index, true, &[])?);
     }
 
@@ -262,6 +270,7 @@ pub fn init(dir: &Path, setup: &Setup) -> Result<Initialized> {
         notes_file: notes_name,
         created_notes,
         scaffolded,
+        skipped,
     })
 }
 

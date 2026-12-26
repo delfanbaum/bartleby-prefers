@@ -2110,3 +2110,77 @@ fn list_shows_included_files_under_their_piece() {
     let json: serde_json::Value = serde_json::from_slice(&out.get_output().stdout).unwrap();
     assert_eq!(json["pieces"][0]["includes"][0], "parts/a.adoc");
 }
+
+#[test]
+fn a_project_cannot_reach_outside_itself() {
+    let f = Fixture::new();
+    let dir = f.novel();
+    let manifest = dir.join("_book.toml");
+    let good = fs::read_to_string(&manifest).unwrap();
+    for (bad, said) in [
+        ("pieces = [\"../x.adoc\"]\n", "inside the project"),
+        ("pieces = [\"/etc/hosts\"]\n", "inside the project"),
+        ("exclude = [\"a/../../x.adoc\"]\n", "inside the project"),
+        ("[build]\noutput = \"../out\"\n", "inside the project"),
+        ("[front]\ntitle = \"a\\ninclude::x[]\"\n", "one line"),
+        ("[front.attributes]\nx = \"1\\ninclude::x[]\"\n", "one line"),
+    ] {
+        fs::write(&manifest, bad).unwrap();
+        f.bart(&dir)
+            .arg("build")
+            .assert()
+            .failure()
+            .stderr(predicate::str::contains(said));
+    }
+    fs::write(&manifest, good).unwrap();
+    // The command line still can.
+    let out = f.root.join("elsewhere");
+    f.bart(&dir)
+        .args(["build", "--output", out.to_str().unwrap()])
+        .assert()
+        .success();
+}
+
+#[cfg(unix)]
+#[test]
+fn linked_pieces_and_folders_are_left_alone() {
+    let f = Fixture::new();
+    let dir = f.novel();
+    let outside = f.root.join("shared");
+    fs::create_dir(&outside).unwrap();
+    let source = "= Shared\n\nWords.\n";
+    fs::write(outside.join("s.adoc"), source).unwrap();
+    std::os::unix::fs::symlink(outside.join("s.adoc"), dir.join("linked.adoc")).unwrap();
+    std::os::unix::fs::symlink(&outside, dir.join("folder")).unwrap();
+    fs::write(
+        dir.join("_book.toml"),
+        "pieces = [\"linked.adoc\", \"folder/s.adoc\"]\n",
+    )
+    .unwrap();
+    for (piece, said) in [
+        ("linked.adoc", "is a link"),
+        ("folder/s.adoc", "leads outside"),
+    ] {
+        f.bart(&dir)
+            .args(["set", piece, "--status", "done"])
+            .assert()
+            .failure()
+            .stderr(predicate::str::contains(said));
+    }
+    assert!(dir.join("linked.adoc").is_symlink());
+    assert_eq!(fs::read_to_string(outside.join("s.adoc")).unwrap(), source);
+}
+
+#[test]
+fn escape_codes_in_files_are_not_printed() {
+    let f = Fixture::new();
+    let dir = f.novel();
+    let piece = dir.join("01-arrival.adoc");
+    let mut text = fs::read_to_string(&piece).unwrap();
+    text.push_str("\n// TODO: \u{1b}]0;x\u{7}hidden \u{9b}2J\n");
+    fs::write(&piece, text).unwrap();
+    let out = f.bart(&dir).arg("todo").assert().success();
+    let shown = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+    assert!(shown.contains("]0;xhidden 2J"), "{shown:?}");
+    assert!(!shown.contains(['\u{1b}', '\u{7}', '\u{9b}']), "{shown:?}");
+}

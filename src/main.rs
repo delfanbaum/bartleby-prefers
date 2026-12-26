@@ -1,7 +1,7 @@
 use clap::Parser;
 
 use bart::cli::{self, Cli};
-use bart::settings;
+use bart::{settings, warn_line};
 
 fn main() {
     #[cfg(all(feature = "completions", not(target_family = "wasm")))]
@@ -13,18 +13,18 @@ fn main() {
                 match settings::check_manifests(vec![name.clone()]) {
                     Ok(names) => settings.manifests = Some(names),
                     Err(e) => {
-                        eprintln!("bart: {e:#}");
+                        warn_line!("bart: {e:#}");
                         std::process::exit(1);
                     }
                 }
             }
             for warning in &settings.warnings {
-                eprintln!("warning: {warning}");
+                warn_line!("warning: {warning}");
             }
             settings::install(settings);
         }
         Err(e) => {
-            eprintln!("bart: {e:#}");
+            warn_line!("bart: {e:#}");
             std::process::exit(1);
         }
     }
@@ -33,7 +33,7 @@ fn main() {
         None => run_bare(&cli),
     };
     if let Err(e) = result {
-        eprintln!("bart: {e:#}");
+        warn_line!("bart: {e:#}");
         std::process::exit(1);
     }
 }
