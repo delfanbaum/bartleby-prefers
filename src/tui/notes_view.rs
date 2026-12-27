@@ -11,6 +11,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph};
 
 use super::edit_loop::Action;
+use super::field::Field;
 use super::{App, Modal, ProjectView, Screen};
 use crate::edit;
 use crate::notes::{self, Item, Report};
@@ -162,7 +163,7 @@ impl App {
             KeyCode::Char(c @ ('a' | 'o')) => {
                 self.modal = Some(Modal::Jot {
                     todo: c == 'a',
-                    text: String::new(),
+                    field: Field::default(),
                 })
             }
             KeyCode::Char('E') => self.action = Some(Action::EditNotes),
@@ -222,24 +223,19 @@ impl App {
     }
 
     pub(super) fn handle_jot_key(&mut self, key: KeyEvent) {
-        let Some(Modal::Jot { todo, text }) = self.modal.as_mut() else {
+        let Some(Modal::Jot { todo, field }) = self.modal.as_mut() else {
             return;
         };
         match key.code {
             KeyCode::Esc => self.modal = None,
             KeyCode::Enter => {
-                let (todo, text) = (*todo, text.trim().to_string());
+                let (todo, text) = (*todo, field.text().trim().to_string());
                 self.modal = None;
                 if !text.is_empty() {
                     self.jot(todo, &text);
                 }
             }
-            KeyCode::Backspace => {
-                text.pop();
-            }
-            KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => text.clear(),
-            KeyCode::Char(c) => text.push(c),
-            _ => {}
+            _ => field.handle_key(key),
         }
     }
 

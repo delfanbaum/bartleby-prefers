@@ -3,6 +3,7 @@
 mod cards;
 mod detail;
 mod edit_loop;
+mod field;
 mod notes_view;
 mod pieces;
 mod preview;
@@ -19,6 +20,7 @@ use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, Ke
 use ratatui::widgets::TableState;
 
 use self::edit_loop::{Action, Review};
+use self::field::Field;
 use self::notes_view::NotesView;
 use self::preview::Preview;
 
@@ -53,7 +55,7 @@ pub(crate) struct ProjectView {
 pub(crate) struct Input {
     pub key: MetaKey,
     pub piece: usize,
-    pub buffer: String,
+    pub field: Field,
 }
 
 /// What has the keyboard, besides the view itself.
@@ -63,9 +65,9 @@ pub(crate) enum Modal {
     /// Asking how an editing session went.
     Review(Review),
     /// Asking for the name of a piece to add.
-    Add(String),
+    Add(Field),
     /// Typing a new to-do, or a new note.
-    Jot { todo: bool, text: String },
+    Jot { todo: bool, field: Field },
     /// The list of keys. Any key closes it.
     Help,
 }
@@ -295,7 +297,7 @@ impl App {
             KeyCode::Char('E') => self.action = Some(Action::EditNotes),
             KeyCode::Char('n') => self.open_notes(),
             KeyCode::Char('?') => self.modal = Some(Modal::Help),
-            KeyCode::Char('a') => self.modal = Some(Modal::Add(String::new())),
+            KeyCode::Char('a') => self.modal = Some(Modal::Add(Field::default())),
             KeyCode::Char('x') => self.toggle_excluded(),
             KeyCode::Char('J') => self.shift(1),
             KeyCode::Char('K') => self.shift(-1),
@@ -336,7 +338,7 @@ impl App {
             return;
         };
         let piece = &pv.project.pieces[i];
-        let buffer = match key {
+        let text = match key {
             MetaKey::Description => piece.description.clone().unwrap_or_default(),
             MetaKey::Target => piece.target.map(|t| t.to_string()).unwrap_or_default(),
             MetaKey::Status => piece.status.clone(),
@@ -344,7 +346,7 @@ impl App {
         self.modal = Some(Modal::Input(Input {
             key,
             piece: i,
-            buffer,
+            field: Field::new(text),
         }));
     }
 
@@ -358,16 +360,9 @@ impl App {
                 let Some(Modal::Input(input)) = self.modal.take() else {
                     return;
                 };
-                self.set(input.piece, input.key, &input.buffer);
+                self.set(input.piece, input.key, input.field.text());
             }
-            KeyCode::Backspace => {
-                input.buffer.pop();
-            }
-            KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                input.buffer.clear();
-            }
-            KeyCode::Char(c) => input.buffer.push(c),
-            _ => {}
+            _ => input.field.handle_key(key),
         }
     }
 

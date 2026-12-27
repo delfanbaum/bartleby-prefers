@@ -240,7 +240,7 @@ fn cards_scroll_to_the_selected_one() {
 #[test]
 fn any_size_of_terminal_can_be_drawn() {
     let f = Fixture::new();
-    for layout in ["", "v", "?", "a", "review"] {
+    for layout in ["", "v", "?", "a", "d", "t", "na", "review"] {
         let mut app = f.project();
         if layout == "review" {
             app.edit_piece(0, |_| Ok(exit("true")));
@@ -418,4 +418,47 @@ fn space_in_the_panel_ticks_a_todo() {
             .contains("[x] 01-arrival.adoc: Mind the gap")
     );
     assert!(!screen(&mut app, 100, 30).contains("Mind the gap"));
+}
+
+#[test]
+fn d_edits_the_description_in_a_dialog() {
+    let f = Fixture::new();
+    let mut app = f.project();
+    keys(&mut app, "d");
+    let shown = screen(&mut app, 100, 24);
+    let row = |text: &str| shown.lines().position(|l| l.contains(text));
+    assert!(row("┌ Arrival: description ").is_some(), "{shown}");
+    let typing = row("│ The boat comes in.").expect("the description as it was");
+    assert!((6..18).contains(&typing), "{shown}");
+    // A change at the start, and enough at the end to wrap.
+    press(&mut app, KeyCode::Home);
+    keys(&mut app, "Dawn. ");
+    press(&mut app, KeyCode::End);
+    let more = " Nobody on the quay is waiting for it, or so they all say later.";
+    keys(&mut app, more);
+    let shown = screen(&mut app, 100, 24);
+    assert!(shown.contains("│ Dawn. The boat comes in."), "{shown}");
+    assert!(shown.contains("say later."), "{shown}");
+    press(&mut app, KeyCode::Enter);
+    assert!(app.modal.is_none());
+    let line = format!(":description: Dawn. The boat comes in.{more}\n");
+    assert!(f.read("01-arrival.adoc").contains(&line));
+}
+
+#[test]
+fn every_prompt_is_a_dialog() {
+    let f = Fixture::new();
+    for (opened_by, title) in [
+        ("t", "┌ Arrival: target (words) "),
+        ("a", "┌ Add a piece after 01-arrival.adoc "),
+        ("na", "┌ New to-do "),
+        ("no", "┌ New note "),
+    ] {
+        let mut app = f.project();
+        keys(&mut app, opened_by);
+        let shown = screen(&mut app, 100, 24);
+        assert!(shown.contains(title), "{shown}");
+        press(&mut app, KeyCode::Esc);
+        assert!(!screen(&mut app, 100, 24).contains(title));
+    }
 }

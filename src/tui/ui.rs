@@ -6,6 +6,7 @@ use ratatui::widgets::{Block, Borders, Cell, Clear, Padding, Paragraph, Row, Tab
 
 use super::cards;
 use super::edit_loop::Review;
+use super::field::Field;
 use super::notes_view;
 use super::preview;
 use super::{App, Modal, ProjectView, Screen, WorkspaceView};
@@ -23,10 +24,46 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App) {
     } else {
         draw_views(frame, app);
     }
-    match (&app.modal, &app.project) {
-        (Some(Modal::Review(review)), Some(pv)) => draw_review(frame, review, pv),
-        (Some(Modal::Help), _) => draw_help(frame, app),
-        _ => {}
+    draw_modal(frame, app);
+}
+
+/// Whatever has the keyboard, in a dialog over the view.
+fn draw_modal(frame: &mut Frame, app: &mut App) {
+    let pv = app.project.as_ref();
+    let piece = |i: usize| pv.and_then(|pv| pv.project.pieces.get(i));
+    match &mut app.modal {
+        Some(Modal::Review(review)) => {
+            if let Some(pv) = pv {
+                draw_review(frame, review, pv);
+            }
+        }
+        Some(Modal::Input(input)) => {
+            let (label, rows) = match input.key {
+                MetaKey::Description => ("description", 3),
+                MetaKey::Target => ("target (words)", 1),
+                MetaKey::Status => ("status", 1),
+            };
+            let title = piece(input.piece).map_or("", |p| &p.title);
+            let title = format!("{title}: {label}");
+            let hint = "enter save · esc cancel · ctrl-u clear";
+            draw_prompt(frame, &title, &mut input.field, rows, hint);
+        }
+        Some(Modal::Add(name)) => {
+            let title = pv
+                .and_then(|pv| pv.state.selected())
+                .and_then(piece)
+                .map_or("Add a piece".to_string(), |p| {
+                    format!("Add a piece after {}", p.file)
+                });
+            let hint = "a new name makes the file · enter add · esc cancel";
+            draw_prompt(frame, &title, name, 1, hint);
+        }
+        Some(Modal::Jot { todo, field }) => {
+            let title = if *todo { "New to-do" } else { "New note" };
+            draw_prompt(frame, title, field, 3, "enter save · esc cancel");
+        }
+        Some(Modal::Help) => draw_help(frame, app.workspace.is_some()),
+        None => {}
     }
 }
 
@@ -45,10 +82,6 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
         }
         _ => return,
     };
-    if let Some(Modal::Jot { todo, text }) = &app.modal {
-        let prompt = if *todo { " To-do: " } else { " Note: " };
-        return draw_typing(frame, footer, prompt, text, "enter save · esc cancel");
-    }
     match &app.message {
         Some(_) => draw_footer(frame, footer, app),
         None => frame.render_widget(Paragraph::new(format!(" {keys}").dim()), footer),
@@ -140,50 +173,20 @@ const HELP: [(&str, &str); 18] = [
     ("q", "quit"),
 ];
 
-fn draw_help(frame: &mut Frame, app: &App) {
-    let area = popup(frame, 36, HELP.len() as u16 + 2);
+fn draw_help(frame: &mut Frame, in_workspace: bool) {
+    let area = dialog(frame, "keys", 36, HELP.len() as u16);
     let lines: Vec<Line> = HELP
         .iter()
         // There's nowhere to go back to when bart was started in the project.
-        .filter(|(key, _)| *key != "esc" || app.workspace.is_some())
+        .filter(|(key, _)| *key != "esc" || in_workspace)
         .map(|(key, what)| {
             Line::from(vec![
-                Span::from(format!(" {key:<11}")).bold(),
+                Span::from(format!("{key:<11}")).bold(),
                 Span::from(*what),
             ])
         })
         .collect();
-    frame.render_widget(
-        Paragraph::new(lines).block(Block::bordered().title(" keys ")),
-        area,
-    );
-}
-
-/// The end of `text` that fits in `width` columns, so that typing stays in view.
-fn tail(text: &str, width: usize) -> &str {
-    let mut start = 0;
-    let mut rest = text;
-    while Line::from(rest).width() > width {
-        start += rest.chars().next().map_or(0, char::len_utf8);
-        rest = &text[start..];
-    }
-    rest
-}
-
-/// One line of typing after `prompt`, with the cursor at its end.
-fn draw_typing(frame: &mut Frame, area: Rect, prompt: &str, text: &str, hint: &str) {
-    let used = Line::from(prompt).width();
-    let shown = tail(text, (area.width as usize).saturating_sub(used + 1));
-    let x = area.x + (used + Line::from(shown).width()) as u16;
-    frame.render_widget(
-        Paragraph::new(Line::from(vec![
-            Span::from(prompt.to_string()).bold(),
-            Span::from(shown.to_string()),
-            format!("   {hint}").dim(),
-        ])),
-        area,
-    );
-    frame.set_cursor_position((x.min(area.right().saturating_sub(1)), area.y));
+    frame.render_widget(Paragraph::new(lines), area);
 }
 
 /// A box of this size in the middle of the screen, or as much of one as fits, cleared.
@@ -201,16 +204,52 @@ fn popup(frame: &mut Frame, width: u16, height: u16) -> Rect {
     popup
 }
 
-fn draw_review(frame: &mut Frame, review: &Review, pv: &ProjectView) {
-    let area = popup(frame, 72, 9);
+/// What a dialog's border and padding take from its width.
+const DIALOG_SIDES: u16 = 4;
+/// The width of a dialog to type in.
+const TYPING_WIDTH: u16 = 72;
+
+/// A titled popup with room for `rows` lines, and the area inside it.
+fn dialog(frame: &mut Frame, title: &str, width: u16, rows: u16) -> Rect {
+    let area = popup(frame, width, rows.saturating_add(2));
     let block = Block::bordered()
-        .title(format!(" {} ", review.title).bold())
+        .title(format!(" {title} ").bold())
         .padding(Padding::horizontal(1));
     let inner = block.inner(area);
     frame.render_widget(block, area);
+    inner
+}
+
+/// How much of a typing dialog's width there is to type in.
+fn typing_room(frame: &Frame) -> u16 {
+    TYPING_WIDTH
+        .min(frame.area().width)
+        .saturating_sub(DIALOG_SIDES)
+}
+
+/// A dialog with one field, at least `rows` high and growing with what is typed.
+fn draw_prompt(frame: &mut Frame, title: &str, field: &mut Field, rows: u16, hint: &str) {
+    let rows = field.height(typing_room(frame)).clamp(rows, 8);
+    let inner = dialog(frame, title, TYPING_WIDTH, rows + 2);
+    let [typing, _, help] = Layout::vertical([
+        Constraint::Length(rows),
+        Constraint::Length(1),
+        Constraint::Length(1),
+    ])
+    .areas(inner);
+    field.draw(frame, typing);
+    frame.render_widget(Paragraph::new(hint.dim()), help);
+}
+
+fn draw_review(frame: &mut Frame, review: &mut Review, pv: &ProjectView) {
+    const LABEL: &str = "next time: ";
+    let label = LABEL.len() as u16;
+    let room = typing_room(frame).saturating_sub(label);
+    let rows = review.note.height(room).clamp(1, 4);
+    let inner = dialog(frame, &review.title, TYPING_WIDTH, rows + 6);
     // Two lines for the statuses, since a project can have more than the usual three.
     let [summary, _, status, note, _, help] =
-        Layout::vertical([1, 1, 2, 1, 1, 1].map(Constraint::Length)).areas(inner);
+        Layout::vertical([1, 1, 2, rows, 1, 1].map(Constraint::Length)).areas(inner);
 
     let change = match review.change {
         Some(n) => format!("{} words this session", report::signed(n)),
@@ -242,7 +281,10 @@ fn draw_review(frame: &mut Frame, review: &Review, pv: &ProjectView) {
         status,
     );
 
-    draw_typing(frame, note, "next time: ", &review.note, "");
+    let [name, note] =
+        Layout::horizontal([Constraint::Length(label), Constraint::Min(0)]).areas(note);
+    frame.render_widget(Paragraph::new(LABEL.bold()), name);
+    review.note.draw(frame, note);
     frame.render_widget(
         Paragraph::new("tab or a number: status · enter save · esc skip both".dim()),
         help,
@@ -581,36 +623,6 @@ fn draw_piece_detail(frame: &mut Frame, area: Rect, pv: &ProjectView) {
 }
 
 fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
-    if let Some(Modal::Input(input)) = &app.modal {
-        let label = match input.key {
-            MetaKey::Description => "description",
-            MetaKey::Target => "target (words)",
-            MetaKey::Status => "status",
-        };
-        draw_typing(
-            frame,
-            area,
-            &format!("{label}: "),
-            &input.buffer,
-            "enter save · esc cancel · ctrl-u clear",
-        );
-        return;
-    }
-    if let Some(Modal::Add(name)) = &app.modal {
-        let after = app
-            .project
-            .as_ref()
-            .and_then(|pv| pv.state.selected().and_then(|i| pv.project.pieces.get(i)))
-            .map_or("add".to_string(), |p| format!("add after {}", p.file));
-        draw_typing(
-            frame,
-            area,
-            &format!("{after}: "),
-            name,
-            "a new name makes the file · enter add · esc cancel",
-        );
-        return;
-    }
     if let Some(msg) = &app.message {
         let style = if msg.warn {
             Style::new().fg(Color::Red)

@@ -5,12 +5,13 @@ use std::process::ExitStatus;
 
 use anyhow::Result;
 use ratatui::DefaultTerminal;
-use ratatui::crossterm::event::{self, KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::{self, KeyCode, KeyEvent};
 use ratatui::crossterm::execute;
 use ratatui::crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
 
+use super::field::Field;
 use super::{App, Modal, ProjectView};
 use crate::edit;
 use crate::editor;
@@ -37,7 +38,7 @@ pub(crate) struct Review {
     /// The status picked, by position. It starts as the piece's own.
     pub status: usize,
     initial: usize,
-    pub note: String,
+    pub note: Field,
 }
 
 impl App {
@@ -115,7 +116,7 @@ impl App {
             change: finished.change,
             status: current,
             initial: current,
-            note: String::new(),
+            note: Field::default(),
         }));
         if let Some(warning) = before_warning.or(finished.warning) {
             self.warn(warning);
@@ -172,12 +173,6 @@ impl App {
             KeyCode::Enter => self.save_review(),
             KeyCode::Tab => review.status = (review.status + 1) % count,
             KeyCode::BackTab => review.status = (review.status + count - 1) % count,
-            KeyCode::Backspace => {
-                review.note.pop();
-            }
-            KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                review.note.clear();
-            }
             // Until the note is started, a number picks a status.
             KeyCode::Char(c @ '1'..='9') if review.note.is_empty() => {
                 let index = (c as u8 - b'1') as usize;
@@ -185,8 +180,7 @@ impl App {
                     review.status = index;
                 }
             }
-            KeyCode::Char(c) => review.note.push(c),
-            _ => {}
+            _ => review.note.handle_key(key),
         }
     }
 
@@ -205,7 +199,7 @@ impl App {
             &mut pv.project,
             review.piece,
             status.as_deref(),
-            Some(&review.note),
+            Some(review.note.text()),
         );
         match written {
             Err(e) => self.warn(e.to_string()),

@@ -1,6 +1,6 @@
 //! Adding, excluding and including pieces from the project view.
 
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 use super::{App, Modal};
 use crate::add::{self, Added};
@@ -11,24 +11,19 @@ use crate::write::WriteOutcome;
 
 impl App {
     pub(super) fn handle_add_key(&mut self, key: KeyEvent) {
-        let Some(Modal::Add(name)) = self.modal.as_mut() else {
+        let Some(Modal::Add(field)) = self.modal.as_mut() else {
             return;
         };
         match key.code {
             KeyCode::Esc => self.modal = None,
             KeyCode::Enter => {
-                let name = name.trim().to_string();
+                let name = field.text().trim().to_string();
                 self.modal = None;
                 if !name.is_empty() {
                     self.add_piece(&name);
                 }
             }
-            KeyCode::Backspace => {
-                name.pop();
-            }
-            KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => name.clear(),
-            KeyCode::Char(c) => name.push(c),
-            _ => {}
+            _ => field.handle_key(key),
         }
     }
 

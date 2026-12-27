@@ -227,6 +227,9 @@ The project view is a table, or a grid of cards with each piece's description an
 - `J`/`K` reorder, `s` cycles status (number keys set it directly), `d` edits the description,
   `t` edits the target, `r` reloads and `q` quits.
 
+Anything you type goes in a dialog. The arrow keys, `home` and `end` move the cursor, `ctrl-w`
+deletes a word and `ctrl-u` clears the text. `enter` saves, so the text is always one paragraph.
+
 ## Projects
 
 A **project** is a folder with a `_book.toml` or `_project.toml` manifest (the names are
