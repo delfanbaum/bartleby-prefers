@@ -519,11 +519,19 @@ reach the output, and nothing is written among your pieces.
 
 ```
 bart build                                  # the whole project
+bart build 01-arrival.adoc                  # one piece, as an article
 bart build 01-arrival.adoc 04-tide.adoc     # chosen pieces (output keeps manifest order)
 bart build --format docx --output dist      # another format and folder
 bart build --no-front                       # leave out the title and author (attributes still apply)
 bart build --include-excluded               # build excluded pieces too
 ```
+
+One piece named on its own is built as an article, in `build/01-arrival.html` (or, for
+`scenes/letters.adoc`, `build/scenes-letters.html`). There's no title
+page, and nothing of the project's but its author and document attributes (other than
+`doctype`). The piece's own title is the document's, with the author under it. A piece without a
+title gets neither. Several named pieces are built like the whole project, in
+`build/<title>-partial.html`, so neither replaces the full build.
 
 Naming an excluded piece is an error unless `--include-excluded` is given. The HTML has no
 styling of its own.

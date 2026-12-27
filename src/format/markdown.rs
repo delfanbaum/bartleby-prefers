@@ -252,6 +252,17 @@ impl Format for Markdown {
         html::book(front, pieces)
     }
 
+    fn article(
+        &self,
+        _scratch: &Path,
+        front: &BuildFront,
+        piece: &Path,
+        output: OutputFormat,
+    ) -> Result<Rendered, String> {
+        only_html(output)?;
+        html::article(front, piece)
+    }
+
     fn outline(
         &self,
         _scratch: &Path,

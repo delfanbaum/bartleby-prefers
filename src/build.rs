@@ -3,7 +3,7 @@
 //! The source format renders the document, using a temp folder for anything it has to write on
 //! the way (never among the pieces), and the result is written atomically into the output folder.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
@@ -34,7 +34,8 @@ pub struct BuildOutput {
     pub warnings: Vec<String>,
 }
 
-/// Builds the project. Pieces always come out in manifest order.
+/// Builds the project, or the pieces asked for, in manifest order. A single piece asked for by
+/// name is built as an article.
 pub fn build(project: &Project, request: &BuildRequest) -> Result<BuildOutput> {
     let selected = select(project, request)?;
     for &i in &selected {
@@ -63,13 +64,22 @@ pub fn build(project: &Project, request: &BuildRequest) -> Result<BuildOutput> {
         front.author = project.manifest.author.clone();
     }
     let format = project.format();
-    let name = format!(
-        "{}.{}",
-        slug(&project.title),
-        request.config.format.extension()
-    );
-    let mut rendered = write_output(project, &request.config, &name, |scratch| {
-        format.build(scratch, &front, &paths, request.config.format)
+    let output = request.config.format;
+    // One piece asked for by name is a document of its own, and part of a project never takes
+    // the place of the whole.
+    let article = match (selected.as_slice(), paths.as_slice()) {
+        (&[i], &[path]) if !request.pieces.is_empty() => Some((&project.pieces[i].file, path)),
+        _ => None,
+    };
+    let stem = match article {
+        Some((file, _)) => piece_stem(file),
+        None if request.pieces.is_empty() => slug(&project.title),
+        None => format!("{}-partial", slug(&project.title)),
+    };
+    let name = format!("{stem}.{}", output.extension());
+    let mut rendered = write_output(project, &request.config, &name, |scratch| match article {
+        Some((_, piece)) => format.article(scratch, &front, piece, output),
+        None => format.build(scratch, &front, &paths, output),
     })?;
     // What `check` would say about the pieces' own text is worth hearing again here.
     for &i in &selected {
@@ -207,6 +217,17 @@ fn write_output(
     })
 }
 
+/// What a build of the piece `file` is called: `scenes/letters.adoc` gives `scenes-letters`, so
+/// that pieces with the same name in different folders are kept apart.
+fn piece_stem(file: &str) -> String {
+    let path = Path::new(file).with_extension("");
+    let parts = path.components().filter_map(|c| match c {
+        Component::Normal(part) => Some(part.to_string_lossy()),
+        _ => None,
+    });
+    parts.collect::<Vec<_>>().join("-")
+}
+
 /// A file-name-safe version of a title: lowercase letters and digits, joined by dashes.
 pub fn slug(title: &str) -> String {
     let mut out = String::new();
@@ -228,6 +249,13 @@ pub fn slug(title: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_piece_in_a_folder_is_named_for_both() {
+        assert_eq!(piece_stem("letters.adoc"), "letters");
+        assert_eq!(piece_stem("./scenes/letters.adoc"), "scenes-letters");
+        assert_eq!(piece_stem("a/b/part.1.adoc"), "a-b-part.1");
+    }
 
     #[test]
     fn slugs() {

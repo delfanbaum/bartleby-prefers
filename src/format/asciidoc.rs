@@ -248,11 +248,7 @@ impl Format for AsciiDoc {
         pieces: &[&Path],
         output: OutputFormat,
     ) -> Result<Rendered, String> {
-        // Pieces are combined with `include::`, and asciidocr can't resolve includes under WASI:
-        // it would write a document with the text missing.
-        if cfg!(target_family = "wasm") {
-            return Err("bart build doesn't work under WASI yet for AsciiDoc".to_string());
-        }
+        can_include()?;
         let text = assemble(front, pieces);
         render(
             &scratch.join("combined.adoc"),
@@ -260,6 +256,18 @@ impl Format for AsciiDoc {
             output,
             front.title.is_some(),
         )
+    }
+
+    fn article(
+        &self,
+        scratch: &Path,
+        front: &BuildFront,
+        piece: &Path,
+        output: OutputFormat,
+    ) -> Result<Rendered, String> {
+        can_include()?;
+        let text = assemble_article(front, piece);
+        render(&scratch.join("article.adoc"), &text, output, false)
     }
 
     fn outline(
@@ -282,6 +290,42 @@ impl Format for AsciiDoc {
     }
 }
 
+/// Pieces are built with `include::`, and asciidocr can't resolve includes under WASI: it would
+/// write a document with the text missing.
+fn can_include() -> Result<(), String> {
+    if cfg!(target_family = "wasm") {
+        return Err("bart build doesn't work under WASI yet for AsciiDoc".to_string());
+    }
+    Ok(())
+}
+
+/// `:name: value`, or `:name:` for an empty value.
+fn attribute_line(name: &str, value: &str) -> String {
+    if value.is_empty() {
+        format!(":{name}:\n")
+    } else {
+        format!(":{name}: {value}\n")
+    }
+}
+
+/// A throwaway document that is `piece` with the attributes of `front` set above it. Whatever
+/// the piece sets itself comes later, and so wins.
+fn assemble_article(front: &BuildFront, piece: &Path) -> String {
+    let mut out = String::new();
+    // This shows only under a title, so a piece without one has no header at all.
+    if let Some(author) = front.author.as_deref().filter(|a| !a.is_empty()) {
+        out.push_str(&attribute_line("author", author));
+    }
+    for (name, value) in &front.attributes {
+        // The project may be a book, but this isn't.
+        if name.trim_matches('!') != "doctype" {
+            out.push_str(&attribute_line(name, value));
+        }
+    }
+    out.push_str(&format!("\ninclude::{}[]\n", piece.display()));
+    out
+}
+
 /// A throwaway document that includes `pieces` under a header made from `front`.
 fn assemble(front: &BuildFront, pieces: &[&Path]) -> String {
     let mut out = String::new();
@@ -292,11 +336,7 @@ fn assemble(front: &BuildFront, pieces: &[&Path]) -> String {
         }
     }
     for (name, value) in &front.attributes {
-        if value.is_empty() {
-            out.push_str(&format!(":{name}:\n"));
-        } else {
-            out.push_str(&format!(":{name}: {value}\n"));
-        }
+        out.push_str(&attribute_line(name, value));
     }
     out.push('\n');
     for piece in pieces {

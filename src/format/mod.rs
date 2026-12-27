@@ -233,6 +233,17 @@ pub trait Format: Send + Sync {
         output: OutputFormat,
     ) -> Result<Rendered, String>;
 
+    /// Builds `piece` as a document of its own: its title, if it has one, is the document's, and
+    /// its headings stay at their levels. Of `front`, the author goes under that title and the
+    /// attributes apply, but the project's title is not used.
+    fn article(
+        &self,
+        scratch: &Path,
+        front: &BuildFront,
+        piece: &Path,
+        output: OutputFormat,
+    ) -> Result<Rendered, String>;
+
     /// A document tabling the pieces of the project called `title`.
     fn outline(
         &self,

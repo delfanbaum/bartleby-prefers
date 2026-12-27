@@ -7,8 +7,8 @@ use std::path::Path;
 
 use pulldown_cmark::{CowStr, Event, HeadingLevel, Options, Parser, Tag, TagEnd, html};
 
-use super::{options, split, verse};
-use crate::format::{BuildFront, OutlineRow, Rendered};
+use super::{Markdown, options, split, verse};
+use crate::format::{BuildFront, Format, OutlineRow, Rendered};
 
 /// The page holding the pieces, in order.
 pub(super) fn book(front: &BuildFront, pieces: &[&Path]) -> Result<Rendered, String> {
@@ -17,26 +17,61 @@ pub(super) fn book(front: &BuildFront, pieces: &[&Path]) -> Result<Rendered, Str
     if let Some(title) = title {
         body.push_str(&format!("<header>\n<h1>{}</h1>\n", escape(title)));
         if let Some(author) = front.author.as_deref().filter(|a| !a.is_empty()) {
-            body.push_str(&format!("<p class=\"author\">{}</p>\n", escape(author)));
+            body.push_str(&byline(author));
         }
         body.push_str("</header>\n");
     }
     let mut warnings = Vec::new();
     for (n, path) in pieces.iter().enumerate() {
-        let name = path.file_name().unwrap_or(path.as_os_str());
-        let name = name.to_string_lossy();
-        let source =
-            std::fs::read_to_string(path).map_err(|e| format!("cannot read {name}: {e}"))?;
-        let (section, problems) = section(&source, n + 1);
+        let (name, source) = read(path)?;
+        let (section, problems) = section(&source, n + 1, &Place::Chapter);
         body.push_str(&format!("<section>\n{section}</section>\n"));
         warnings.extend(problems.into_iter().map(|p| format!("{name}: {p}")));
     }
-    let lang = front.attributes.iter().find(|(name, _)| name == "lang");
-    let language = lang.map(|(_, value)| value.as_str());
     Ok(Rendered {
-        bytes: page(title.unwrap_or_default(), language, &body).into_bytes(),
+        bytes: page(title.unwrap_or_default(), language(front), &body).into_bytes(),
         warnings,
     })
+}
+
+/// The page holding one piece as a document of its own.
+pub(super) fn article(front: &BuildFront, piece: &Path) -> Result<Rendered, String> {
+    let (name, source) = read(piece)?;
+    let author = front.author.as_deref().filter(|a| !a.is_empty());
+    let (body, problems) = section(&source, 1, &Place::Alone { author });
+    let title = Markdown.quick_title(&source).unwrap_or_default();
+    Ok(Rendered {
+        bytes: page(&title, language(front), &body).into_bytes(),
+        warnings: problems
+            .into_iter()
+            .map(|p| format!("{name}: {p}"))
+            .collect(),
+    })
+}
+
+/// A piece's file name and its text.
+fn read(path: &Path) -> Result<(String, String), String> {
+    let name = path.file_name().unwrap_or(path.as_os_str());
+    let name = name.to_string_lossy().into_owned();
+    let source = std::fs::read_to_string(path).map_err(|e| format!("cannot read {name}: {e}"))?;
+    Ok((name, source))
+}
+
+fn language(front: &BuildFront) -> Option<&str> {
+    let lang = front.attributes.iter().find(|(name, _)| name == "lang");
+    lang.map(|(_, value)| value.as_str())
+}
+
+fn byline(author: &str) -> String {
+    format!("<p class=\"author\">{}</p>\n", escape(author))
+}
+
+/// Where a piece goes in a page.
+enum Place<'a> {
+    /// Among others, under the book's title.
+    Chapter,
+    /// By itself, with the author under its title if it has one.
+    Alone { author: Option<&'a str> },
 }
 
 /// A table of the pieces.
@@ -80,7 +115,15 @@ fn escape(text: &str) -> String {
 
 /// One piece as HTML, and what went wrong with it. `number` keeps its footnotes apart from those
 /// of the other pieces.
-fn section(source: &str, number: usize) -> (String, Vec<String>) {
+fn section(source: &str, number: usize, place: &Place) -> (String, Vec<String>) {
+    let (level_of, byline) = match place {
+        // The book's title is the only first-level heading.
+        Place::Chapter => (lower as fn(HeadingLevel) -> HeadingLevel, None),
+        Place::Alone { author } => (
+            std::convert::identity as fn(HeadingLevel) -> HeadingLevel,
+            author.map(byline),
+        ),
+    };
     let (front, start) = split(source);
     let body = &source[start..];
     // Curly quotes, dashes and ellipses, as a printed page has them.
@@ -128,7 +171,6 @@ fn section(source: &str, number: usize) -> (String, Vec<String>) {
                 unclosed |= open;
                 Event::InlineHtml(kept.into())
             }
-            // The book's title is the only first-level heading.
             Event::Start(Tag::Heading {
                 level,
                 id,
@@ -137,13 +179,13 @@ fn section(source: &str, number: usize) -> (String, Vec<String>) {
             }) => {
                 top_heading |= level == HeadingLevel::H1;
                 Event::Start(Tag::Heading {
-                    level: lower(level),
+                    level: level_of(level),
                     id,
                     classes,
                     attrs,
                 })
             }
-            Event::End(TagEnd::Heading(level)) => Event::End(TagEnd::Heading(lower(level))),
+            Event::End(TagEnd::Heading(level)) => Event::End(TagEnd::Heading(level_of(level))),
             Event::FootnoteReference(name) => Event::FootnoteReference(label(name)),
             Event::Start(Tag::FootnoteDefinition(name)) => {
                 Event::Start(Tag::FootnoteDefinition(label(name)))
@@ -156,7 +198,17 @@ fn section(source: &str, number: usize) -> (String, Vec<String>) {
     // A piece titled only in its front matter still starts with a heading.
     let titled = front.and_then(|f| f.get("title")).filter(|t| !t.is_empty());
     if let Some(title) = titled.filter(|_| !top_heading) {
-        out.push_str(&format!("<h2>{}</h2>\n", escape(&title)));
+        let tag = level_of(HeadingLevel::H1);
+        out.push_str(&format!("<{tag}>{}</{tag}>\n", escape(&title)));
+        out.push_str(&byline.unwrap_or_default());
+    } else if let Some(byline) = byline
+        && let Some(Event::Start(Tag::Heading { level, .. })) = events.first()
+        && *level == HeadingLevel::H1
+        && let Some(end) = events
+            .iter()
+            .position(|e| matches!(e, Event::End(TagEnd::Heading(_))))
+    {
+        events.insert(end + 1, Event::Html(byline.into()));
     }
     html::push_html(&mut out, events.into_iter());
     let problems = if unclosed {
@@ -214,7 +266,7 @@ mod tests {
     fn comments_and_front_matter_stay_out() {
         let source = "---\nstatus: drafting\n---\n\n# Rain\n\nOne <!-- TODO: a --> two.\n\n\
                       <!--\nbart-next: b\n-->\n\n<!-- c --> tail\n\n`<!-- code -->`\n";
-        let (out, problems) = section(source, 1);
+        let (out, problems) = section(source, 1, &Place::Chapter);
         assert!(problems.is_empty());
         for gone in ["drafting", "TODO", "bart-next", "<!-- c"] {
             assert!(!out.contains(gone), "{out}");
@@ -226,14 +278,14 @@ mod tests {
 
     #[test]
     fn an_unclosed_comment_is_reported() {
-        let (out, problems) = section("Kept.\n\n<!-- oops\n\nLost.\n", 1);
+        let (out, problems) = section("Kept.\n\n<!-- oops\n\nLost.\n", 1, &Place::Chapter);
         assert_eq!(problems.len(), 1);
         assert!(out.contains("Kept.") && !out.contains("Lost."), "{out}");
     }
 
     #[test]
     fn footnotes_keep_to_their_piece() {
-        let (out, _) = section("A[^1].\n\n---\n\n[^1]: note\n", 3);
+        let (out, _) = section("A[^1].\n\n---\n\n[^1]: note\n", 3, &Place::Chapter);
         assert!(
             out.contains("href=\"#p3-1\"") && out.contains("id=\"p3-1\""),
             "{out}"
@@ -243,16 +295,16 @@ mod tests {
 
     #[test]
     fn a_front_matter_title_heads_a_piece_without_one() {
-        let (out, _) = section("---\ntitle: Ebb & Flow\n---\n\nText.\n", 1);
+        let (out, _) = section("---\ntitle: Ebb & Flow\n---\n\nText.\n", 1, &Place::Chapter);
         assert!(out.starts_with("<h2>Ebb &amp; Flow</h2>"), "{out}");
-        let (out, _) = section("---\ntitle: Ebb\n---\n\n# Ebb\n", 1);
+        let (out, _) = section("---\ntitle: Ebb\n---\n\n# Ebb\n", 1, &Place::Chapter);
         assert_eq!(out.matches("<h2>").count(), 1, "{out}");
     }
 
     #[test]
     fn a_verse_block_is_a_poem() {
         let source = "```verse A. *Poet*\nOne < two\n    *three*\n```\n\n```sh\n*ls*\n```\n";
-        let (out, _) = section(source, 1);
+        let (out, _) = section(source, 1, &Place::Chapter);
         assert!(
             out.contains("<pre class=\"content\">One &lt; two\n    <em>three</em></pre>"),
             "{out}"

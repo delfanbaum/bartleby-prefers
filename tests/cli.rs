@@ -855,9 +855,9 @@ fn build_selects_pieces_in_manifest_order_and_can_skip_the_front() {
         .assert()
         .success()
         .stdout(predicate::str::contains(
-            "out/the-salt-year.html (2 pieces)",
+            "out/the-salt-year-partial.html (2 pieces)",
         ));
-    let html = fs::read_to_string(dir.join("out/the-salt-year.html")).unwrap();
+    let html = fs::read_to_string(dir.join("out/the-salt-year-partial.html")).unwrap();
     assert!(html.find("boat came in").unwrap() < html.find("water rose").unwrap());
     assert!(!html.contains("A. Writer") && !html.contains("The Salt Year"));
     assert!(!html.contains("The House"));
@@ -884,6 +884,93 @@ fn front_attributes_reach_every_piece_with_or_without_the_front() {
         assert!(!html.contains("id=\"_one\""), "{html}");
         assert_eq!(html.contains("<h1>T</h1>"), extra.is_none(), "{html}");
     }
+}
+
+#[test]
+fn one_named_piece_builds_as_an_article() {
+    let fx = Fixture::new();
+    let dir = fx.root.join("article");
+    fs::create_dir_all(dir.join("scenes")).unwrap();
+    fs::write(
+        dir.join("_book.toml"),
+        "pieces = [\"titled.adoc\", \"scenes/bare.adoc\"]\n\
+         [front]\ntitle = \"The Book\"\nauthor = \"A. Writer\"\n\
+         [front.attributes]\ndoctype = \"book\"\nplace = \"Rome\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("titled.adoc"),
+        "= One\n:status: done\n\nIn {place}.\n\n== Later\n\nMore.\n",
+    )
+    .unwrap();
+    fs::write(dir.join("scenes/bare.adoc"), "Still in {place}.\n").unwrap();
+    let build = |args: &[&str], file: &str| {
+        fx.bart(&dir).arg("build").args(args).assert().success();
+        fs::read_to_string(dir.join("build").join(file)).unwrap()
+    };
+
+    // The piece's own title and levels, with the project's author and attributes.
+    let html = build(&["titled.adoc"], "titled.html");
+    assert!(html.contains("<h1>One</h1>"), "{html}");
+    assert!(html.contains(">Later</h2>"), "{html}");
+    assert!(html.contains("A. Writer"), "{html}");
+    assert!(html.contains("In Rome."), "{html}");
+    assert!(html.contains("class=\"article\""), "{html}");
+    assert!(!html.contains("The Book"), "{html}");
+    let html = build(&["titled.adoc", "--no-front"], "titled.html");
+    assert!(html.contains("<h1>One</h1>") && !html.contains("A. Writer"));
+
+    // Without a title there's no header.
+    let html = build(&["scenes/bare.adoc"], "scenes-bare.html");
+    assert!(html.contains("Still in Rome."), "{html}");
+    assert!(
+        !html.contains("<h1") && !html.contains("A. Writer"),
+        "{html}"
+    );
+
+    fx.bart(&dir)
+        .args(["build", "titled.adoc", "-f", "docx"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("build/titled.docx (1 piece)"));
+    assert!(!dir.join("build/the-book.html").exists());
+
+    // The whole project is still a book.
+    let html = build(&[], "the-book.html");
+    assert!(html.contains("<h1>The Book</h1>") && html.contains("class=\"book\""));
+}
+
+#[test]
+fn one_named_markdown_piece_builds_as_an_article() {
+    let fx = Fixture::new();
+    let dir = fx.root.join("article");
+    fs::create_dir(&dir).unwrap();
+    fs::write(
+        dir.join("_book.toml"),
+        "format = \"markdown\"\npieces = [\"a.md\", \"b.md\", \"c.md\"]\n\
+         [front]\ntitle = \"The Book\"\nauthor = \"A. Writer\"\n",
+    )
+    .unwrap();
+    fs::write(dir.join("a.md"), "# One\n\nText.\n\n## Later\n").unwrap();
+    fs::write(dir.join("b.md"), "---\ntitle: Two\n---\n\nText.\n").unwrap();
+    fs::write(dir.join("c.md"), "Text.\n").unwrap();
+    let build = |piece: &str, file: &str| {
+        fx.bart(&dir).args(["build", piece]).assert().success();
+        let html = fs::read_to_string(dir.join("build").join(file)).unwrap();
+        assert!(!html.contains("The Book"), "{html}");
+        html
+    };
+    let author = "<p class=\"author\">A. Writer</p>";
+    let html = build("a.md", "a.html");
+    assert!(html.contains(&format!("<h1>One</h1>\n{author}")), "{html}");
+    assert!(html.contains("<h2>Later</h2>") && html.contains("<title>One</title>"));
+    let html = build("b.md", "b.html");
+    assert!(html.contains(&format!("<h1>Two</h1>\n{author}")), "{html}");
+    let html = build("c.md", "c.html");
+    assert!(
+        !html.contains("<h1") && !html.contains("A. Writer"),
+        "{html}"
+    );
 }
 
 #[test]
