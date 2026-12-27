@@ -23,3 +23,6 @@ test_project/
 
 # bart write lock
 .bart.lock
+
+# private notes
+notes/
