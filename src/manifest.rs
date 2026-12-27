@@ -43,6 +43,9 @@ pub fn manifest_path(dir: &Path) -> PathBuf {
         .unwrap_or_else(|| dir.join(&manifest_names()[0]))
 }
 
+/// The project types that are built as books: all but `generic`.
+const BOOK_TYPES: [&str; 4] = ["novel", "story collection", "essay collection", "chapbook"];
+
 /// Which of the manifest's lists a piece is in.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -386,14 +389,14 @@ impl Manifest {
         self.exclude.iter().any(|e| e == piece)
     }
 
-    /// The document attributes a build sets: the manifest's own, and `doctype = "book"` for a
-    /// novel that doesn't say otherwise.
+    /// The document attributes a build sets: the manifest's own, and `doctype = "book"` for one
+    /// of `BOOK_TYPES` that doesn't say otherwise.
     pub fn build_attributes(&self) -> Vec<(String, String)> {
-        let novel = self.kind.as_deref().map(str::trim);
-        let novel = novel.is_some_and(|kind| kind.eq_ignore_ascii_case("novel"));
+        let kind = self.kind.as_deref().unwrap_or_default().trim();
+        let book = BOOK_TYPES.iter().any(|t| t.eq_ignore_ascii_case(kind));
         let own = self.attributes.iter();
         let says = own.clone().any(|(n, _)| n.trim_matches('!') == "doctype");
-        let implied = (novel && !says).then(|| ("doctype".to_string(), "book".to_string()));
+        let implied = (book && !says).then(|| ("doctype".to_string(), "book".to_string()));
         implied.into_iter().chain(own.cloned()).collect()
     }
 
@@ -860,7 +863,7 @@ doctype = "book"
     }
 
     #[test]
-    fn a_novel_is_a_book_unless_it_says_otherwise() {
+    fn every_type_but_generic_is_a_book_unless_it_says_otherwise() {
         let doctype = |src: &str| {
             let attributes = Manifest::parse(src, "x").unwrap().build_attributes();
             let mut found = attributes
@@ -872,16 +875,16 @@ doctype = "book"
         };
         let own =
             |value: &str| format!("type = \"novel\"\n[front.attributes]\ndoctype = {value}\n");
-        assert_eq!(
-            doctype("type = \"novel\"\n").as_deref(),
-            Some("doctype=book")
-        );
+        for kind in crate::init::TYPES {
+            let expected = (kind != "generic").then_some("doctype=book");
+            let found = doctype(&format!("type = \"{kind}\"\n"));
+            assert_eq!(found.as_deref(), expected, "{kind}");
+        }
         assert_eq!(
             doctype(&own("\"article\"")).as_deref(),
             Some("doctype=article")
         );
         assert_eq!(doctype(&own("false")).as_deref(), Some("doctype!="));
-        assert_eq!(doctype("type = \"chapbook\"\n"), None);
         assert_eq!(doctype("pieces = []\n"), None);
     }
 
