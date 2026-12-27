@@ -79,6 +79,22 @@ impl Format for AsciiDoc {
             .collect()
     }
 
+    fn attributes(&self, source: &str) -> Vec<(String, String)> {
+        // Only the header of the whole document can set these two, so a piece's own do nothing.
+        const HEADER_ONLY: [&str; 2] = ["doctype", "lang"];
+        let lines = split_lines(source);
+        plain_lines(&lines)
+            .0
+            .into_iter()
+            .filter_map(|i| read_entry(&lines, i))
+            .map(|entry| (entry.name, entry.value))
+            .filter(|(name, _)| {
+                let name = name.trim_matches('!');
+                !HEADER_ONLY.contains(&name) && MetaKey::ALL.iter().all(|key| key.name() != name)
+            })
+            .collect()
+    }
+
     fn extensions(&self) -> &'static [&'static str] {
         &["adoc", "asciidoc"]
     }
@@ -228,7 +244,7 @@ impl Format for AsciiDoc {
     fn build(
         &self,
         scratch: &Path,
-        front: Option<&BuildFront>,
+        front: &BuildFront,
         pieces: &[&Path],
         output: OutputFormat,
     ) -> Result<Rendered, String> {
@@ -242,7 +258,7 @@ impl Format for AsciiDoc {
             &scratch.join("combined.adoc"),
             &text,
             output,
-            front.is_some(),
+            front.title.is_some(),
         )
     }
 
@@ -265,27 +281,24 @@ impl Format for AsciiDoc {
         render(&scratch.join("outline.adoc"), &text, output, false)
     }
 }
+
 /// A throwaway document that includes `pieces` under a header made from `front`.
-fn assemble(front: Option<&BuildFront>, pieces: &[&Path]) -> String {
+fn assemble(front: &BuildFront, pieces: &[&Path]) -> String {
     let mut out = String::new();
-    if let Some(front) = front
-        && let Some(title) = front.title.as_deref().filter(|t| !t.is_empty())
-    {
+    if let Some(title) = front.title.as_deref().filter(|t| !t.is_empty()) {
         out.push_str(&format!("= {title}\n"));
         if let Some(author) = front.author.as_deref().filter(|a| !a.is_empty()) {
             out.push_str(&format!("{author}\n"));
         }
-        for (name, value) in &front.attributes {
-            if let Some(unset) = name.strip_suffix('!') {
-                out.push_str(&format!(":{unset}!:\n"));
-            } else if value.is_empty() {
-                out.push_str(&format!(":{name}:\n"));
-            } else {
-                out.push_str(&format!(":{name}: {value}\n"));
-            }
-        }
-        out.push('\n');
     }
+    for (name, value) in &front.attributes {
+        if value.is_empty() {
+            out.push_str(&format!(":{name}:\n"));
+        } else {
+            out.push_str(&format!(":{name}: {value}\n"));
+        }
+    }
+    out.push('\n');
     for piece in pieces {
         out.push_str(&format!("include::{}[leveloffset=+1]\n\n", piece.display()));
     }

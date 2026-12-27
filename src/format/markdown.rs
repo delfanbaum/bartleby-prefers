@@ -244,7 +244,7 @@ impl Format for Markdown {
     fn build(
         &self,
         _scratch: &Path,
-        front: Option<&BuildFront>,
+        front: &BuildFront,
         pieces: &[&Path],
         output: OutputFormat,
     ) -> Result<Rendered, String> {

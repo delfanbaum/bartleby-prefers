@@ -64,7 +64,8 @@ pub struct Manifest {
     pub exclude: Vec<String>,
     pub title: Option<String>,
     pub author: Option<String>,
-    /// Extra document attributes for builds (`[front.attributes]`), in file order.
+    /// Extra document attributes for builds (`[front.attributes]`), in file order. A name
+    /// ending in `!` unsets it.
     pub attributes: Vec<(String, String)>,
     /// Build defaults (`[build]`).
     pub build: BuildConfig,
@@ -250,10 +251,10 @@ impl Manifest {
                     .map(|(name, v)| match v.as_value() {
                         Some(Value::String(s)) => Ok((name.to_string(), s.value().to_string())),
                         Some(Value::Integer(n)) => Ok((name.to_string(), n.value().to_string())),
-                        Some(Value::Boolean(b)) => Ok((
-                            name.to_string(),
-                            if *b.value() { "" } else { "!" }.to_string(),
-                        )),
+                        Some(Value::Boolean(b)) if *b.value() => {
+                            Ok((name.to_string(), String::new()))
+                        }
+                        Some(Value::Boolean(_)) => Ok((format!("{name}!"), String::new())),
                         _ => Err(field_err(
                             "front.attributes",
                             "values must be strings, numbers or true/false",
@@ -733,6 +734,23 @@ doctype = "book"
         assert!(!m.is_excluded("01-arrival.adoc"));
         assert_eq!(m.title.as_deref(), Some("The Salt Year"));
         assert_eq!(m.author.as_deref(), Some("A. Writer"));
+    }
+
+    #[test]
+    fn attributes_are_set_and_unset() {
+        let src =
+            "[front.attributes]\nplace = \"Rome\"\nyear = 1999\ntoc = true\nsectids = false\n";
+        let m = Manifest::parse(src, "x").unwrap();
+        let expected = [
+            ("place", "Rome"),
+            ("year", "1999"),
+            ("toc", ""),
+            ("sectids!", ""),
+        ];
+        assert_eq!(
+            m.attributes,
+            expected.map(|(n, v)| (n.to_string(), v.to_string()))
+        );
     }
 
     #[test]

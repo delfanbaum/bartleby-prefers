@@ -864,6 +864,29 @@ fn build_selects_pieces_in_manifest_order_and_can_skip_the_front() {
 }
 
 #[test]
+fn front_attributes_reach_every_piece_with_or_without_the_front() {
+    let fx = Fixture::new();
+    let dir = fx.root.join("attributes");
+    fs::create_dir(&dir).unwrap();
+    fs::write(
+        dir.join("_book.toml"),
+        "pieces = [\"a.adoc\", \"b.adoc\"]\n[front]\ntitle = \"T\"\n\
+         [front.attributes]\nplace = \"Rome\"\nsectids = false\n",
+    )
+    .unwrap();
+    fs::write(dir.join("a.adoc"), "= One\n\nFirst {place}.\n").unwrap();
+    fs::write(dir.join("b.adoc"), "= Two\n\nThen {place}.\n").unwrap();
+    for extra in [None, Some("--no-front")] {
+        fx.bart(&dir).arg("build").args(extra).assert().success();
+        let html = fs::read_to_string(dir.join("build/t.html")).unwrap();
+        assert!(html.contains("First Rome."), "{html}");
+        assert!(html.contains("Then Rome."), "{html}");
+        assert!(!html.contains("id=\"_one\""), "{html}");
+        assert_eq!(html.contains("<h1>T</h1>"), extra.is_none(), "{html}");
+    }
+}
+
+#[test]
 fn build_refuses_an_excluded_piece_unless_asked() {
     let fx = Fixture::new();
     let dir = fx.novel();

@@ -280,7 +280,7 @@ pub enum Command {
         /// Output folder (default: the manifest's [build] output, else build/)
         #[arg(short, long, value_name = "DIR")]
         output: Option<PathBuf>,
-        /// Leave out the title and author header
+        /// Leave out the title and author header (document attributes still apply)
         #[arg(long)]
         no_front: bool,
         /// Build excluded pieces too

@@ -270,7 +270,22 @@ change a piece that's a symbolic link, or one in a linked folder that leads outs
 An AsciiDoc `include::` can pull in any file you can read, and it will be in what you build. Look
 over a project someone else wrote before building it and sending the result on.
 
-`[front]` gives a built document its title and author.
+`[front]` gives a built document its title and author. In an AsciiDoc project,
+`[front.attributes]` sets document attributes for the whole build, as `:name: value` lines at the
+top of the document would:
+
+```toml
+[front.attributes]
+doctype = "book"
+place = "Rome"        # {place} in any piece becomes Rome
+year = 1999
+experimental = true   # :experimental:
+sectids = false       # :sectids!:
+```
+
+They apply to `bart build`, but not yet to previews or word counts, where `{place}` stays as
+written. A piece that sets one of them itself changes it for the pieces after it too, so
+`bart check` points that out. (A Markdown project only uses `lang`, the document's language.)
 
 ### Creating one
 
@@ -487,8 +502,8 @@ checks every project below. It looks for:
   `.` are ignored, as is a Markdown project's `README`);
 - a missing notes file, a project nested inside the project, and leftover `*.bart.swap.*` files.
 
-It also notes, without failing, a Markdown `---` that turns text into a heading, and a second
-manifest that's being ignored.
+It also notes, without failing, a Markdown `---` that turns text into a heading, a piece that
+changes one of the manifest's document attributes, and a second manifest that's being ignored.
 
 Excluded pieces are not checked, so bad metadata in them is fine. The one note about an excluded
 piece is a missing file. In a terminal, `check` asks whether to remove that piece from the
@@ -506,7 +521,7 @@ reach the output, and nothing is written among your pieces.
 bart build                                  # the whole project
 bart build 01-arrival.adoc 04-tide.adoc     # chosen pieces (output keeps manifest order)
 bart build --format docx --output dist      # another format and folder
-bart build --no-front                       # leave out the title and author header
+bart build --no-front                       # leave out the title and author (attributes still apply)
 bart build --include-excluded               # build excluded pieces too
 ```
 

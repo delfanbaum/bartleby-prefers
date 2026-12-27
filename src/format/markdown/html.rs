@@ -11,15 +11,12 @@ use super::{options, split, verse};
 use crate::format::{BuildFront, OutlineRow, Rendered};
 
 /// The page holding the pieces, in order.
-pub(super) fn book(front: Option<&BuildFront>, pieces: &[&Path]) -> Result<Rendered, String> {
-    let title = front
-        .and_then(|f| f.title.as_deref())
-        .filter(|t| !t.is_empty());
+pub(super) fn book(front: &BuildFront, pieces: &[&Path]) -> Result<Rendered, String> {
+    let title = front.title.as_deref().filter(|t| !t.is_empty());
     let mut body = String::new();
     if let Some(title) = title {
         body.push_str(&format!("<header>\n<h1>{}</h1>\n", escape(title)));
-        let author = front.and_then(|f| f.author.as_deref());
-        if let Some(author) = author.filter(|a| !a.is_empty()) {
+        if let Some(author) = front.author.as_deref().filter(|a| !a.is_empty()) {
             body.push_str(&format!("<p class=\"author\">{}</p>\n", escape(author)));
         }
         body.push_str("</header>\n");
@@ -34,10 +31,8 @@ pub(super) fn book(front: Option<&BuildFront>, pieces: &[&Path]) -> Result<Rende
         body.push_str(&format!("<section>\n{section}</section>\n"));
         warnings.extend(problems.into_iter().map(|p| format!("{name}: {p}")));
     }
-    let language = front.and_then(|f| {
-        let lang = f.attributes.iter().find(|(name, _)| name == "lang");
-        lang.map(|(_, value)| value.as_str())
-    });
+    let lang = front.attributes.iter().find(|(name, _)| name == "lang");
+    let language = lang.map(|(_, value)| value.as_str());
     Ok(Rendered {
         bytes: page(title.unwrap_or_default(), language, &body).into_bytes(),
         warnings,

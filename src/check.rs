@@ -132,6 +132,17 @@ fn findings_for(project: &Project) -> Vec<Finding> {
                     warning,
                 ));
             }
+            for name in overridden_attributes(project, &source) {
+                findings.push(Finding::new(
+                    Severity::Note,
+                    "overridden-attribute",
+                    Some(&piece.file),
+                    format!(
+                        "changes `{name}`, which the manifest sets; in a build, the pieces after \
+                         it get the change too"
+                    ),
+                ));
+            }
         }
         for problem in &piece.problems {
             let code = match problem.kind {
@@ -202,6 +213,22 @@ fn findings_for(project: &Project) -> Vec<Finding> {
         ));
     }
     findings
+}
+
+/// The manifest's document attributes that a piece gives another value or unsets, by name.
+fn overridden_attributes<'a>(project: &'a Project, source: &str) -> Vec<&'a str> {
+    let own = project.format().attributes(source);
+    let bare = |name: &'a str| name.trim_matches('!');
+    let globals = project.manifest.attributes.iter();
+    globals
+        .filter(|(name, value)| {
+            own.iter().any(|(n, v)| {
+                n.trim_matches('!').eq_ignore_ascii_case(bare(name))
+                    && (n.contains('!') != name.contains('!') || v != value)
+            })
+        })
+        .map(|(name, _)| bare(name))
+        .collect()
 }
 
 fn relative(root: &Path, path: &Path) -> String {
@@ -321,6 +348,39 @@ mod tests {
             "pieces = [\"a.adoc\"]\n",
         );
         assert_eq!(codes(dir.path()), []);
+    }
+
+    #[test]
+    fn a_piece_that_changes_a_project_attribute_is_noted() {
+        let dir = project(
+            &[
+                (
+                    "header.adoc",
+                    "= A\n:status: done\n:place: Oslo\n\nWords.\n",
+                ),
+                ("body.adoc", "= B\n\nWords.\n\n:place: Oslo\n\nWords.\n"),
+                ("unset.adoc", "= C\n:place!:\n\nWords.\n"),
+                // The same value, one of its own, one only the whole document can set, and one
+                // in a listing.
+                (
+                    "fine.adoc",
+                    "= D\n:place: Rome\n:other: x\n:doctype: article\n\n----\n:place: Oslo\n----\n",
+                ),
+                ("_notes.adoc", ""),
+            ],
+            "pieces = [\"header.adoc\", \"body.adoc\", \"unset.adoc\", \"fine.adoc\"]\n\
+             [front.attributes]\nplace = \"Rome\"\ndoctype = \"book\"\nstatus = \"x\"\n",
+        );
+        let noted = |file: &str| ("overridden-attribute", Some(file.to_string()));
+        assert_eq!(
+            codes(dir.path()),
+            [
+                noted("header.adoc"),
+                noted("body.adoc"),
+                noted("unset.adoc")
+            ]
+        );
+        assert_eq!(check_project(dir.path(), ".".into()).errors(), 0);
     }
 
     #[test]

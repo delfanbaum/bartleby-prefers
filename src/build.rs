@@ -20,7 +20,7 @@ pub struct BuildRequest<'a> {
     pub pieces: &'a [String],
     /// Where relative piece names are resolved from.
     pub cwd: &'a Path,
-    /// Leave out the header made from the manifest's front matter.
+    /// Leave out the title and author header. Document attributes still apply.
     pub no_front: bool,
     /// Build excluded pieces too.
     pub include_excluded: bool,
@@ -52,11 +52,16 @@ pub fn build(project: &Project, request: &BuildRequest) -> Result<BuildOutput> {
         .collect::<std::io::Result<_>>()?;
     let paths: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
 
-    let front = (!request.no_front).then(|| BuildFront {
-        title: Some(project.title.clone()),
-        author: project.manifest.author.clone(),
+    let mut front = BuildFront {
+        title: None,
+        author: None,
+        // The pieces may refer to these, whether or not there's a header.
         attributes: project.manifest.attributes.clone(),
-    });
+    };
+    if !request.no_front {
+        front.title = Some(project.title.clone());
+        front.author = project.manifest.author.clone();
+    }
     let format = project.format();
     let name = format!(
         "{}.{}",
@@ -64,7 +69,7 @@ pub fn build(project: &Project, request: &BuildRequest) -> Result<BuildOutput> {
         request.config.format.extension()
     );
     let mut rendered = write_output(project, &request.config, &name, |scratch| {
-        format.build(scratch, front.as_ref(), &paths, request.config.format)
+        format.build(scratch, &front, &paths, request.config.format)
     })?;
     // What `check` would say about the pieces' own text is worth hearing again here.
     for &i in &selected {

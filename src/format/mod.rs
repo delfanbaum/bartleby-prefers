@@ -155,6 +155,12 @@ pub trait Format: Send + Sync {
         Vec::new()
     }
 
+    /// The document attributes a piece sets that would carry over to the pieces built after it,
+    /// as `(name, value)`. A name with a `!` unsets it. `bart`'s own keys are left out.
+    fn attributes(&self, _source: &str) -> Vec<(String, String)> {
+        Vec::new()
+    }
+
     /// What a project's notes file is called unless the config says otherwise.
     fn notes_file(&self) -> &'static str;
 
@@ -216,12 +222,13 @@ pub trait Format: Send + Sync {
     fn analyze(&self, path: &Path, source: &str) -> Result<Analysis, String>;
 
     /// Builds `pieces` (absolute paths, in order) under `front` into one document. With no
-    /// `front`, the document has no header. Each piece's headings move down one level, so its
-    /// title becomes a chapter heading. `scratch` is an empty folder for working files.
+    /// title in `front`, the document has no header, but its attributes still apply. Each piece's
+    /// headings move down one level, so its title becomes a chapter heading. `scratch` is an
+    /// empty folder for working files.
     fn build(
         &self,
         scratch: &Path,
-        front: Option<&BuildFront>,
+        front: &BuildFront,
         pieces: &[&Path],
         output: OutputFormat,
     ) -> Result<Rendered, String>;
