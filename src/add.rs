@@ -8,7 +8,7 @@ use anyhow::{Context, Result, bail};
 
 use crate::diff::normalize;
 use crate::history;
-use crate::manifest::{Place, manifest_path, manifests_in, with_piece};
+use crate::manifest::{Part, Place, manifest_path, manifests_in, with_piece};
 use crate::project::Project;
 use crate::write::{SIDE_FILE_MARKER, WriteOutcome, find_editor_lock, update_file};
 
@@ -24,13 +24,15 @@ pub struct Added {
     pub warning: Option<String>,
 }
 
-/// Lists `target`, a path as typed in `cwd`, as a piece at `place`. A file that isn't there is
+/// Lists `target`, a path as typed in `cwd`, as a piece at `place`: in the same list as the piece
+/// that names, or else in `part`'s. A file that isn't there is
 /// created with `title` (or one made from its name) and empty metadata entries.
 pub fn add(
     project: &mut Project,
     target: &str,
     title: Option<&str>,
     place: Place,
+    part: Part,
     cwd: &Path,
 ) -> Result<Added> {
     let format = project.format();
@@ -46,7 +48,7 @@ pub fn add(
             .iter()
             .any(|p| p.path.canonicalize().is_ok_and(|piece| piece == found))
     });
-    if listed || project.manifest.pieces.contains(&file) {
+    if listed || project.manifest.lists(&file) {
         bail!("{file} is already a piece");
     }
 
@@ -76,7 +78,7 @@ pub fn add(
 
     let manifest = manifest_path(&project.root);
     let outcome = update_file(&project.root, &manifest, |src| {
-        with_piece(src, &file, place)
+        with_piece(src, &file, place, part)
     });
     let outcome = match outcome {
         Ok(outcome) => outcome,

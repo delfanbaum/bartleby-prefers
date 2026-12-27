@@ -886,6 +886,161 @@ fn front_attributes_reach_every_piece_with_or_without_the_front() {
     }
 }
 
+/// A project with a dedication, two chapters and acknowledgements.
+fn book_with_matter(fx: &Fixture) -> PathBuf {
+    let dir = fx.root.join("matter");
+    fs::create_dir(&dir).unwrap();
+    fs::write(
+        dir.join("_book.toml"),
+        "front_matter = [\"ded.adoc\"]\npieces = [\"one.adoc\", \"two.adoc\"]\n\
+         back_matter = [\"ack.adoc\"]\n\n[front]\ntitle = \"T\"\n",
+    )
+    .unwrap();
+    fs::write(dir.join("_notes.adoc"), "= Notes\n").unwrap();
+    fs::write(dir.join("ded.adoc"), "For the sea.\n").unwrap();
+    fs::write(dir.join("one.adoc"), "= One\n\nFirst words.\n").unwrap();
+    fs::write(dir.join("two.adoc"), "= Two\n\nSecond words.\n").unwrap();
+    fs::write(dir.join("ack.adoc"), "= Thanks\n\nThank you all.\n").unwrap();
+    dir
+}
+
+#[test]
+fn front_and_back_matter_are_built_but_not_listed_or_counted() {
+    let fx = Fixture::new();
+    let dir = book_with_matter(&fx);
+    let print = |args: &[&str]| {
+        let done = fx.bart(&dir).args(args).assert().success();
+        String::from_utf8(done.get_output().stdout.clone()).unwrap()
+    };
+    let list = print(&["list"]);
+    assert!(
+        !list.contains("ded.adoc") && !list.contains("ack.adoc"),
+        "{list}"
+    );
+    assert!(list.contains("2 pieces (+1 front, +1 back)"), "{list}");
+    let all = print(&["list", "--all"]);
+    assert!(
+        all.contains("f1  ded.adoc") && all.contains("b1  ack.adoc"),
+        "{all}"
+    );
+    assert!(all.contains("1   one.adoc"), "{all}");
+
+    // Three words in each chapter, and none from the rest.
+    let v = fx.json(&dir, &["list"]);
+    assert_eq!(v["rollup"]["words"], 6);
+    assert_eq!(v["pieces"][0]["part"], "front");
+    assert_eq!(v["pieces"][1]["part"], "body");
+
+    let outline = |args: &[&str]| fx.json(&dir, args)["pieces"].as_array().unwrap().len();
+    assert_eq!(outline(&["outline"]), 2);
+    assert_eq!(outline(&["outline", "--all"]), 4);
+
+    fx.bart(&dir).arg("check").assert().success();
+    fx.bart(&dir).arg("build").assert().success();
+    let html = fs::read_to_string(dir.join("build/t.html")).unwrap();
+    let at = |text: &str| {
+        html.find(text)
+            .unwrap_or_else(|| panic!("no {text} in {html}"))
+    };
+    assert!(at("For the sea.") < at("First words."));
+    assert!(at("Second words.") < at("Thank you all."));
+
+    // Each can be left out, unless it's what was asked for.
+    let build = |args: &[&str], file: &str| {
+        fx.bart(&dir).arg("build").args(args).assert().success();
+        fs::read_to_string(dir.join("build").join(file)).unwrap()
+    };
+    let html = build(&["--no-front"], "t.html");
+    assert!(
+        !html.contains("For the sea.") && !html.contains("<h1>T</h1>"),
+        "{html}"
+    );
+    assert!(
+        html.contains("First words.") && html.contains("Thank you all."),
+        "{html}"
+    );
+    let html = build(&["--no-back"], "t.html");
+    assert!(
+        html.contains("For the sea.") && html.contains("<h1>T</h1>"),
+        "{html}"
+    );
+    assert!(
+        html.contains("Second words.") && !html.contains("Thank you all."),
+        "{html}"
+    );
+    let html = build(&["ded.adoc", "--no-front"], "ded.html");
+    assert!(html.contains("For the sea."), "{html}");
+}
+
+#[test]
+fn check_looks_at_front_and_back_matter() {
+    let fx = Fixture::new();
+    let dir = book_with_matter(&fx);
+    fs::remove_file(dir.join("ded.adoc")).unwrap();
+    let manifest = fs::read_to_string(dir.join("_book.toml")).unwrap();
+    fs::write(
+        dir.join("_book.toml"),
+        manifest.replace("[\"ack.adoc\"]", "[\"ack.adoc\", \"one.adoc\"]"),
+    )
+    .unwrap();
+    fx.bart(&dir)
+        .arg("check")
+        .assert()
+        .failure()
+        .stdout(predicate::str::contains("ded.adoc: file not found"))
+        .stdout(predicate::str::contains("one.adoc: listed more than once"));
+    // Out of the list, but its problem isn't.
+    fx.bart(&dir)
+        .arg("list")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("ded.adoc: file not found"));
+}
+
+#[test]
+fn front_and_back_matter_can_be_added_moved_and_renamed() {
+    let fx = Fixture::new();
+    let dir = book_with_matter(&fx);
+    let says = |args: &[&str], text: &str| {
+        fx.bart(&dir)
+            .args(args)
+            .assert()
+            .success()
+            .stdout(predicate::str::contains(text.to_string()));
+    };
+    says(
+        &["add", "epi", "--front"],
+        "number 2 of 2 in the front matter",
+    );
+    says(
+        &["add", "map", "--before", "ack.adoc"],
+        "number 1 of 2 in the back matter",
+    );
+    says(&["add", "three"], "number 3 of 3");
+    says(
+        &["reorder", "epi.adoc", "--to", "1"],
+        "number 1 of 2 in the front matter",
+    );
+    says(
+        &["rename", "ded.adoc", "for"],
+        "Renamed ded.adoc to for.adoc",
+    );
+    fx.bart(&dir)
+        .args(["reorder", "for.adoc", "--after", "one.adoc"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("not listed under `front_matter`"));
+    let manifest = fs::read_to_string(dir.join("_book.toml")).unwrap();
+    let doc: toml_edit::DocumentMut = manifest.parse().unwrap();
+    let files = |key: &str| -> Vec<String> {
+        let list = doc[key].as_array().unwrap().iter();
+        list.map(|v| v.as_str().unwrap().to_string()).collect()
+    };
+    assert_eq!(files("front_matter"), ["epi.adoc", "for.adoc"]);
+    assert_eq!(files("pieces"), ["one.adoc", "two.adoc", "three.adoc"]);
+    assert_eq!(files("back_matter"), ["map.adoc", "ack.adoc"]);
+}
+
 #[test]
 fn one_named_piece_builds_as_an_article() {
     let fx = Fixture::new();

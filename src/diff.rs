@@ -12,7 +12,7 @@ use anyhow::{Context, Result, bail};
 use serde::Serialize;
 
 use crate::format::{self, Format};
-use crate::manifest::{Manifest, manifest_path};
+use crate::manifest::{Manifest, Part, manifest_path};
 use crate::project::{Piece, ProblemKind, Project, load_piece};
 use crate::status::Statuses;
 
@@ -48,6 +48,8 @@ pub enum State {
     Excluded,
     NewlyExcluded,
     NewlyIncluded,
+    /// Front or back matter, which doesn't count toward the change.
+    Matter,
 }
 
 /// Compares `project` with `HEAD`. With no `selected` pieces (indexes into `project.pieces`),
@@ -62,7 +64,7 @@ pub fn diff(project: &Project, selected: &[usize]) -> Result<DiffReport> {
             .pieces
             .iter()
             .map(|p| p.file.as_str())
-            .chain(manifest.iter().flat_map(|m| &m.pieces).map(String::as_str))
+            .chain(manifest.iter().flat_map(|m| m.files()).map(String::as_str))
             .filter(|f| seen.insert(*f))
             .collect()
     } else {
@@ -79,8 +81,11 @@ pub fn diff(project: &Project, selected: &[usize]) -> Result<DiffReport> {
             let fmt = format::by_name(manifest.format.as_deref()).map_err(anyhow::Error::msg)?;
             files
                 .iter()
-                .filter(|file| manifest.pieces.iter().any(|p| p == *file))
-                .map(|file| head.piece(file, manifest.is_excluded(file), fmt))
+                .filter_map(|file| Some((file, manifest.part_of(file)?)))
+                .map(|(file, part)| {
+                    let piece = head.piece(file, manifest.is_excluded(file), fmt)?;
+                    Ok(Piece { part, ..piece })
+                })
                 .collect::<Result<_>>()?
         }
     };
@@ -124,18 +129,21 @@ pub fn diff(project: &Project, selected: &[usize]) -> Result<DiffReport> {
                 }
             }
             (o, n) if n.as_ref().or(o.as_ref()).is_some_and(|p| p.excluded) => State::Excluded,
+            (Some(_), Some(n)) if n.part != Part::Body => State::Matter,
+            (Some(o), Some(_)) if o.part != Part::Body => State::NewlyIncluded,
             _ => State::Kept,
         };
         let counted = |piece: &Option<Piece>| match piece {
-            Some(p) if !p.excluded => p.words.map(|w| w as i64),
+            Some(p) if p.counted() => p.words.map(|w| w as i64),
             _ => Some(0),
         };
         let change = counted(&old).zip(counted(&new)).map(|(o, n)| n - o);
         let head = old.as_ref().and_then(|p| p.words);
         let now = new.as_ref().and_then(|p| p.words);
 
-        let unchanged =
-            head == now && change == Some(0) && matches!(state, State::Kept | State::Excluded);
+        let unchanged = head == now
+            && change == Some(0)
+            && matches!(state, State::Kept | State::Excluded | State::Matter);
         if selected.is_empty() && unchanged {
             continue;
         }

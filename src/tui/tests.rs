@@ -230,6 +230,67 @@ fn v_toggles_cards_which_move_in_a_grid() {
 }
 
 #[test]
+fn m_shows_the_front_and_back_matter() {
+    let f = Fixture::new();
+    let manifest = f.read("_book.toml").replace(
+        "pieces = [",
+        "front_matter = [\"ded.adoc\"]\nback_matter = [\"gone.adoc\"]\npieces = [",
+    );
+    fs::write(f.novel().join("_book.toml"), manifest).unwrap();
+    fs::write(f.novel().join("ded.adoc"), "= For M\n\nWords.\n").unwrap();
+    let file = |app: &App| {
+        let pv = app.project.as_ref().unwrap();
+        let selected = pv.state.selected().unwrap();
+        pv.project.pieces[selected].file.clone()
+    };
+    // In both views, with room for everything.
+    for view in ["", "v"] {
+        let mut app = f.project();
+        keys(&mut app, view);
+        let shown = screen(&mut app, 110, 40);
+        assert!(!shown.contains("For M"), "{shown}");
+        assert!(shown.contains("+1 front, +1 back"), "{shown}");
+        // The missing file isn't on show, so the header speaks for it, even in a small window.
+        let shown = screen(&mut app, 80, 24);
+        assert!(shown.contains("! see the front or back matter"), "{shown}");
+        assert_eq!(file(&app), "01-arrival.adoc");
+        // Moving stops at what's on show.
+        keys(&mut app, "kG");
+        assert_eq!(file(&app), "99-acknowledgements.adoc");
+
+        keys(&mut app, "m");
+        let shown = screen(&mut app, 110, 40);
+        assert!(shown.contains("f1") && shown.contains("For M"), "{shown}");
+        assert!(shown.contains("b1") && !shown.contains("! see"), "{shown}");
+        assert_eq!(file(&app), "99-acknowledgements.adoc");
+        keys(&mut app, "g");
+        assert_eq!(file(&app), "ded.adoc");
+        // The only one in its list has nowhere to go.
+        keys(&mut app, "J");
+        assert_eq!(file(&app), "ded.adoc");
+        // Hiding it moves to the nearest piece.
+        keys(&mut app, "m");
+        assert_eq!(file(&app), "01-arrival.adoc");
+        keys(&mut app, "JK");
+        assert_eq!(file(&app), "01-arrival.adoc");
+    }
+}
+
+#[test]
+fn opening_hidden_matter_shows_it() {
+    let f = Fixture::new();
+    let manifest = f.read("_book.toml");
+    let manifest = format!("front_matter = [\"ded.adoc\"]\n{manifest}");
+    fs::write(f.novel().join("_book.toml"), manifest).unwrap();
+    fs::write(f.novel().join("ded.adoc"), "= For M\n\nWords.\n").unwrap();
+    let mut app = f.project();
+    app.open_item("ded.adoc", |_| Ok(exit("true")));
+    let pv = app.project.as_ref().unwrap();
+    assert!(pv.matter);
+    assert_eq!(pv.state.selected(), Some(0));
+}
+
+#[test]
 fn cards_scroll_to_the_selected_one() {
     let f = Fixture::new();
     let mut app = f.project();

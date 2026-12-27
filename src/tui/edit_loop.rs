@@ -138,7 +138,7 @@ impl App {
         };
         match pv.project.pieces.iter().position(|p| p.file == file) {
             Some(index) => {
-                pv.state.select(Some(index));
+                pv.reveal(index);
                 self.edit_piece(index, open);
             }
             None => self.edit_file(file, open),
@@ -224,9 +224,7 @@ impl ProjectView {
     /// Takes a freshly loaded project, keeping the selection at `index` or as near as it can.
     pub(super) fn replace(&mut self, project: Project, index: Option<usize>) {
         self.project = project;
-        let last = self.project.pieces.len().checked_sub(1);
-        self.state
-            .select(last.map(|last| index.unwrap_or(0).min(last)));
+        self.select_near(index.unwrap_or(0));
     }
 }
 

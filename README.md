@@ -173,7 +173,7 @@ bart init            # make the current folder a project
 bart config          # show your settings; --init creates your global config
 
 bart status          # workspace tree, or a summary of the current project (or `bart st`)
-bart list            # the current project's pieces
+bart list            # the current project's pieces (--all for front and back matter)
 bart check           # what is wrong with a project (or every project below)
 bart progress        # words today and this week, and the pace for a deadline (or `bart p`)
 bart diff            # how counts have changed since the last git commit
@@ -226,6 +226,7 @@ The project view is a grid of cards with each piece's description and newest not
   `TODO:` comments. `tab` switches sides, `space` ticks a to-do, `a` adds one, `o` adds a note,
   `enter` opens your editor at the item, `f` narrows to the selected piece and `d` shows done ones.
 - `a` adds a piece after the selected one, and `x` excludes it or includes it again.
+- `m` shows or hides the front and back matter.
 - `J`/`K` reorder, `s` cycles status (number keys set it directly), `d` edits the description,
   `t` edits the target, `r` reloads and `q` quits.
 
@@ -253,6 +254,9 @@ pieces = [              # order matters; paths are relative to this file
 ]
 
 exclude = ["03-cut-dream.adoc"]   # listed and shown, but not counted or built
+
+# front_matter = ["dedication.adoc"]        # see "Front and back matter"
+# back_matter = ["acknowledgements.adoc"]
 
 # statuses = ["idea", "drafting", "revision", "submitted", "done"]   # see below
 
@@ -286,6 +290,28 @@ sectids = false       # :sectids!:
 They apply to `bart build`, but not yet to previews or word counts, where `{place}` stays as
 written. A piece that sets one of them itself changes it for the pieces after it too, so
 `bart check` points that out. (A Markdown project only uses `lang`, the document's language.)
+
+### Front and back matter
+
+A dedication, an epigraph or acknowledgements can go in lists of their own, above the first
+`[table]` in the manifest:
+
+```toml
+front_matter = ["dedication.adoc", "epigraph.adoc"]
+back_matter = ["acknowledgements.adoc"]
+```
+
+They're built before and after the `pieces`, and `check`, `edit`, `rename` and the rest treat them
+like any other piece. But they don't count toward the project's words, target or statuses, and
+they stay out of the way: `m` shows them in the TUI, and `--all` in `bart list` and
+`bart outline`. They're numbered `f1`, `b1` and so on. To have something counted, such as a long
+afterword, keep it in `pieces`.
+
+`bart add <file> --front` or `--back` adds to them. To move a piece from one list to another,
+edit the manifest.
+
+In a build, a piece without a title follows straight on from the one before it. In AsciiDoc, put
+`<<<` (a page break) at the top of the piece to start it on a new page.
 
 ### Creating one
 
@@ -522,7 +548,8 @@ bart build                                  # the whole project
 bart build 01-arrival.adoc                  # one piece, as an article
 bart build 01-arrival.adoc 04-tide.adoc     # chosen pieces (output keeps manifest order)
 bart build --format docx --output dist      # another format and folder
-bart build --no-front                       # leave out the title and author (attributes still apply)
+bart build --no-front                       # leave out the title, author and front_matter (attributes still apply)
+bart build --no-back                        # leave out back_matter
 bart build --include-excluded               # build excluded pieces too
 ```
 
@@ -532,6 +559,8 @@ page, and nothing of the project's but its author and document attributes (other
 `doctype`). The piece's own title is the document's, with the author under it. A piece without a
 title gets neither. Several named pieces are built like the whole project, in
 `build/<title>-partial.html`, so neither replaces the full build.
+
+Front or back matter that you name is built whatever `--no-front` and `--no-back` say.
 
 Naming an excluded piece is an error unless `--include-excluded` is given. The HTML has no
 styling of its own.

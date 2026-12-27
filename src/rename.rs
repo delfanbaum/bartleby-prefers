@@ -249,8 +249,8 @@ fn destination(
     if to.symlink_metadata().is_ok() && !same_file {
         bail!("{entry} already exists");
     }
-    if project.manifest.pieces.contains(&entry) {
-        bail!("{entry} is already listed under `pieces`");
+    if project.manifest.lists(&entry) {
+        bail!("{entry} is already listed in the manifest");
     }
     Ok((to, entry))
 }

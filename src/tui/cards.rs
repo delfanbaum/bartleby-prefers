@@ -20,24 +20,23 @@ const GAP: u16 = 2;
 pub(super) fn draw(frame: &mut Frame, area: Rect, pv: &mut ProjectView, progress: &Progress) {
     let across = usize::from((area.width + GAP) / (WIDTH + GAP)).max(1);
     let down = usize::from(area.height / HEIGHT).max(1);
-    let rows = pv.project.pieces.len().div_ceil(across);
-    let selected = pv.state.selected().unwrap_or(0);
+    let visible = pv.visible();
+    let rows = visible.len().div_ceil(across);
+    let selected = pv.state.selected().unwrap_or(visible.start);
     // Scroll just far enough to show the selected card, and leave no empty rows at the end.
-    let row = selected / across;
+    let row = (selected - visible.start) / across;
     pv.columns = across;
     pv.top_row = pv
         .top_row
         .clamp(row.saturating_sub(down - 1), row)
         .min(rows.saturating_sub(down));
 
-    let shown = pv
-        .project
-        .pieces
-        .iter()
-        .enumerate()
+    let shown = visible
+        .clone()
         .skip(pv.top_row * across)
         .take(down * across);
-    for (slot, (i, piece)) in shown.enumerate() {
+    for (slot, i) in shown.enumerate() {
+        let piece = &pv.project.pieces[i];
         let card = Rect {
             x: area.x + (slot % across) as u16 * (WIDTH + GAP),
             y: area.y + (slot / across) as u16 * HEIGHT,
@@ -48,7 +47,7 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, pv: &mut ProjectView, progress
         draw_card(
             frame,
             card,
-            i,
+            &pv.project.number(i),
             piece,
             &pv.project.manifest.statuses,
             week_of(progress, &piece.file),
@@ -57,11 +56,7 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, pv: &mut ProjectView, progress
     }
 
     // Say what's off the screen, if there's a spare line to say it in.
-    let below = pv
-        .project
-        .pieces
-        .len()
-        .saturating_sub((pv.top_row + down) * across);
+    let below = visible.len().saturating_sub((pv.top_row + down) * across);
     let used = down as u16 * HEIGHT;
     if below > 0 && area.height > used {
         let line = Rect {
@@ -82,7 +77,7 @@ fn bar(words: usize, target: u64) -> String {
 fn draw_card(
     frame: &mut Frame,
     area: Rect,
-    i: usize,
+    number: &str,
     piece: &Piece,
     statuses: &Statuses,
     week: Option<i64>,
@@ -97,11 +92,6 @@ fn draw_card(
                 statuses.len(),
             ),
         ),
-    };
-    let number = if piece.excluded {
-        "x".to_string()
-    } else {
-        (i + 1).to_string()
     };
     let mut title = vec![Span::from(format!(" {number}  "))];
     if !piece.problems.is_empty() {

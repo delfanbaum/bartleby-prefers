@@ -12,6 +12,7 @@ mod ui;
 #[cfg(test)]
 mod tests;
 
+use std::ops::Range;
 use std::path::PathBuf;
 
 use anyhow::Result;
@@ -26,7 +27,7 @@ use self::preview::Preview;
 
 use crate::edit;
 use crate::format::MetaKey;
-use crate::manifest::Place;
+use crate::manifest::{Part, Place};
 use crate::project::Project;
 use crate::report::{self, TreeRow, WorkspaceReport};
 use crate::settings::{self, View};
@@ -46,7 +47,10 @@ pub(crate) struct WorkspaceView {
 
 pub(crate) struct ProjectView {
     pub project: Project,
+    /// What's selected, as an index into the project's pieces. Always one that's visible.
     pub state: TableState,
+    /// Whether the front and back matter are shown with the pieces.
+    pub matter: bool,
     /// How many cards fit across, and the first row of them on screen. Set by drawing.
     pub columns: usize,
     pub top_row: usize,
@@ -237,6 +241,13 @@ impl App {
         }
         match key.code {
             KeyCode::Char('v') => self.cards = !cards,
+            KeyCode::Char('m') => {
+                let r = pv.project.rollup();
+                if r.front + r.back == 0 {
+                    return self.info("This project has no front or back matter.");
+                }
+                pv.show_matter(!pv.matter);
+            }
             KeyCode::Char('q') => self.quit = true,
             KeyCode::Esc | KeyCode::Left | KeyCode::Char('h') | KeyCode::Backspace => {
                 if let Some(ws) = self.workspace.as_mut() {
@@ -249,16 +260,11 @@ impl App {
             }
             KeyCode::Down | KeyCode::Char('j') => pv.step(1),
             KeyCode::Up | KeyCode::Char('k') => pv.step(-1),
-            KeyCode::Home | KeyCode::Char('g') => pv.state.select(Some(0)),
-            KeyCode::End | KeyCode::Char('G') => {
-                pv.state.select(pv.project.pieces.len().checked_sub(1))
-            }
+            KeyCode::Home | KeyCode::Char('g') => pv.select_near(0),
+            KeyCode::End | KeyCode::Char('G') => pv.select_near(usize::MAX),
             KeyCode::Char('r') => match Project::load(&pv.project.root) {
                 Ok(p) => {
-                    let sel = pv.state.selected();
-                    *pv = ProjectView::new(p);
-                    pv.state
-                        .select(sel.filter(|&i| i < pv.project.pieces.len()));
+                    pv.replace(p, pv.state.selected());
                     self.info("Reloaded.");
                 }
                 Err(e) => self.warn(e.to_string()),
@@ -307,7 +313,7 @@ impl App {
         }
     }
 
-    /// Moves the selected piece up or down the project's order, keeping it selected.
+    /// Moves the selected piece up or down its list, keeping it selected.
     fn shift(&mut self, dir: isize) {
         let Some(pv) = self.project.as_mut() else {
             return;
@@ -315,13 +321,11 @@ impl App {
         let Some(i) = pv.state.selected() else {
             return;
         };
-        let Some(to) = i
-            .checked_add_signed(dir)
-            .filter(|&to| to < pv.project.pieces.len())
-        else {
+        let range = pv.project.range(pv.project.pieces[i].part);
+        let Some(to) = i.checked_add_signed(dir).filter(|to| range.contains(to)) else {
             return;
         };
-        match edit::reorder(&mut pv.project, i, Place::At(to)) {
+        match edit::reorder(&mut pv.project, i, Place::At(to - range.start)) {
             Ok(outcome @ crate::write::WriteOutcome::SideFile { .. }) => {
                 self.warn(edit::describe_short(&outcome, "order"))
             }
@@ -451,16 +455,45 @@ impl WorkspaceView {
 
 impl ProjectView {
     fn new(project: Project) -> ProjectView {
-        let mut state = TableState::default();
-        if !project.pieces.is_empty() {
-            state.select(Some(0));
-        }
-        ProjectView {
+        let mut view = ProjectView {
             project,
-            state,
+            state: TableState::default(),
+            matter: false,
             columns: 1,
             top_row: 0,
+        };
+        view.select_near(0);
+        view
+    }
+
+    /// The pieces on show: all of them, or all but the front and back matter, which come first
+    /// and last.
+    pub(super) fn visible(&self) -> Range<usize> {
+        if self.matter {
+            0..self.project.pieces.len()
+        } else {
+            self.project.range(Part::Body)
         }
+    }
+
+    /// Selects piece `index`, or the nearest one on show.
+    fn select_near(&mut self, index: usize) {
+        let visible = self.visible();
+        let last = visible.clone().next_back();
+        self.state
+            .select(last.map(|last| index.clamp(visible.start, last)));
+    }
+
+    /// Selects piece `index`, showing the front and back matter if it's there.
+    pub(super) fn reveal(&mut self, index: usize) {
+        self.matter |= !self.visible().contains(&index);
+        self.select_near(index);
+    }
+
+    fn show_matter(&mut self, show: bool) {
+        self.matter = show;
+        let selected = self.state.selected();
+        self.select_near(selected.unwrap_or(self.project.range(Part::Body).start));
     }
 
     /// Moves `by` cards. Going down into a short last row lands on its last card.
@@ -468,22 +501,19 @@ impl ProjectView {
         let Some(cur) = self.state.selected() else {
             return;
         };
-        let len = self.project.pieces.len();
+        let visible = self.visible();
+        let (cur, len) = (cur - visible.start, visible.len());
         let across = self.columns.max(1);
-        match cur.checked_add_signed(by) {
-            Some(next) if next < len => self.state.select(Some(next)),
-            _ if by > 1 && cur / across < (len - 1) / across => self.state.select(Some(len - 1)),
-            _ => {}
-        }
+        let next = match cur.checked_add_signed(by) {
+            Some(next) if next < len => next,
+            _ if by > 1 && cur / across < (len - 1) / across => len - 1,
+            _ => return,
+        };
+        self.state.select(Some(visible.start + next));
     }
 
     fn step(&mut self, dir: isize) {
-        let len = self.project.pieces.len();
-        if len == 0 {
-            return;
-        }
-        let cur = self.state.selected().unwrap_or(0) as isize;
-        let next = (cur + dir).clamp(0, len as isize - 1);
-        self.state.select(Some(next as usize));
+        let current = self.state.selected().unwrap_or(0);
+        self.select_near(current.saturating_add_signed(dir));
     }
 }

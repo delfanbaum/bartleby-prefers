@@ -126,7 +126,7 @@ fn pieces(which: Which) -> Vec<CompletionCandidate> {
     let Some(manifest) = manifest() else {
         return Vec::new();
     };
-    let wanted = manifest.pieces.iter().filter(|p| match which {
+    let wanted = manifest.files().filter(|p| match which {
         Which::All => true,
         Which::Included => !manifest.is_excluded(p),
         Which::Excluded => manifest.is_excluded(p),

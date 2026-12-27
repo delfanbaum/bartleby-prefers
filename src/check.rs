@@ -96,12 +96,12 @@ fn findings_for(project: &Project) -> Vec<Finding> {
     // Duplicate manifest entries, whether or not the piece is excluded.
     let mut seen = HashSet::new();
     let mut reported = HashSet::new();
-    for file in &project.manifest.pieces {
+    for file in project.manifest.files() {
         if !seen.insert(file) && reported.insert(file) {
             findings.push(Finding::error(
                 "duplicate-entry",
                 Some(file),
-                "listed more than once under `pieces`",
+                "listed more than once in the manifest",
             ));
         }
     }
@@ -165,7 +165,7 @@ fn findings_for(project: &Project) -> Vec<Finding> {
         findings.push(Finding::error(
             "unlisted-file",
             Some(&name),
-            "in the project folder but not listed under `pieces`",
+            "in the project folder but not listed in the manifest",
         ));
     }
 
@@ -259,7 +259,7 @@ fn unlisted_files(project: &Project) -> Vec<String> {
                 .extension()
                 .is_some_and(|ext| extensions.iter().any(|x| ext == *x))
         })
-        .filter(|name| !project.manifest.pieces.contains(name) && !project.format().ignores(name))
+        .filter(|name| !project.manifest.lists(name) && !project.format().ignores(name))
         .collect();
     names.sort();
     names

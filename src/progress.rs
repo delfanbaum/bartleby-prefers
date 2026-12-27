@@ -80,7 +80,7 @@ fn included(project: &Project) -> impl Iterator<Item = (&Piece, usize)> {
     project
         .pieces
         .iter()
-        .filter(|p| !p.excluded)
+        .filter(|p| p.counted())
         .filter_map(|p| Some((p, p.words?)))
 }
 

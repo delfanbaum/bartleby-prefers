@@ -5,7 +5,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use super::{App, Modal};
 use crate::add::{self, Added};
 use crate::edit;
-use crate::manifest::Place;
+use crate::manifest::{Part, Place};
 use crate::project::Project;
 use crate::write::WriteOutcome;
 
@@ -39,7 +39,7 @@ impl App {
             .map(|p| p.file.clone());
         let place = after.as_deref().map_or(Place::At(usize::MAX), Place::After);
         let root = pv.project.root.clone();
-        match add::add(&mut pv.project, name, None, place, &root) {
+        match add::add(&mut pv.project, name, None, place, Part::Body, &root) {
             Err(e) => self.warn(format!("{e:#}")),
             Ok(Added {
                 outcome: outcome @ WriteOutcome::SideFile { .. },
@@ -47,8 +47,8 @@ impl App {
             }) => self.warn(edit::describe_short(&outcome, "order")),
             Ok(added) => {
                 let index = pv.project.pieces.iter().position(|p| p.file == added.file);
-                if index.is_some() {
-                    pv.state.select(index);
+                if let Some(index) = index {
+                    pv.reveal(index);
                 }
                 match added.warning {
                     Some(warning) => self.warn(format!("progress not recorded: {warning}")),

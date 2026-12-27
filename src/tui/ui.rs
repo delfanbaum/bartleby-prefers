@@ -113,7 +113,7 @@ fn draw_views(frame: &mut Frame, app: &mut App) {
         && let Some((progress, line)) = progress
     {
         draw_project_header(frame, header, pv, line);
-        if app.cards && !pv.project.pieces.is_empty() {
+        if app.cards && !pv.visible().is_empty() {
             cards::draw(frame, body, pv, &progress);
         } else {
             draw_project(frame, body, pv, &progress);
@@ -152,9 +152,10 @@ fn progress_line(progress: &Progress, no_history: bool) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("  ·  "))
 }
 
-const HELP: [(&str, &str); 18] = [
+const HELP: [(&str, &str); 19] = [
     ("h j k l", "move"),
     ("v", "table or cards"),
+    ("m", "front and back matter"),
     ("J K", "reorder"),
     ("e", "edit the piece"),
     ("p", "preview the piece"),
@@ -487,6 +488,13 @@ fn draw_project_header(frame: &mut Frame, area: Rect, pv: &ProjectView, progress
         "·  words {}",
         report::count_against(r.words, p.target)
     )));
+    // Out of sight, but not to be missed.
+    let visible = pv.visible();
+    let hidden = p.pieces.iter().enumerate();
+    let mut hidden = hidden.filter(|(i, _)| !visible.contains(i));
+    if hidden.any(|(_, piece)| !piece.problems.is_empty()) {
+        title.push("  ! see the front or back matter (m)".red().bold());
+    }
     let mut lines = vec![Line::from(title), Line::from(stats)];
     lines.extend(progress.map(Line::from));
     frame.render_widget(
@@ -495,12 +503,7 @@ fn draw_project_header(frame: &mut Frame, area: Rect, pv: &ProjectView, progress
     );
 }
 
-fn piece_row(i: usize, piece: &Piece, statuses: &Statuses, week: Option<i64>) -> Row<'static> {
-    let num = if piece.excluded {
-        "x".to_string()
-    } else {
-        (i + 1).to_string()
-    };
+fn piece_row(num: String, piece: &Piece, statuses: &Statuses, week: Option<i64>) -> Row<'static> {
     let mut title = vec![Span::raw(piece.title.clone())];
     if !piece.problems.is_empty() {
         title.insert(0, "! ".red().bold());
@@ -541,7 +544,8 @@ pub(super) fn week_of(progress: &Progress, file: &str) -> Option<i64> {
 }
 
 fn draw_project(frame: &mut Frame, area: Rect, pv: &mut ProjectView, progress: &Progress) {
-    if pv.project.pieces.is_empty() {
+    let visible = pv.visible();
+    if visible.is_empty() {
         frame.render_widget(
             Paragraph::new(vec![
                 Line::from("This project has no pieces yet."),
@@ -553,9 +557,7 @@ fn draw_project(frame: &mut Frame, area: Rect, pv: &mut ProjectView, progress: &
     }
     let statuses = &pv.project.manifest.statuses;
     // Wide enough for the longest name, and the `?` of an unknown one.
-    let status_width = pv
-        .project
-        .pieces
+    let status_width = pv.project.pieces[visible.clone()]
         .iter()
         .map(|p| match &p.unknown_status {
             Some(raw) => raw.chars().count() + 1,
@@ -565,12 +567,11 @@ fn draw_project(frame: &mut Frame, area: Rect, pv: &mut ProjectView, progress: &
         .max()
         .unwrap_or(0)
         .clamp(6, 24) as u16;
-    let rows = pv
-        .project
-        .pieces
-        .iter()
-        .enumerate()
-        .map(|(i, p)| piece_row(i, p, statuses, week_of(progress, &p.file)));
+    let rows = visible.clone().map(|i| {
+        let piece = &pv.project.pieces[i];
+        let week = week_of(progress, &piece.file);
+        piece_row(pv.project.number(i), piece, statuses, week)
+    });
     let table = Table::new(
         rows,
         [
@@ -595,7 +596,11 @@ fn draw_project(frame: &mut Frame, area: Rect, pv: &mut ProjectView, progress: &
     )
     .row_highlight_style(selected_style())
     .column_spacing(2);
-    frame.render_stateful_widget(table, area, &mut pv.state);
+    // The table counts from the first row on show.
+    let selected = pv.state.selected().map(|i| i - visible.start);
+    let mut rows = pv.state.with_selected(selected);
+    frame.render_stateful_widget(table, area, &mut rows);
+    *pv.state.offset_mut() = rows.offset();
 }
 
 fn draw_piece_detail(frame: &mut Frame, area: Rect, pv: &ProjectView) {

@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use jiff::civil::Date;
+use serde::Serialize;
 use toml_edit::{Array, DocumentMut, Item, Value, value};
 
 use crate::config::{BuildConfig, OutputFormat};
@@ -42,6 +43,32 @@ pub fn manifest_path(dir: &Path) -> PathBuf {
         .unwrap_or_else(|| dir.join(&manifest_names()[0]))
 }
 
+/// Which of the manifest's lists a piece is in.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Part {
+    /// Before the first chapter: a dedication, an epigraph.
+    Front,
+    #[default]
+    Body,
+    /// After the last: acknowledgements, notes.
+    Back,
+}
+
+impl Part {
+    /// In the order they're built.
+    pub const ALL: [Part; 3] = [Part::Front, Part::Body, Part::Back];
+
+    /// The list's key in the manifest.
+    pub fn key(self) -> &'static str {
+        match self {
+            Part::Front => "front_matter",
+            Part::Body => "pieces",
+            Part::Back => "back_matter",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Manifest {
     /// Project type (`type = "novel"`).
@@ -60,7 +87,11 @@ pub struct Manifest {
     pub target: Option<u64>,
     /// Piece filenames, in order, relative to the project root.
     pub pieces: Vec<String>,
-    /// Pieces listed in `pieces` that default builds skip.
+    /// Built before the pieces, and neither counted nor shown with them unless asked for.
+    pub front_matter: Vec<String>,
+    /// The same, built after them.
+    pub back_matter: Vec<String>,
+    /// Listed files that default builds skip.
     pub exclude: Vec<String>,
     pub title: Option<String>,
     pub author: Option<String>,
@@ -298,9 +329,26 @@ impl Manifest {
             return Err(field_err("front.attributes", "must each be one line"));
         }
 
-        let pieces = get_list("pieces")?;
+        // Written below a `[table]`, these would belong to it and go unnoticed.
+        for table in ["front", "build"] {
+            for part in [Part::Front, Part::Back] {
+                let inside = doc.get(table).and_then(Item::as_table_like);
+                if inside.is_some_and(|t| t.contains_key(part.key())) {
+                    let message = format!("must go above the first [table], not in [{table}]");
+                    return Err(field_err(part.key(), &message));
+                }
+            }
+        }
+        let pieces = get_list(Part::Body.key())?;
+        let front_matter = get_list(Part::Front.key())?;
+        let back_matter = get_list(Part::Back.key())?;
         let exclude = get_list("exclude")?;
-        for (key, list) in [("pieces", &pieces), ("exclude", &exclude)] {
+        for (key, list) in [
+            (Part::Body.key(), &pieces),
+            (Part::Front.key(), &front_matter),
+            (Part::Back.key(), &back_matter),
+            ("exclude", &exclude),
+        ] {
             if let Some(file) = list.iter().find(|f| !is_inside(f)) {
                 let message = format!("has {file:?}, which isn't a file inside the project");
                 return Err(field_err(key, &message));
@@ -324,6 +372,8 @@ impl Manifest {
             deadline,
             target,
             pieces,
+            front_matter,
+            back_matter,
             exclude,
             title,
             author,
@@ -335,6 +385,53 @@ impl Manifest {
     pub fn is_excluded(&self, piece: &str) -> bool {
         self.exclude.iter().any(|e| e == piece)
     }
+
+    /// The files listed in `part`, in order.
+    pub fn part(&self, part: Part) -> &[String] {
+        match part {
+            Part::Front => &self.front_matter,
+            Part::Body => &self.pieces,
+            Part::Back => &self.back_matter,
+        }
+    }
+
+    /// Every listed file, in the order they're built.
+    pub fn files(&self) -> impl Iterator<Item = &String> + Clone {
+        Part::ALL.into_iter().flat_map(|part| self.part(part))
+    }
+
+    pub fn lists(&self, file: &str) -> bool {
+        self.files().any(|f| f == file)
+    }
+
+    pub fn part_of(&self, file: &str) -> Option<Part> {
+        let listed = |part: &Part| self.part(*part).iter().any(|f| f == file);
+        Part::ALL.into_iter().find(listed)
+    }
+
+    /// Drops `file` from every list.
+    pub fn forget(&mut self, file: &str) {
+        for list in [
+            &mut self.pieces,
+            &mut self.front_matter,
+            &mut self.back_matter,
+            &mut self.exclude,
+        ] {
+            list.retain(|f| f != file);
+        }
+    }
+}
+
+/// Every list of files in a manifest.
+const LISTS: [&str; 4] = ["front_matter", "pieces", "back_matter", "exclude"];
+
+/// The list of `doc` that `file` is in.
+fn part_in(doc: &DocumentMut, file: &str) -> Option<Part> {
+    Part::ALL.into_iter().find(|part| {
+        doc.get(part.key())
+            .and_then(Item::as_array)
+            .is_some_and(|a| a.iter().any(|v| v.as_str() == Some(file)))
+    })
 }
 
 /// Returns the manifest text with `file` added to (or removed from) the `exclude` list. Comments
@@ -343,12 +440,8 @@ pub fn with_excluded(text: &str, file: &str, excluded: bool) -> Result<String, S
     let mut doc: DocumentMut = text
         .parse()
         .map_err(|e: toml_edit::TomlError| e.message().to_string())?;
-    let listed = doc
-        .get("pieces")
-        .and_then(Item::as_array)
-        .is_some_and(|a| a.iter().any(|v| v.as_str() == Some(file)));
-    if !listed {
-        return Err(format!("`{file}` is not listed under `pieces`"));
+    if part_in(&doc, file).is_none() {
+        return Err(format!("`{file}` is not listed in the manifest"));
     }
 
     if !excluded {
@@ -399,20 +492,16 @@ pub fn with_excluded(text: &str, file: &str, excluded: bool) -> Result<String, S
     Ok(doc.to_string())
 }
 
-/// Returns the manifest text with every entry for `file` removed from `pieces` and `exclude`.
+/// Returns the manifest text with every entry for `file` removed from its lists.
 /// Comments and layout elsewhere are kept.
 pub fn without_piece(text: &str, file: &str) -> Result<String, String> {
     let mut doc: DocumentMut = text
         .parse()
         .map_err(|e: toml_edit::TomlError| e.message().to_string())?;
-    let listed = doc
-        .get("pieces")
-        .and_then(Item::as_array)
-        .is_some_and(|a| a.iter().any(|v| v.as_str() == Some(file)));
-    if !listed {
-        return Err(format!("`{file}` is not listed under `pieces`"));
+    if part_in(&doc, file).is_none() {
+        return Err(format!("`{file}` is not listed in the manifest"));
     }
-    for key in ["pieces", "exclude"] {
+    for key in LISTS {
         if let Some(arr) = doc.get_mut(key).and_then(Item::as_array_mut) {
             // Last first, so the indexes still to come don't shift.
             let found: Vec<usize> = arr
@@ -484,21 +573,22 @@ fn remove_entry(arr: &mut Array, i: usize) {
 /// Where `reordered` puts a piece.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Place<'a> {
-    /// At this index in `pieces`, counting from 0. Past the end means last.
+    /// At this index in its list, counting from 0. Past the end means last.
     At(usize),
     Before(&'a str),
     After(&'a str),
 }
 
-/// Returns the manifest text with `file` moved to `place` in `pieces`. Comments move with the
+/// Returns the manifest text with `file` moved to `place` in its list. Comments move with the
 /// entry they're beside or above. The text comes back unchanged if the order wouldn't change.
 pub fn reordered(text: &str, file: &str, place: Place) -> Result<String, String> {
     let mut doc: DocumentMut = text
         .parse()
         .map_err(|e: toml_edit::TomlError| e.message().to_string())?;
-    let unlisted = |name: &str| format!("`{name}` is not listed under `pieces`");
+    let key = part_in(&doc, file).unwrap_or_default().key();
+    let unlisted = |name: &str| format!("`{name}` is not listed under `{key}`");
     let arr = doc
-        .get_mut("pieces")
+        .get_mut(key)
         .and_then(Item::as_array_mut)
         .ok_or_else(|| unlisted(file))?;
     let index_of = |arr: &Array, name: &str| {
@@ -619,22 +709,27 @@ pub fn reordered(text: &str, file: &str, place: Place) -> Result<String, String>
     Ok(doc.to_string())
 }
 
-/// Returns the manifest text with `file` listed in `pieces` at `place`. Comments and layout are
-/// kept.
-pub fn with_piece(text: &str, file: &str, place: Place) -> Result<String, String> {
+/// Returns the manifest text with `file` listed at `place`, in the same list as the piece
+/// that names, or else in `part`'s. Comments and layout are kept.
+pub fn with_piece(text: &str, file: &str, place: Place, part: Part) -> Result<String, String> {
     let mut doc: DocumentMut = text
         .parse()
         .map_err(|e: toml_edit::TomlError| e.message().to_string())?;
-    let item = &mut doc["pieces"];
+    if let Some(part) = part_in(&doc, file) {
+        return Err(format!("`{file}` is already listed under `{}`", part.key()));
+    }
+    let part = match place {
+        Place::Before(other) | Place::After(other) => part_in(&doc, other).unwrap_or(part),
+        Place::At(_) => part,
+    };
+    let key = part.key();
+    let item = &mut doc[key];
     if item.is_none() {
         *item = value(Array::new());
     }
     let arr = item
         .as_array_mut()
-        .ok_or_else(|| "`pieces` must be a list of filenames".to_string())?;
-    if arr.iter().any(|v| v.as_str() == Some(file)) {
-        return Err(format!("`{file}` is already listed under `pieces`"));
-    }
+        .ok_or_else(|| format!("`{key}` must be a list of filenames"))?;
 
     let trailing = arr.trailing().as_str().unwrap_or("").to_string();
     let multiline = arr.is_empty()
@@ -678,13 +773,13 @@ pub fn with_piece(text: &str, file: &str, place: Place) -> Result<String, String
     reordered(&doc.to_string(), file, place)
 }
 
-/// Returns the manifest text with every `old` entry in `pieces` and `exclude` renamed to `new`.
+/// Returns the manifest text with every `old` entry renamed to `new`.
 /// Comments and layout are kept.
 pub fn renamed(text: &str, old: &str, new: &str) -> Result<String, String> {
     let mut doc: DocumentMut = text
         .parse()
         .map_err(|e: toml_edit::TomlError| e.message().to_string())?;
-    for key in ["pieces", "exclude"] {
+    for key in LISTS {
         if let Some(arr) = doc.get_mut(key).and_then(Item::as_array_mut) {
             for v in arr.iter_mut() {
                 if v.as_str() == Some(old) {
@@ -751,6 +846,44 @@ doctype = "book"
             m.attributes,
             expected.map(|(n, v)| (n.to_string(), v.to_string()))
         );
+    }
+
+    #[test]
+    fn front_and_back_matter_are_lists_of_their_own() {
+        let src =
+            "front_matter = [\"ded.adoc\"]\npieces = [\"a.adoc\"]\n\n[front]\ntitle = \"T\"\n";
+        let m = Manifest::parse(src, "x").unwrap();
+        assert_eq!(m.files().collect::<Vec<_>>(), ["ded.adoc", "a.adoc"]);
+        assert_eq!(m.part_of("ded.adoc"), Some(Part::Front));
+
+        // A new list goes above the tables, and a neighbor says which list is meant.
+        let out = with_piece(src, "ack.adoc", Place::At(usize::MAX), Part::Back).unwrap();
+        let out = with_piece(&out, "epi.adoc", Place::After("ded.adoc"), Part::Body).unwrap();
+        let m = Manifest::parse(&out, "x").unwrap();
+        assert_eq!(m.front_matter, ["ded.adoc", "epi.adoc"]);
+        assert_eq!(m.pieces, ["a.adoc"]);
+        assert_eq!(m.back_matter, ["ack.adoc"]);
+        assert!(with_piece(&out, "epi.adoc", Place::At(0), Part::Body).is_err());
+
+        // The rest find a piece wherever it is, and stay in its list.
+        let moved = reordered(&out, "epi.adoc", Place::At(0)).unwrap();
+        let moved = renamed(&moved, "ded.adoc", "for.adoc").unwrap();
+        let moved = with_excluded(&moved, "for.adoc", true).unwrap();
+        let m = Manifest::parse(&moved, "x").unwrap();
+        assert_eq!(m.front_matter, ["epi.adoc", "for.adoc"]);
+        assert!(m.is_excluded("for.adoc"));
+        assert!(reordered(&moved, "epi.adoc", Place::After("a.adoc")).is_err());
+        let gone = without_piece(&moved, "for.adoc").unwrap();
+        let m = Manifest::parse(&gone, "x").unwrap();
+        assert_eq!(m.front_matter, ["epi.adoc"]);
+        assert!(m.exclude.is_empty());
+    }
+
+    #[test]
+    fn front_matter_under_a_table_is_an_error() {
+        let src = "pieces = []\n[front]\ntitle = \"T\"\nfront_matter = [\"ded.adoc\"]\n";
+        let error = Manifest::parse(src, "x").unwrap_err().to_string();
+        assert!(error.contains("above the first [table]"), "{error}");
     }
 
     #[test]
@@ -866,28 +999,34 @@ doctype = "book"
     fn adding_follows_the_list_layout() {
         let last = Place::At(usize::MAX);
         assert_eq!(
-            with_piece(COMMENTED, "d", last).unwrap(),
+            with_piece(COMMENTED, "d", last, Part::Body).unwrap(),
             COMMENTED.replace("  # more to come", "  \"d\",\n  # more to come")
         );
         assert_eq!(
-            with_piece("pieces = [\n  \"a\" # end\n]\n", "b", last).unwrap(),
+            with_piece("pieces = [\n  \"a\" # end\n]\n", "b", last, Part::Body).unwrap(),
             "pieces = [\n  \"a\", # end\n  \"b\",\n]\n"
         );
         assert_eq!(
-            with_piece("pieces = [\"a\"]\n", "b", Place::Before("a")).unwrap(),
+            with_piece("pieces = [\"a\"]\n", "b", Place::Before("a"), Part::Body).unwrap(),
             "pieces = [\"b\", \"a\"]\n"
         );
         for empty in ["pieces = []\n", "pieces = [\n]\n"] {
             assert_eq!(
-                with_piece(empty, "a", last).unwrap(),
+                with_piece(empty, "a", last, Part::Body).unwrap(),
                 "pieces = [\n  \"a\",\n]\n"
             );
         }
-        let out = with_piece("type = \"novel\"\n\n[front]\ntitle = \"T\"\n", "a", last).unwrap();
+        let out = with_piece(
+            "type = \"novel\"\n\n[front]\ntitle = \"T\"\n",
+            "a",
+            last,
+            Part::Body,
+        )
+        .unwrap();
         let m = Manifest::parse(&out, "x").unwrap();
         assert_eq!(m.pieces, ["a"]);
         assert_eq!(m.title.as_deref(), Some("T"));
-        assert!(with_piece("pieces = [\"a\"]\n", "a", last).is_err());
+        assert!(with_piece("pieces = [\"a\"]\n", "a", last, Part::Body).is_err());
     }
 
     #[test]

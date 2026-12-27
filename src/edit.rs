@@ -124,15 +124,14 @@ pub fn reorder(
     Ok(outcome)
 }
 
-/// Takes piece `index` out of the manifest (`pieces` and `exclude`). The piece's file is never
+/// Takes piece `index` out of the manifest. The piece's file is never
 /// touched.
 pub fn remove_piece(project: &mut Project, index: usize) -> Result<WriteOutcome, WriteError> {
     let file = project.pieces[index].file.clone();
     let path = manifest_path(&project.root);
     let outcome = update_file(&project.root, &path, |src| without_piece(src, &file))?;
     project.pieces.retain(|p| p.file != file);
-    project.manifest.pieces.retain(|p| *p != file);
-    project.manifest.exclude.retain(|e| *e != file);
+    project.manifest.forget(&file);
     Ok(outcome)
 }
 

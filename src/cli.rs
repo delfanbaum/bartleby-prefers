@@ -18,7 +18,7 @@ use crate::editor;
 use crate::format::MetaKey;
 use crate::history::{self, History};
 use crate::init;
-use crate::manifest::{Manifest, Place, manifest_names, manifest_path};
+use crate::manifest::{Manifest, Part, Place, manifest_names, manifest_path};
 use crate::notes::{self, Note};
 use crate::progress;
 use crate::project::{Project, Rollup};
@@ -139,6 +139,9 @@ pub enum Command {
     },
     /// List the pieces in the current project
     List {
+        /// List the front and back matter too (--json always does)
+        #[arg(short, long)]
+        all: bool,
         /// Print machine-readable JSON
         #[arg(long)]
         json: bool,
@@ -226,6 +229,12 @@ pub enum Command {
         /// Put it after this piece
         #[arg(long, value_name = "PIECE")]
         after: Option<String>,
+        /// List it as front matter
+        #[arg(long, conflicts_with_all = ["before", "after", "back"])]
+        front: bool,
+        /// List it as back matter
+        #[arg(long, conflicts_with_all = ["before", "after"])]
+        back: bool,
     },
     /// Move a piece to another place in the project's order
     #[command(group(clap::ArgGroup::new("place").required(true).args(["to", "before", "after"])))]
@@ -280,9 +289,12 @@ pub enum Command {
         /// Output folder (default: the manifest's [build] output, else build/)
         #[arg(short, long, value_name = "DIR")]
         output: Option<PathBuf>,
-        /// Leave out the title and author header (document attributes still apply)
+        /// Leave out the title, author and front matter (document attributes still apply)
         #[arg(long)]
         no_front: bool,
+        /// Leave out the back matter
+        #[arg(long)]
+        no_back: bool,
         /// Build excluded pieces too
         #[arg(long)]
         include_excluded: bool,
@@ -298,6 +310,9 @@ pub enum Command {
         /// Print the outline as machine-readable JSON instead of writing a document
         #[arg(long, conflicts_with_all = ["format", "output"])]
         json: bool,
+        /// Take in the front and back matter
+        #[arg(short, long)]
+        all: bool,
     },
     /// Set a piece's status, description or target
     Set {
@@ -384,7 +399,9 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
             Location::Workspace(root) => workspace_status(&mut out, root, *json),
             Location::Project(root) => project_status(&mut out, &load(root)?, *json),
         },
-        Command::List { json } => list(&mut out, &load(&project_root(&location)?)?, *json),
+        Command::List { all, json } => {
+            list(&mut out, &load(&project_root(&location)?)?, *all, *json)
+        }
         Command::Diff { pieces, json } => {
             let project = load(&project_root(&location)?)?;
             let selected = pieces
@@ -453,14 +470,21 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
             to,
             before,
             after,
+            front,
+            back,
         } => {
             let mut project = load(&project_root(&location)?)?;
+            let part = match (front, back) {
+                (true, _) => Part::Front,
+                (_, true) => Part::Back,
+                _ => Part::Body,
+            };
             // Adding one past the end is the same as not saying where.
-            let count = project.pieces.len() + 1;
+            let count = project.range(part).len() + 1;
             let other = neighbor(&project, &start, before, after)?;
             let place =
                 place(*to, &other, before.is_some(), count)?.unwrap_or(Place::At(count - 1));
-            let done = add::add(&mut project, file, title.as_deref(), place, &start)?;
+            let done = add::add(&mut project, file, title.as_deref(), place, part, &start)?;
             if let Some(warning) = &done.warning {
                 warn_line!("warning: progress not recorded: {warning}");
             }
@@ -470,17 +494,12 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
                 warn_line!("{}", edit::describe(&done.outcome, "list of pieces"));
                 std::process::exit(3);
             }
-            let number = project
-                .pieces
-                .iter()
-                .position(|p| p.file == done.file)
-                .map_or(0, |i| i + 1);
             let verb = if done.created { "Created" } else { "Added" };
             writeln!(
                 out,
-                "{verb} {}: number {number} of {}",
+                "{verb} {}: {}",
                 done.file,
-                project.pieces.len()
+                position(&project, &done.file)
             )?;
             Ok(())
         }
@@ -526,6 +545,7 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
             format,
             output,
             no_front,
+            no_back,
             include_excluded,
         } => {
             let project = load(&project_root(&location)?)?;
@@ -534,6 +554,7 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
                 pieces,
                 cwd: &start,
                 no_front: *no_front,
+                no_back: *no_back,
                 include_excluded: *include_excluded,
                 config,
             };
@@ -543,13 +564,14 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
             format,
             output,
             json,
+            all,
         } => {
             let project = load(&project_root(&location)?)?;
             if *json {
-                return print_json(&mut out, &build::outline_report(&project));
+                return print_json(&mut out, &build::outline_report(&project, *all));
             }
             let config = resolve_config(&project, *format, output);
-            report_build(&mut out, &project, build::outline(&project, &config)?)
+            report_build(&mut out, &project, build::outline(&project, &config, *all)?)
         }
         Command::Set {
             piece,
@@ -1193,7 +1215,7 @@ struct ListReport<'a> {
     rollup: Rollup,
 }
 
-fn list(out: &mut impl Write, project: &Project, json: bool) -> Result<()> {
+fn list(out: &mut impl Write, project: &Project, all: bool, json: bool) -> Result<()> {
     if json {
         return print_json(
             out,
@@ -1204,7 +1226,14 @@ fn list(out: &mut impl Write, project: &Project, json: bool) -> Result<()> {
         );
     }
     // The notes column only appears once there is something to put in it.
-    let noted = project.pieces.iter().any(|p| p.next_note.is_some());
+    let shown = if all {
+        0..project.pieces.len()
+    } else {
+        project.range(Part::Body)
+    };
+    let noted = project.pieces[shown.clone()]
+        .iter()
+        .any(|p| p.next_note.is_some());
     let mut rows = vec![vec![
         "#".to_string(),
         "file".into(),
@@ -1216,12 +1245,8 @@ fn list(out: &mut impl Write, project: &Project, json: bool) -> Result<()> {
     if noted {
         rows[0].push("next".into());
     }
-    for (i, p) in project.pieces.iter().enumerate() {
-        let num = if p.excluded {
-            "x".to_string()
-        } else {
-            (i + 1).to_string()
-        };
+    for i in shown {
+        let p = &project.pieces[i];
         let status = match &p.unknown_status {
             Some(raw) => format!("{raw}?"),
             None => p.status.clone(),
@@ -1231,7 +1256,7 @@ fn list(out: &mut impl Write, project: &Project, json: bool) -> Result<()> {
             None => "!".into(),
         };
         rows.push(vec![
-            num,
+            project.number(i),
             p.file.clone(),
             p.title.clone(),
             status,
@@ -1295,6 +1320,7 @@ fn word_diff(
             State::Excluded => "(excluded)",
             State::NewlyExcluded => "(newly excluded)",
             State::NewlyIncluded => "(newly included)",
+            State::Matter => "(front or back matter)",
         };
         rows.push(vec![
             p.file.clone(),
@@ -1322,6 +1348,21 @@ fn word_diff(
         report::signed(report.change)
     )?;
     Ok(())
+}
+
+/// `number 2 of 5`, or `number 1 of 2 in the front matter`.
+fn position(project: &Project, file: &str) -> String {
+    let Some(index) = project.pieces.iter().position(|p| p.file == file) else {
+        return "not listed".to_string();
+    };
+    let part = project.pieces[index].part;
+    let place = match part {
+        Part::Front => " in the front matter",
+        Part::Body => "",
+        Part::Back => " in the back matter",
+    };
+    let count = project.range(part).len();
+    format!("number {} of {count}{place}", project.place(index) + 1)
 }
 
 /// The piece `--before` or `--after` names.
@@ -1372,26 +1413,18 @@ fn reorder(
     let index = project.find_piece(piece, cwd).map_err(anyhow::Error::msg)?;
     let file = project.pieces[index].file.clone();
     let other = neighbor(project, cwd, before, after)?;
-    let Some(place) = place(to, &other, before.is_some(), project.pieces.len())? else {
+    let count = project.range(project.pieces[index].part).len();
+    let Some(place) = place(to, &other, before.is_some(), count)? else {
         bail!("say where: --to, --before or --after");
     };
     let outcome = edit::reorder(project, index, place)?;
-    let number = project
-        .pieces
-        .iter()
-        .position(|p| p.file == file)
-        .map_or(0, |i| i + 1);
     match outcome {
         WriteOutcome::SideFile { .. } => {
             warn_line!("{}", edit::describe(&outcome, "order"));
             std::process::exit(3);
         }
         WriteOutcome::Unchanged(_) => writeln!(out, "{file} is already there")?,
-        WriteOutcome::Written(_) => writeln!(
-            out,
-            "{file} is now number {number} of {}",
-            project.pieces.len()
-        )?,
+        WriteOutcome::Written(_) => writeln!(out, "{file} is now {}", position(project, &file))?,
     }
     Ok(())
 }

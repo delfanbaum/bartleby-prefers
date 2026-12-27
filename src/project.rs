@@ -1,13 +1,14 @@
 //! Projects, pieces and their rollups.
 
 use std::collections::HashSet;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
 use crate::diff::normalize;
 use crate::format::{self, Format};
-use crate::manifest::{Manifest, manifest_path};
+use crate::manifest::{Manifest, Part, manifest_path};
 use crate::notes::{self, Note};
 use crate::status::Statuses;
 
@@ -79,12 +80,21 @@ pub struct Piece {
     /// `None` when the piece could not be read or parsed (see `problems`).
     pub words: Option<usize>,
     pub excluded: bool,
+    /// Whether it's front matter, back matter or, like most, neither.
+    pub part: Part,
     /// The files this piece pulls in that aren't listed as pieces themselves, relative to the
     /// project root, in the order they come.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub includes: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub problems: Vec<Problem>,
+}
+
+impl Piece {
+    /// Whether its words count toward the project's.
+    pub fn counted(&self) -> bool {
+        !self.excluded && self.part == Part::Body
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -95,6 +105,7 @@ pub struct Project {
     #[serde(rename = "type")]
     pub kind: Option<String>,
     pub target: Option<u64>,
+    /// The front matter, the pieces proper, then the back matter.
     pub pieces: Vec<Piece>,
     #[serde(skip)]
     pub manifest: Manifest,
@@ -127,11 +138,15 @@ impl Serialize for Tally {
     }
 }
 
-/// Counts over a project's included pieces. Excluded pieces are never counted.
+/// Counts over a project's included pieces. Excluded pieces and front and back matter are never
+/// counted.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Rollup {
     pub pieces: usize,
     pub excluded: usize,
+    /// How many files are listed as front and back matter.
+    pub front: usize,
+    pub back: usize,
     pub by_status: Tally,
     pub words: usize,
     /// Words by status.
@@ -153,12 +168,13 @@ impl Project {
     pub fn load(root: &Path) -> Result<Project, ProjectError> {
         let manifest = Manifest::load(&manifest_path(root))?;
         let fmt = format::by_name(manifest.format.as_deref()).map_err(ProjectError::Format)?;
-        let pieces: Vec<Piece> = manifest
-            .pieces
-            .iter()
-            .map(|file| {
+        let pieces: Vec<Piece> = Part::ALL
+            .into_iter()
+            .flat_map(|part| manifest.part(part).iter().map(move |file| (part, file)))
+            .map(|(part, file)| {
                 let excluded = manifest.is_excluded(file);
-                load_piece(root, file, excluded, fmt, &manifest.statuses)
+                let piece = load_piece(root, file, excluded, fmt, &manifest.statuses);
+                Piece { part, ..piece }
             })
             .collect();
         let title = manifest.title.clone().unwrap_or_else(|| folder_name(root));
@@ -181,13 +197,38 @@ impl Project {
         format::by_name(self.manifest.format.as_deref()).expect("format checked at load")
     }
 
+    /// Where in `pieces` those of `part` are.
+    pub fn range(&self, part: Part) -> Range<usize> {
+        let start = self.pieces.iter().take_while(|p| p.part < part).count();
+        let len = self.pieces.iter().filter(|p| p.part == part).count();
+        start..start + len
+    }
+
+    /// The place of piece `index` in its own list, from 0.
+    pub fn place(&self, index: usize) -> usize {
+        index - self.range(self.pieces[index].part).start
+    }
+
+    /// The number piece `index` is shown with: `3`, `f1` or `b1` in the front or back matter,
+    /// and `x` for one that's excluded.
+    pub fn number(&self, index: usize) -> String {
+        let piece = &self.pieces[index];
+        if piece.excluded {
+            "x".to_string()
+        } else {
+            part_number(piece.part, self.place(index) + 1)
+        }
+    }
+
     pub fn rollup(&self) -> Rollup {
         let mut r = Rollup {
             by_status: Tally::new(&self.manifest.statuses),
             words_by_status: Tally::new(&self.manifest.statuses),
             ..Rollup::default()
         };
-        for p in &self.pieces {
+        r.front = self.range(Part::Front).len();
+        r.back = self.range(Part::Back).len();
+        for p in &self.pieces[self.range(Part::Body)] {
             if p.excluded {
                 r.excluded += 1;
                 continue;
@@ -240,16 +281,28 @@ impl Project {
     pub fn reload_piece(&mut self, index: usize) {
         let fmt = self.format();
         let old = &self.pieces[index];
-        let mut piece = load_piece(
-            &self.root,
-            &old.file.clone(),
-            old.excluded,
-            fmt,
-            &self.manifest.statuses,
-        );
+        let mut piece = Piece {
+            part: old.part,
+            ..load_piece(
+                &self.root,
+                &old.file,
+                old.excluded,
+                fmt,
+                &self.manifest.statuses,
+            )
+        };
         notes::attach_next_notes(self, std::slice::from_mut(&mut piece));
         attach_includes(self, std::slice::from_mut(&mut piece));
         self.pieces[index] = piece;
+    }
+}
+
+/// `3`, or `f3` and `b3` for front and back matter.
+pub fn part_number(part: Part, n: usize) -> String {
+    match part {
+        Part::Front => format!("f{n}"),
+        Part::Body => n.to_string(),
+        Part::Back => format!("b{n}"),
     }
 }
 
@@ -261,8 +314,7 @@ fn attach_includes(project: &Project, pieces: &mut [Piece]) {
     };
     let listed: HashSet<PathBuf> = project
         .manifest
-        .pieces
-        .iter()
+        .files()
         .filter_map(|file| normalize(&root.join(file)))
         .collect();
     for piece in pieces {
@@ -342,6 +394,7 @@ fn read_piece(
         notes: vec![],
         words: None,
         excluded,
+        part: Part::default(),
         includes: vec![],
         problems: vec![],
     };

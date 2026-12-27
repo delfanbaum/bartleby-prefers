@@ -10,7 +10,8 @@ use serde::Serialize;
 
 use crate::config::ResolvedBuild;
 use crate::format::{BuildFront, OutlineRow, Rendered};
-use crate::project::Project;
+use crate::manifest::Part;
+use crate::project::{Project, part_number};
 use crate::write;
 
 /// What to build.
@@ -20,8 +21,11 @@ pub struct BuildRequest<'a> {
     pub pieces: &'a [String],
     /// Where relative piece names are resolved from.
     pub cwd: &'a Path,
-    /// Leave out the title and author header. Document attributes still apply.
+    /// Leave out the title and author header, and the front matter unless it's asked for by
+    /// name. Document attributes still apply.
     pub no_front: bool,
+    /// Leave out the back matter, unless it's asked for by name.
+    pub no_back: bool,
     /// Build excluded pieces too.
     pub include_excluded: bool,
     pub config: ResolvedBuild,
@@ -105,7 +109,9 @@ pub struct Outline<'a> {
 
 #[derive(Debug, Serialize)]
 pub struct OutlinePiece<'a> {
+    /// Its number among the pieces of its part.
     pub number: usize,
+    pub part: Part,
     pub file: &'a str,
     pub title: &'a str,
     pub description: Option<&'a str>,
@@ -113,10 +119,16 @@ pub struct OutlinePiece<'a> {
     pub words: Option<usize>,
 }
 
-pub fn outline_report(project: &Project) -> Outline<'_> {
-    let included = project.pieces.iter().filter(|p| !p.excluded);
-    let pieces = included.enumerate().map(|(n, piece)| OutlinePiece {
+/// With `all`, the outline takes in the front and back matter.
+pub fn outline_report(project: &Project, all: bool) -> Outline<'_> {
+    let parts = Part::ALL.into_iter().filter(|p| all || *p == Part::Body);
+    let pieces = parts.flat_map(|part| {
+        let pieces = project.pieces[project.range(part)].iter();
+        pieces.filter(|p| !p.excluded).enumerate()
+    });
+    let pieces = pieces.map(|(n, piece)| OutlinePiece {
         number: n + 1,
+        part: piece.part,
         file: &piece.file,
         title: &piece.title,
         description: piece.description.as_deref(),
@@ -130,14 +142,14 @@ pub fn outline_report(project: &Project) -> Outline<'_> {
 }
 
 /// Writes a document listing each included piece's title, description, status and word count.
-pub fn outline(project: &Project, config: &ResolvedBuild) -> Result<BuildOutput> {
-    let report = outline_report(project);
+pub fn outline(project: &Project, config: &ResolvedBuild, all: bool) -> Result<BuildOutput> {
+    let report = outline_report(project, all);
     let rows: Vec<OutlineRow> = report
         .pieces
         .iter()
         .map(|piece| {
             [
-                piece.number.to_string(),
+                part_number(piece.part, piece.number),
                 piece.title.to_string(),
                 piece.description.unwrap_or_default().to_string(),
                 piece.status.to_string(),
@@ -171,6 +183,11 @@ fn select(project: &Project, request: &BuildRequest) -> Result<Vec<usize>> {
                 .iter()
                 .enumerate()
                 .filter(|(_, p)| request.include_excluded || !p.excluded)
+                .filter(|(_, p)| match p.part {
+                    Part::Front => !request.no_front,
+                    Part::Body => true,
+                    Part::Back => !request.no_back,
+                })
                 .map(|(i, _)| i),
         );
     } else {

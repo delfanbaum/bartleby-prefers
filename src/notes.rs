@@ -13,6 +13,7 @@ use serde::Serialize;
 
 use crate::diff::normalize;
 use crate::history;
+use crate::manifest::Manifest;
 use crate::progress::as_optional_text;
 use crate::project::{Piece, Project};
 use crate::write::{WriteOutcome, update_file};
@@ -88,7 +89,7 @@ pub struct Report {
 /// a source file, so a stale reference stays visible.
 fn split_piece(project: &Project, text: &str) -> (Option<String>, String) {
     if let Some((name, rest)) = text.split_once(": ") {
-        if let Some(file) = entry_named(&project.manifest.pieces, name) {
+        if let Some(file) = entry_named(&project.manifest, name) {
             return (Some(file.to_string()), rest.trim().to_string());
         }
         let is_source = Path::new(name)
@@ -102,12 +103,12 @@ fn split_piece(project: &Project, text: &str) -> (Option<String>, String) {
 }
 
 /// The manifest entry `name` refers to: the entry itself, or the only one with that file name.
-fn entry_named<'a>(pieces: &'a [String], name: &str) -> Option<&'a str> {
-    if let Some(entry) = pieces.iter().find(|p| *p == name) {
+fn entry_named<'a>(manifest: &'a Manifest, name: &str) -> Option<&'a str> {
+    if let Some(entry) = manifest.files().find(|p| *p == name) {
         return Some(entry);
     }
-    let mut named = pieces
-        .iter()
+    let mut named = manifest
+        .files()
         .filter(|p| Path::new(p).file_name().is_some_and(|f| f == name));
     match (named.next(), named.next()) {
         (Some(only), None) => Some(only),
@@ -137,7 +138,7 @@ pub fn retarget_todos(project: &Project, text: &str, old: &str, new: &str) -> St
             };
             let (head, tail) = line.split_at(indent + at + before.len());
             match tail.trim_start().split_once(": ") {
-                Some((name, rest)) if entry_named(&project.manifest.pieces, name) == Some(old) => {
+                Some((name, rest)) if entry_named(&project.manifest, name) == Some(old) => {
                     format!("{head}{new}: {rest}")
                 }
                 _ => line.to_string(),

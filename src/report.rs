@@ -189,10 +189,20 @@ pub fn status_breakdown(r: &Rollup) -> String {
 
 pub fn piece_count(r: &Rollup) -> String {
     let base = format!("{} piece{}", r.pieces, if r.pieces == 1 { "" } else { "s" });
-    if r.excluded > 0 {
-        format!("{base} (+{} excluded)", r.excluded)
-    } else {
+    let others = [
+        (r.excluded, "excluded"),
+        (r.front, "front"),
+        (r.back, "back"),
+    ];
+    let others: Vec<String> = others
+        .iter()
+        .filter(|(n, _)| *n > 0)
+        .map(|(n, what)| format!("+{n} {what}"))
+        .collect();
+    if others.is_empty() {
         base
+    } else {
+        format!("{base} ({})", others.join(", "))
     }
 }
 
