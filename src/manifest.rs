@@ -43,8 +43,8 @@ pub fn manifest_path(dir: &Path) -> PathBuf {
         .unwrap_or_else(|| dir.join(&manifest_names()[0]))
 }
 
-/// The project types that are built as books: all but `generic`.
-const BOOK_TYPES: [&str; 4] = ["novel", "story collection", "essay collection", "chapbook"];
+/// The project types that are built as books. A chapbook is too short to be one.
+const BOOK_TYPES: [&str; 3] = ["novel", "story collection", "essay collection"];
 
 /// Which of the manifest's lists a piece is in.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -863,7 +863,7 @@ doctype = "book"
     }
 
     #[test]
-    fn every_type_but_generic_is_a_book_unless_it_says_otherwise() {
+    fn novels_and_collections_are_books_unless_they_say_otherwise() {
         let doctype = |src: &str| {
             let attributes = Manifest::parse(src, "x").unwrap().build_attributes();
             let mut found = attributes
@@ -876,7 +876,7 @@ doctype = "book"
         let own =
             |value: &str| format!("type = \"novel\"\n[front.attributes]\ndoctype = {value}\n");
         for kind in crate::init::TYPES {
-            let expected = (kind != "generic").then_some("doctype=book");
+            let expected = (!["chapbook", "generic"].contains(&kind)).then_some("doctype=book");
             let found = doctype(&format!("type = \"{kind}\"\n"));
             assert_eq!(found.as_deref(), expected, "{kind}");
         }
