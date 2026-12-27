@@ -113,12 +113,13 @@ dependencies = [
 
 [[package]]
 name = "asciidocr"
-version = "0.5.0"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "751f99067af999de0f626c78a3130b89acef4236368df3543db5ae7a15755f67"
+checksum = "65d26f504b0c6d430a523d10a251bec19f818725edcaa11f56bb5e169dd4e873"
 dependencies = [
  "anstyle",
  "docx-rs",
+ "html-escape",
  "image",
  "jiff",
  "log",
@@ -800,6 +801,12 @@ name = "hex"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
+
+[[package]]
+name = "html-escape"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d45ed4d99334da2a2f221504e8ffc8ad09baf2a452b154465a976bfde697b004"
 
 [[package]]
 name = "ident_case"
