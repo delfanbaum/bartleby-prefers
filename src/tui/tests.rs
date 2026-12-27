@@ -209,11 +209,12 @@ fn help_opens_and_any_key_closes_it() {
 fn v_toggles_cards_which_move_in_a_grid() {
     let f = Fixture::new();
     let mut app = f.project();
-    keys(&mut app, "v");
-    // Three across.
+    // Cards come first, three across.
     let shown = screen(&mut app, 100, 32);
     assert!(shown.contains("╔ 1  Arrival"), "{shown}");
     assert!(shown.contains("┌ 2  The House"), "{shown}");
+    assert!(shown.contains("status: drafting"), "{shown}");
+    assert!(shown.contains("excluded · status: drafting"), "{shown}");
     let selected = |app: &App| app.project.as_ref().unwrap().state.selected();
     keys(&mut app, "l");
     assert_eq!(selected(&app), Some(1));
@@ -232,7 +233,6 @@ fn v_toggles_cards_which_move_in_a_grid() {
 fn cards_scroll_to_the_selected_one() {
     let f = Fixture::new();
     let mut app = f.project();
-    keys(&mut app, "v");
     let shown = screen(&mut app, 40, 24);
     assert!(!shown.contains("Acknowledgements"), "{shown}");
     keys(&mut app, "G");

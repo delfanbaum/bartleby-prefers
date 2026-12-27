@@ -25,7 +25,7 @@ use crate::project::{Project, Rollup};
 use crate::rename;
 use crate::report::{self, ProjectSummary, TreeRow};
 use crate::session::{self, Session};
-use crate::settings::{self, View};
+use crate::settings;
 use crate::warn_line;
 use crate::workspace::{self, Location};
 use crate::write::WriteOutcome;
@@ -616,7 +616,7 @@ fn show_config(out: &mut impl Write, location: &Location, create: bool) -> Resul
     }
     row(
         "view",
-        global.view.unwrap_or(View::Table).name().into(),
+        global.view.unwrap_or_default().name().into(),
         source(global.view.is_some()),
     );
     row(

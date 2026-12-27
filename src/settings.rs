@@ -18,9 +18,10 @@ use crate::status::Statuses;
 pub const EXAMPLE: &str = include_str!("../config.example.toml");
 
 /// How the TUI shows a project when it opens.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum View {
     Table,
+    #[default]
     Cards,
 }
 

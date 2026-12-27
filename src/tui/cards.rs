@@ -142,12 +142,13 @@ fn draw_card(
         frame.render_widget(wrapped(format!("next: {note}")), next);
     }
 
-    let status = if piece.excluded {
-        format!("excluded · {status}")
+    let label = if piece.excluded {
+        "excluded · status: "
     } else {
-        status
+        "status: "
     };
-    frame.render_widget(Paragraph::new(Span::styled(status, style)), state);
+    let line = Line::from(vec![Span::raw(label), Span::styled(status, style)]);
+    frame.render_widget(Paragraph::new(line), state);
     if let Some(week) = week {
         frame.render_widget(
             Paragraph::new(Line::from(report::signed(week)).right_aligned()),

@@ -205,8 +205,9 @@ take `--json`.
 ## The TUI
 
 In the TUI, `j`/`k` move, `enter` opens a project and `esc` goes back.
-The project view is a table, or a grid of cards with each piece's description and newest note;
-`v` switches between them. In cards, `h j k l` move around the grid. `?` lists the keys:
+The project view is a grid of cards with each piece's description and newest note, or a table;
+`v` switches between them, and `view = "table"` in your config starts with the table. In cards,
+`h j k l` move around the grid. `?` lists the keys:
 
 - `e` opens the piece in your editor. When you quit it, a dialog shows the words you added and
   takes a new status (`tab` or a number) and a "next time" note. `enter` saves and `esc` skips
@@ -537,7 +538,7 @@ a project's, which is `bart init`), commented, to
 start from (the same as [config.example.toml](config.example.toml)), and `bart config` shows each
 setting and where it comes from.
 
-It sets your editor, the format new projects start in, the TUI's starting view (table or cards),
+It sets your editor, the format new projects start in, the TUI's starting view (cards or table),
 the author for new projects, the statuses, build defaults, the names a project file can have,
 the notes file, the sketches and reference folders and the to-do marker. The command line wins
 over a project's own file, which wins over this one. A project can't set the editor, since that

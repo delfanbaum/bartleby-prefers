@@ -102,7 +102,7 @@ impl App {
         let mut app = App {
             workspace: None,
             project: None,
-            cards: settings::get().view == Some(View::Cards),
+            cards: settings::get().view.unwrap_or_default() == View::Cards,
             modal: None,
             screen: None,
             action: None,

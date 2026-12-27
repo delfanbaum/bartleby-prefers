@@ -11,8 +11,8 @@
 # Only this file can set it: a project can't choose what runs on your machine.
 # editor = "nvim"                # e.g. "emacs -nw", "emacsclient -t", "code --wait"
 
-# How the TUI shows a project when it opens: "table" or "cards".
-# view = "table"
+# How the TUI shows a project when it opens: "cards" or "table".
+# view = "cards"
 
 # The author `bart init` offers for a new project.
 # author = "A. Writer"           # e.g.
