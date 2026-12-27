@@ -2,16 +2,63 @@
 //! the pieces.
 
 use std::collections::{HashMap, HashSet};
+use std::fmt;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
+use jiff::civil::Date;
 use serde::Serialize;
 
 use crate::diff::normalize;
+use crate::history;
+use crate::progress::as_optional_text;
 use crate::project::{Piece, Project};
 use crate::write::{WriteOutcome, update_file};
+
+/// A "next time" note about a piece.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Note {
+    /// The day it was written, unless it was written by hand without one.
+    #[serde(
+        serialize_with = "as_optional_text",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub date: Option<Date>,
+    pub text: String,
+}
+
+impl Note {
+    /// Reads `[2026-12-27] text`. Brackets holding anything but a date are part of the text.
+    fn parse(entry: &str) -> Note {
+        let dated = entry
+            .strip_prefix('[')
+            .and_then(|rest| rest.split_once(']'))
+            .and_then(|(date, text)| Some((date.parse().ok()?, text)));
+        match dated {
+            Some((date, text)) => Note {
+                date: Some(date),
+                text: text.trim().to_string(),
+            },
+            None => Note::undated(entry.to_string()),
+        }
+    }
+
+    pub(crate) fn undated(text: String) -> Note {
+        Note { date: None, text }
+    }
+}
+
+/// As it is written in the notes file, after the piece's name.
+impl fmt::Display for Note {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        if let Some(date) = self.date {
+            write!(f, "[{date}] ")?;
+        }
+        f.write_str(&self.text)
+    }
+}
 
 /// A to-do from either place.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -110,9 +157,10 @@ pub(crate) fn attach_next_notes(project: &Project, pieces: &mut [Piece]) {
         let (Some(file), note) = split_piece(project, &entry.text) else {
             continue;
         };
+        let note = Note::parse(&note);
         if let Some(piece) = pieces.iter_mut().find(|p| p.file == file) {
+            piece.next_note = Some(note.text.clone());
             piece.notes.push(note);
-            piece.next_note = piece.notes.last().cloned();
         }
     }
 }
@@ -218,8 +266,12 @@ pub fn add_note(project: &Project, note: &str) -> Result<WriteOutcome> {
     change(project, |src| project.format().add_project_note(src, note))
 }
 
-/// Adds a "next time" note about `piece`, a manifest entry.
+/// Adds a "next time" note about `piece`, a manifest entry, with today's date.
 pub fn add_next_note(project: &Project, piece: &str, note: &str) -> Result<WriteOutcome> {
+    let note = Note {
+        date: Some(history::today()),
+        text: note.to_string(),
+    };
     change(project, |src| {
         project
             .format()
@@ -257,4 +309,25 @@ pub fn complete(project: &Project, number: usize) -> Result<(WriteOutcome, Strin
         Ok(format.complete_todo(src, todo.line))
     })?;
     Ok((outcome, text))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_note_starts_with_its_date_if_it_has_one() {
+        let dated = Note::parse("[2026-12-27] the [old] stairs");
+        assert_eq!(dated.date, Some(jiff::civil::date(2026, 12, 27)));
+        assert_eq!(dated.text, "the [old] stairs");
+        assert_eq!(dated.to_string(), "[2026-12-27] the [old] stairs");
+        for text in [
+            "the stairs",
+            "[maybe] the stairs",
+            "[2026-13-40] x",
+            "[2026-12-27",
+        ] {
+            assert_eq!(Note::parse(text), Note::undated(text.into()));
+        }
+    }
 }

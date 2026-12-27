@@ -19,7 +19,7 @@ use crate::format::MetaKey;
 use crate::history::{self, History};
 use crate::init;
 use crate::manifest::{Manifest, Place, manifest_names, manifest_path};
-use crate::notes;
+use crate::notes::{self, Note};
 use crate::progress;
 use crate::project::{Project, Rollup};
 use crate::rename;
@@ -1729,7 +1729,7 @@ fn show_notes(
 struct NoteReport<'a> {
     file: &'a str,
     /// Oldest first.
-    notes: &'a [String],
+    notes: &'a [Note],
 }
 
 fn note(

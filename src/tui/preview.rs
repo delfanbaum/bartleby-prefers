@@ -32,6 +32,8 @@ pub(crate) struct Preview {
     /// What is picked in the panel, among what it showed last time.
     pub selected: usize,
     pub list_scroll: usize,
+    /// Whether the panel shows every "next time" note, or only the newest.
+    pub older_notes: bool,
     pub(super) targets: Vec<Target>,
     /// The source before the place to bring to the top the next time the text is drawn.
     pub jump: Option<String>,
@@ -52,6 +54,7 @@ impl Preview {
         self.scroll = 0;
         self.selected = 0;
         self.list_scroll = 0;
+        self.older_notes = false;
         self.targets.clear();
     }
 }
@@ -139,6 +142,7 @@ impl App {
                         line: item.line,
                     });
                 }
+                Some(Target::OlderNotes) => view.older_notes = !view.older_notes,
                 Some(Target::Note) | None => {}
             },
             KeyCode::Char(' ') if view.focus_panel => {

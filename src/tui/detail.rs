@@ -9,7 +9,7 @@ use ratatui::widgets::Paragraph;
 use super::ProjectView;
 use super::notes_view::wrap;
 use super::preview::Preview;
-use crate::notes::{self, Item};
+use crate::notes::{self, Item, Note};
 use crate::report;
 
 /// Something in the panel that can be picked.
@@ -20,6 +20,8 @@ pub(super) enum Target {
     /// A file the piece includes, relative to the project root.
     Include(String),
     Note,
+    /// The line that shows or hides the older notes.
+    OlderNotes,
     Todo(Item),
 }
 
@@ -45,6 +47,14 @@ impl Panel {
         let wrapped = wrap(text, self.width.saturating_sub(1));
         self.lines
             .extend(wrapped.into_iter().map(|l| Line::from(format!(" {l}"))));
+    }
+
+    fn note(&mut self, note: &Note) {
+        let lines = wrap(&note.text, self.width.saturating_sub(3));
+        let lines = lines.into_iter().enumerate();
+        let lines = lines.map(|(n, l)| format!("{} {l}", if n == 0 { "-" } else { " " }));
+        let date = note.date.map(|date| format!("  {date}"));
+        self.item(Target::Note, lines.collect(), date.into_iter().collect());
     }
 
     /// Adds something to pick: `first` after the bar on its first line, and `rest` below,
@@ -119,15 +129,17 @@ fn build(pv: &ProjectView, index: usize, view: &Preview, width: usize) -> Panel 
         panel.item(Target::Include(file.clone()), lines, Vec::new());
     }
 
-    if !piece.notes.is_empty() {
+    if let Some((newest, older)) = piece.notes.split_last() {
         panel.heading("Next time".to_string());
-    }
-    // Newest first, so the current one is at the top.
-    for note in piece.notes.iter().rev() {
-        let lines = wrap(note, room.saturating_sub(2));
-        let lines = lines.into_iter().enumerate();
-        let lines = lines.map(|(n, l)| format!("{} {l}", if n == 0 { "-" } else { " " }));
-        panel.item(Target::Note, lines.collect(), Vec::new());
+        panel.note(newest);
+        if !older.is_empty() {
+            let arrow = if view.older_notes { "▾" } else { "▸" };
+            let line = format!("{arrow} {} older", older.len());
+            panel.item(Target::OlderNotes, Vec::new(), vec![line]);
+        }
+        if view.older_notes {
+            older.iter().rev().for_each(|note| panel.note(note));
+        }
     }
 
     let todos: Vec<Item> = notes::report(&pv.project)

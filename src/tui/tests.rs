@@ -126,7 +126,10 @@ fn editing_asks_for_a_status_and_a_note() {
     assert!(!piece.contains("read it"), "{piece}");
     let notes = f.read("_notes.adoc");
     assert!(
-        notes.ends_with("== Next time\n\n* 01-arrival.adoc: read it 2 times\n"),
+        notes.ends_with(&format!(
+            "== Next time\n\n* 01-arrival.adoc: [{}] read it 2 times\n",
+            crate::history::today()
+        )),
         "{notes}"
     );
 }
@@ -461,4 +464,44 @@ fn every_prompt_is_a_dialog() {
         press(&mut app, KeyCode::Esc);
         assert!(!screen(&mut app, 100, 24).contains(title));
     }
+}
+
+#[test]
+fn the_panel_shows_the_newest_note_and_the_older_ones_when_asked() {
+    let f = Fixture::new();
+    let piece = f.novel().join("01-arrival.adoc");
+    fs::write(&piece, "= Arrival\n").unwrap();
+    let notes = f.read("_notes.adoc")
+        + "\n== Next time\n\n* 01-arrival.adoc: by hand\n\
+           * 01-arrival.adoc: [2026-12-20] the quay\n* 01-arrival.adoc: [2026-12-21] the tide\n";
+    fs::write(f.novel().join("_notes.adoc"), notes).unwrap();
+    let mut app = f.project();
+    press(&mut app, KeyCode::Enter);
+    let shown = screen(&mut app, 100, 30);
+    for part in ["- the tide", "2026-12-21", "▸ 2 older"] {
+        assert!(shown.contains(part), "{part}: {shown}");
+    }
+    assert!(!shown.contains("the quay"), "{shown}");
+
+    let at = |app: &App| {
+        let Some(Screen::Preview(view)) = &app.screen else {
+            panic!("left the preview");
+        };
+        let mut targets = view.targets.iter();
+        targets.position(|t| matches!(t, detail::Target::OlderNotes))
+    };
+    for _ in 0..at(&app).expect("a line to pick") {
+        keys(&mut app, "j");
+    }
+    press(&mut app, KeyCode::Enter);
+    let shown = screen(&mut app, 100, 30);
+    let find = |text: &str| {
+        shown
+            .find(text)
+            .unwrap_or_else(|| panic!("{text}: {shown}"))
+    };
+    assert!(find("▾ 2 older") < find("- the quay"));
+    assert!(find("2026-12-20") < find("- by hand"));
+    press(&mut app, KeyCode::Enter);
+    assert!(!screen(&mut app, 100, 30).contains("the quay"));
 }

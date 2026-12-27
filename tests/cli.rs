@@ -1162,15 +1162,31 @@ fn notes_for_next_time_go_in_the_notes_file_and_leave_the_piece_alone() {
         .success();
     assert_eq!(fs::read_to_string(&piece).unwrap(), before);
     let notes = fs::read_to_string(f.novel().join("_notes.adoc")).unwrap();
-    assert!(notes.ends_with(
-        "== Next time\n\n* 01-arrival.adoc: date the letters\n* 01-arrival.adoc: then the boat\n"
-    ));
+    let today = bart::history::today().to_string();
+    assert!(
+        notes.ends_with(&format!(
+            "== Next time\n\n* 01-arrival.adoc: [{today}] date the letters\n\
+             * 01-arrival.adoc: [{today}] then the boat\n"
+        )),
+        "{notes}"
+    );
 
     let history = f.json(&f.novel(), &["note", "01-arrival.adoc"]);
     assert_eq!(
         history["notes"],
-        serde_json::json!(["an old one", "date the letters", "then the boat"])
+        serde_json::json!([
+            { "text": "an old one" },
+            { "date": today, "text": "date the letters" },
+            { "date": today, "text": "then the boat" },
+        ])
     );
+    f.bart(&f.novel())
+        .args(["note", "01-arrival.adoc"])
+        .assert()
+        .success()
+        .stdout(format!(
+            "- an old one\n- [{today}] date the letters\n- [{today}] then the boat\n"
+        ));
     let list = f.json(&f.novel(), &["list"]);
     assert_eq!(list["pieces"][0]["next_note"], "then the boat");
 
@@ -1200,7 +1216,10 @@ fn note_writes_a_side_file_when_the_notes_file_is_open() {
         .code(3);
     assert_eq!(fs::read_to_string(&notes).unwrap(), before);
     let side = fs::read_to_string(f.novel().join("_notes.bart.swap.adoc")).unwrap();
-    assert!(side.ends_with("* 01-arrival.adoc: later\n"));
+    assert!(side.ends_with(&format!(
+        "* 01-arrival.adoc: [{}] later\n",
+        bart::history::today()
+    )));
 }
 
 #[test]
@@ -1764,7 +1783,13 @@ fn a_project_and_the_global_config_can_rename_things() {
         .success()
         .stdout(predicate::str::contains("journal.adoc"));
     let journal = fs::read_to_string(f.novel().join("journal.adoc")).unwrap();
-    assert!(journal.contains("* 04-tide.adoc: high water"), "{journal}");
+    assert!(
+        journal.contains(&format!(
+            "* 04-tide.adoc: [{}] high water",
+            bart::history::today()
+        )),
+        "{journal}"
+    );
     f.bart(&f.novel())
         .arg("todo")
         .assert()
@@ -1935,10 +1960,14 @@ fn a_markdown_folder_can_be_adopted_and_worked_in() {
         f.bart(&dir).args(args).assert().success();
     }
     let notes = fs::read_to_string(dir.join("_notes.md")).unwrap();
+    let next = format!(
+        "## Next time\n\n- 01.md: [{}] start at the door",
+        bart::history::today()
+    );
     for part in [
         "## Notes\n\nA second thought\n",
         "- [x] 03-ebb.md: check the tide",
-        "## Next time\n\n- 01.md: start at the door",
+        &next,
     ] {
         assert!(notes.contains(part), "{notes}");
     }

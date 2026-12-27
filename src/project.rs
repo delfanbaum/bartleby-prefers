@@ -8,7 +8,7 @@ use serde::Serialize;
 use crate::diff::normalize;
 use crate::format::{self, Format};
 use crate::manifest::{Manifest, manifest_path};
-use crate::notes;
+use crate::notes::{self, Note};
 use crate::status::Statuses;
 
 /// What kind of thing went wrong with a piece. `check` reports these by kind.
@@ -75,7 +75,7 @@ pub struct Piece {
     pub next_note: Option<String>,
     /// Every "next time" note, oldest first.
     #[serde(skip)]
-    pub notes: Vec<String>,
+    pub notes: Vec<Note>,
     /// `None` when the piece could not be read or parsed (see `problems`).
     pub words: Option<usize>,
     pub excluded: bool,
@@ -363,8 +363,8 @@ fn read_piece(
         }
     };
 
-    piece.notes = fmt.notes(&source);
-    piece.next_note = piece.notes.last().cloned();
+    piece.notes = fmt.notes(&source).into_iter().map(Note::undated).collect();
+    piece.next_note = piece.notes.last().map(|n| n.text.clone());
 
     let meta = fmt.read_metadata(&source);
     piece.description = meta.description.filter(|d| !d.is_empty());

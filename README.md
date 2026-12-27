@@ -215,11 +215,12 @@ The project view is a table, or a grid of cards with each piece's description an
   `ctrl-d`/`ctrl-u` half a page, as in Vim (in the notes view too). `#` shows source line
   numbers, `←`/`→` move between pieces and `esc` goes back.
 - `enter` opens the same preview with a panel of details on the left, and `i` shows or hides it.
-  The panel has the description, the piece's sections, its "next time" notes (newest first) and
-  its open to-dos. A section starts at each heading or scene break, and is numbered, with its
-  starting line and word count. Files the piece includes are split the same way and listed, so
-  `enter` opens one in your editor. `tab` moves between the panel and the text. In the panel,
-  `enter` jumps to a section or opens your editor at a to-do, and `space` ticks a to-do.
+  The panel has the description, the piece's sections, its newest "next time" note and its open
+  to-dos. `enter` on the line below the note shows the older ones. A section starts at each
+  heading or scene break, and is numbered, with its starting line and word count. Files the
+  piece includes are split the same way and listed, so `enter` opens one in your editor. `tab`
+  moves between the panel and the text. In the panel, `enter` jumps to a section or opens your
+  editor at a to-do, and `space` ticks a to-do.
 - `n` shows the notes and each piece's newest "next time" note beside the to-dos, including
   `TODO:` comments. `tab` switches sides, `space` ticks a to-do, `a` adds one, `o` adds a note,
   `enter` opens your editor at the item, `f` narrows to the selected piece and `d` shows done ones.
@@ -388,7 +389,7 @@ Anything, in any shape.
 
 == Next time
 
-* 02-the-house.adoc: the letters need a date
+* 02-the-house.adoc: [2026-12-27] the letters need a date
 ```
 
 ```markdown
@@ -405,7 +406,7 @@ Anything, in any shape.
 
 ## Next time
 
-- 02-the-house.md: the letters need a date
+- 02-the-house.md: [2026-12-27] the letters need a date
 ```
 
 To-dos are checklist items. One that starts with a piece's file name and `: ` is about that
@@ -429,10 +430,10 @@ you've dealt with it. `bart` only ever adds to the notes file or ticks a box the
 ### "Next time" notes
 
 `bart note <piece> "..."` adds a line to the Next time section of the notes file, naming the
-piece. The last one for a piece is its current note: `bart list` shows it, as does the TUI.
-`bart note <piece>` prints them all, oldest first. `bart` never removes a note, so prune them by
-hand when you like, or write your own. The piece itself is never changed. To mark an exact spot
-in a piece, write a `TODO:` comment there.
+piece and dated today. The last one for a piece is its current note: `bart list` shows it, as
+does the TUI. `bart note <piece>` prints them all, oldest first. `bart` never removes a note, so
+prune them by hand when you like, or write your own, with or without a date. The piece itself is
+never changed. To mark an exact spot in a piece, write a `TODO:` comment there.
 
 (Older `bart-next:` comments at the end of a piece are still read, as older than any in the notes
 file.)

@@ -84,7 +84,7 @@ pub struct ProjectNotes {
     pub next: Vec<NextNote>,
 }
 
-/// One "next time" entry, as written: `piece.adoc: text`.
+/// One "next time" entry, as written: `piece.adoc: [2026-12-27] text`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NextNote {
     pub text: String,
