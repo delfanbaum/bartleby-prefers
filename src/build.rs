@@ -61,7 +61,7 @@ pub fn build(project: &Project, request: &BuildRequest) -> Result<BuildOutput> {
         title: None,
         author: None,
         // The pieces may refer to these, whether or not there's a header.
-        attributes: project.manifest.attributes.clone(),
+        attributes: project.manifest.build_attributes(),
     };
     if !request.no_front {
         front.title = Some(project.title.clone());

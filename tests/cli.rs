@@ -1042,6 +1042,25 @@ fn front_and_back_matter_can_be_added_moved_and_renamed() {
 }
 
 #[test]
+fn a_novel_builds_as_a_book_and_its_pieces_as_articles() {
+    let fx = Fixture::new();
+    let dir = fx.root.join("implied");
+    fs::create_dir(&dir).unwrap();
+    fs::write(
+        dir.join("_book.toml"),
+        "type = \"novel\"\npieces = [\"a.adoc\"]\n[front]\ntitle = \"T\"\n",
+    )
+    .unwrap();
+    fs::write(dir.join("a.adoc"), "= One\n\nWords.\n").unwrap();
+    fx.bart(&dir).arg("build").assert().success();
+    let html = fs::read_to_string(dir.join("build/t.html")).unwrap();
+    assert!(html.contains("class=\"book\""), "{html}");
+    fx.bart(&dir).args(["build", "a.adoc"]).assert().success();
+    let html = fs::read_to_string(dir.join("build/a.html")).unwrap();
+    assert!(html.contains("class=\"article\""), "{html}");
+}
+
+#[test]
 fn one_named_piece_builds_as_an_article() {
     let fx = Fixture::new();
     let dir = fx.root.join("article");

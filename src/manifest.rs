@@ -386,6 +386,17 @@ impl Manifest {
         self.exclude.iter().any(|e| e == piece)
     }
 
+    /// The document attributes a build sets: the manifest's own, and `doctype = "book"` for a
+    /// novel that doesn't say otherwise.
+    pub fn build_attributes(&self) -> Vec<(String, String)> {
+        let novel = self.kind.as_deref().map(str::trim);
+        let novel = novel.is_some_and(|kind| kind.eq_ignore_ascii_case("novel"));
+        let own = self.attributes.iter();
+        let says = own.clone().any(|(n, _)| n.trim_matches('!') == "doctype");
+        let implied = (novel && !says).then(|| ("doctype".to_string(), "book".to_string()));
+        implied.into_iter().chain(own.cloned()).collect()
+    }
+
     /// The files listed in `part`, in order.
     pub fn part(&self, part: Part) -> &[String] {
         match part {
@@ -846,6 +857,32 @@ doctype = "book"
             m.attributes,
             expected.map(|(n, v)| (n.to_string(), v.to_string()))
         );
+    }
+
+    #[test]
+    fn a_novel_is_a_book_unless_it_says_otherwise() {
+        let doctype = |src: &str| {
+            let attributes = Manifest::parse(src, "x").unwrap().build_attributes();
+            let mut found = attributes
+                .into_iter()
+                .filter(|(n, _)| n.contains("doctype"));
+            let first = found.next();
+            assert_eq!(found.next(), None);
+            first.map(|(n, v)| format!("{n}={v}"))
+        };
+        let own =
+            |value: &str| format!("type = \"novel\"\n[front.attributes]\ndoctype = {value}\n");
+        assert_eq!(
+            doctype("type = \"novel\"\n").as_deref(),
+            Some("doctype=book")
+        );
+        assert_eq!(
+            doctype(&own("\"article\"")).as_deref(),
+            Some("doctype=article")
+        );
+        assert_eq!(doctype(&own("false")).as_deref(), Some("doctype!="));
+        assert_eq!(doctype("type = \"chapbook\"\n"), None);
+        assert_eq!(doctype("pieces = []\n"), None);
     }
 
     #[test]

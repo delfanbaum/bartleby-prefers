@@ -287,7 +287,10 @@ experimental = true   # :experimental:
 sectids = false       # :sectids!:
 ```
 
-They apply to `bart build`, but not yet to previews or word counts, where `{place}` stays as
+A project with `type = "novel"` gets `doctype = "book"` without asking, which starts each titled
+piece on a new page in DOCX. Set `doctype` yourself to change that.
+
+Attributes apply to `bart build`, but not yet to previews or word counts, where `{place}` stays as
 written. A piece that sets one of them itself changes it for the pieces after it too, so
 `bart check` points that out. (A Markdown project only uses `lang`, the document's language.)
 
