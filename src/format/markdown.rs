@@ -25,6 +25,7 @@ mod project_notes;
 mod sections;
 #[cfg(feature = "tui")]
 mod term;
+mod verse;
 
 pub struct Markdown;
 
@@ -182,8 +183,22 @@ impl Format for Markdown {
         let mut first_heading = None;
         // An image shows no text; its alt text only stands in for it.
         let mut images = 0;
+        let mut poem: Option<String> = None;
         for event in Parser::new_ext(&source[start..], options()) {
             match event {
+                Event::Start(Tag::CodeBlock(ref kind)) if verse::attribution(kind).is_some() => {
+                    text.push(' ');
+                    poem = Some(String::new());
+                }
+                Event::Text(t) if poem.is_some() => poem.iter_mut().for_each(|p| p.push_str(&t)),
+                Event::End(TagEnd::CodeBlock) if poem.is_some() => {
+                    for event in verse::events(&poem.take().unwrap_or_default(), options()) {
+                        if let Event::Text(t) | Event::Code(t) = event {
+                            text.push_str(&t);
+                        }
+                    }
+                    text.push(' ');
+                }
                 Event::Start(Tag::Image { .. }) => images += 1,
                 Event::End(TagEnd::Image) => images -= 1,
                 Event::Text(t) | Event::Code(t) if images == 0 => {
@@ -540,7 +555,12 @@ fn comments(source: &str) -> Vec<(usize, String)> {
     let body = &source[start..];
     let code: Vec<Range<usize>> = Parser::new_ext(body, options())
         .into_offset_iter()
-        .filter(|(event, _)| matches!(event, Event::Code(_) | Event::Start(Tag::CodeBlock(_))))
+        .filter(|(event, _)| match event {
+            Event::Code(_) => true,
+            // A poem may carry a comment, as other text may.
+            Event::Start(Tag::CodeBlock(kind)) => verse::attribution(kind).is_none(),
+            _ => false,
+        })
         .map(|(_, range)| range)
         .collect();
     let mut found = Vec::new();

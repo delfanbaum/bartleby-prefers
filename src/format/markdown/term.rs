@@ -8,7 +8,7 @@
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use unicode_width::UnicodeWidthChar;
 
-use super::{line_of, options, split};
+use super::{line_of, options, split, verse};
 
 /// The narrowest a page can be; a narrower width is taken as this one.
 const MIN_WIDTH: usize = 20;
@@ -182,6 +182,47 @@ fn verbatim(text: &[Glyph], max: usize) -> Vec<Line> {
     lines
 }
 
+/// Lines of verse, spaces and all. One too long for the page carries on, indented.
+fn verse_lines(text: &[Glyph], max: usize) -> Vec<Line> {
+    const HANG: usize = 4;
+    let mut lines = Vec::new();
+    for source in text.split(|g| g.c == '\n') {
+        let mut rest = source;
+        let mut hang = 0;
+        loop {
+            let room = max.saturating_sub(hang).max(1);
+            let mut used = 0;
+            let fits = rest
+                .iter()
+                .take_while(|g| {
+                    used += g.c.width().unwrap_or(0);
+                    used <= room
+                })
+                .count()
+                .max(1)
+                .min(rest.len());
+            let mut end = fits;
+            if fits < rest.len() {
+                // Break at the last space that has words before it.
+                let words = rest.iter().position(|g| g.c != ' ').unwrap_or(0);
+                if let Some(space) = (words + 1..=fits).rev().find(|&i| rest[i].c == ' ') {
+                    end = space;
+                }
+            }
+            let mut glyphs = glyphs(&" ".repeat(hang), PLAIN, 0);
+            glyphs.extend_from_slice(&rest[..end]);
+            lines.push(Line { glyphs });
+            rest = &rest[end..];
+            rest = &rest[rest.iter().take_while(|g| g.c == ' ').count()..];
+            if rest.is_empty() {
+                break;
+            }
+            hang = HANG;
+        }
+    }
+    lines
+}
+
 /// Something that holds blocks.
 enum Kind {
     Page,
@@ -259,6 +300,46 @@ impl Renderer {
     }
 
     /// Wraps the text read so far into a block.
+    /// Adds the styled text of a poem's inline markup to the block being read, counting lines
+    /// from `line`.
+    fn verse_text(&mut self, text: &str, style: Style, mut line: usize, parse: Options) {
+        self.styles.push(style);
+        for event in verse::events(text, parse) {
+            match event {
+                Event::Text(t) if &*t == "\n" => {
+                    self.push("\n", self.style(), 0);
+                    line += 1;
+                }
+                Event::Text(t) => self.push(&t, self.style(), line),
+                Event::Code(t) => self.push(&t, self.style().color(RED), line),
+                Event::Start(tag) => self.start(tag, line),
+                Event::End(tag) => self.end(tag),
+                _ => {}
+            }
+        }
+        self.styles.pop();
+    }
+
+    /// A poem: who it's by, then its lines as they were written.
+    fn poem(&mut self, text: &str, by: &str, first: usize, parse: Options) {
+        if !by.is_empty() {
+            let italic = Style {
+                italic: true,
+                ..PLAIN
+            };
+            self.push("(", italic, 0);
+            self.verse_text(by, italic, 0, parse);
+            self.push(")", italic, 0);
+            self.flush();
+        }
+        // Blank lines at the top are dropped, and the line numbers have to allow for them.
+        let skipped = text.lines().take_while(|l| l.trim().is_empty()).count();
+        self.verse_text(text, PLAIN.color(YELLOW), first + skipped, parse);
+        let text = std::mem::take(&mut self.text);
+        let lines = verse_lines(&text, self.room());
+        self.append(lines, false);
+    }
+
     fn flush(&mut self) {
         let text = std::mem::take(&mut self.text);
         let lines = wrap(&text, self.room());
@@ -631,9 +712,23 @@ pub(super) fn render(source: &str, width: usize, line_numbers: bool) -> String {
     }
 
     let mut html = None;
+    // A poem being read: its text, who it's by, and its first line.
+    let mut poem: Option<(String, String, usize)> = None;
     for (event, range) in Parser::new_ext(body, parse).into_offset_iter() {
         let line = line_of(source, start + range.start);
         match event {
+            Event::Start(Tag::CodeBlock(ref kind)) if verse::attribution(kind).is_some() => {
+                r.flush();
+                let by = verse::attribution(kind).unwrap_or_default().to_string();
+                poem = Some((String::new(), by, line + 1));
+            }
+            Event::Text(text) if poem.is_some() => {
+                poem.iter_mut().for_each(|p| p.0.push_str(&text));
+            }
+            Event::End(TagEnd::CodeBlock) if poem.is_some() => {
+                let (text, by, first) = poem.take().unwrap_or_default();
+                r.poem(&text, &by, first, parse);
+            }
             Event::Start(Tag::HtmlBlock) => {
                 r.start(Tag::HtmlBlock, line);
                 html = Some((String::new(), line));
@@ -737,6 +832,22 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn a_poem_keeps_its_lines_and_spaces() {
+        let source = "# Tide\n\n```verse A. Poet\n\nThe  water *comes*\n    and takes its \
+                      own slow time.\n\nNobody.\n```\n";
+        let rule = "─".repeat(20);
+        let expected = format!(
+            "Tide\n{rule}\n\n(A. Poet)\n\nThe  water comes\n    and takes its\n    own slow \
+             time.\n\nNobody.\n"
+        );
+        assert_eq!(plain(source, 20, false), expected);
+        // Each line knows where it came from.
+        let numbered = plain(source, 30, true);
+        assert!(numbered.contains("  5 The  water"), "{numbered}");
+        assert!(numbered.contains("  8 Nobody."), "{numbered}");
     }
 
     #[test]

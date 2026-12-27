@@ -2184,3 +2184,30 @@ fn escape_codes_in_files_are_not_printed() {
     assert!(shown.contains("]0;xhidden 2J"), "{shown:?}");
     assert!(!shown.contains(['\u{1b}', '\u{7}', '\u{9b}']), "{shown:?}");
 }
+
+#[test]
+fn a_markdown_poem_is_counted_and_built_as_a_poem() {
+    let f = Fixture::new();
+    let dir = f.root.join("poems");
+    fs::create_dir(&dir).unwrap();
+    fs::write(
+        dir.join("tide.md"),
+        "# Tide\n\n```verse\n_The_ water comes <!-- TODO: which? -->\n    and goes.\n```\n",
+    )
+    .unwrap();
+    f.bart(&dir).args(["init", "--yes"]).assert().success();
+    f.bart(&dir)
+        .arg("todo")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("which?"));
+    let out = f.bart(&dir).args(["list", "--json"]).assert().success();
+    let json: serde_json::Value = serde_json::from_slice(&out.get_output().stdout).unwrap();
+    assert!(json.to_string().contains("\"words\":6"), "{json}");
+    f.bart(&dir).arg("build").assert().success();
+    let page = fs::read_to_string(dir.join("build/poems.html")).unwrap();
+    assert!(
+        page.contains("<pre class=\"content\"><em>The</em> water comes\n    and goes.</pre>"),
+        "{page}"
+    );
+}

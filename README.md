@@ -151,6 +151,18 @@ In Markdown, leave a blank line before a `---` scene break: directly under a lin
 makes that line a heading (`bart check` warns you). In a sentence, `--` prints as an en dash and
 `---` as an em dash. In AsciiDoc, `--` is an em dash.
 
+For a poem in Markdown, use a code block marked `verse`, with who it's by after it if you like:
+
+````markdown
+```verse A. Poet, Some Book
+One line of verse,
+    and another, *indented*
+```
+````
+
+Line breaks and spaces are kept, and italics and the like work inside it. It builds and previews
+as a `[verse]` block does in AsciiDoc. Footnotes and reference links don't work inside a poem.
+
 ## Commands
 
 ```

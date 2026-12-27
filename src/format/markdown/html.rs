@@ -7,7 +7,7 @@ use std::path::Path;
 
 use pulldown_cmark::{CowStr, Event, HeadingLevel, Options, Parser, Tag, TagEnd, html};
 
-use super::{options, split};
+use super::{options, split, verse};
 use crate::format::{BuildFront, OutlineRow, Rendered};
 
 /// The page holding the pieces, in order.
@@ -95,8 +95,22 @@ fn section(source: &str, number: usize) -> (String, Vec<String>) {
     let mut unclosed = false;
     let label = |name: CowStr| CowStr::from(format!("p{number}-{name}"));
     let mut top_heading = false;
+    let mut poem: Option<(String, String)> = None;
     for event in Parser::new_ext(body, parse) {
         let event = match event {
+            Event::Start(Tag::CodeBlock(ref kind)) if verse::attribution(kind).is_some() => {
+                let by = verse::attribution(kind).unwrap_or_default().to_string();
+                poem = Some((String::new(), by));
+                continue;
+            }
+            Event::Text(text) if poem.is_some() => {
+                poem.iter_mut().for_each(|(p, _)| p.push_str(&text));
+                continue;
+            }
+            Event::End(TagEnd::CodeBlock) if poem.is_some() => {
+                let (text, by) = poem.take().unwrap_or_default();
+                Event::Html(verse_block(&text, &by, parse).into())
+            }
             // A block of HTML comes a line at a time, and a comment may run over several.
             Event::Start(Tag::HtmlBlock) => {
                 block = Some(String::new());
@@ -156,6 +170,26 @@ fn section(source: &str, number: usize) -> (String, Vec<String>) {
         Vec::new()
     };
     (out, problems)
+}
+
+/// A poem, marked up as `asciidocr` marks up `[verse]`, so that the two look alike.
+fn verse_block(text: &str, by: &str, parse: Options) -> String {
+    let inline = |text: &str| {
+        let mut out = String::new();
+        html::push_html(&mut out, verse::events(text, parse).into_iter());
+        out
+    };
+    let mut out = format!(
+        "<div class=\"verseblock\">\n<pre class=\"content\">{}</pre>\n",
+        inline(text)
+    );
+    if !by.is_empty() {
+        let by = inline(by);
+        out.push_str(&format!(
+            "<div class=\"attribution\">\n&#8212; {by}\n</div>\n"
+        ));
+    }
+    out + "</div>\n"
 }
 
 fn lower(level: HeadingLevel) -> HeadingLevel {
@@ -218,5 +252,17 @@ mod tests {
         assert!(out.starts_with("<h2>Ebb &amp; Flow</h2>"), "{out}");
         let (out, _) = section("---\ntitle: Ebb\n---\n\n# Ebb\n", 1);
         assert_eq!(out.matches("<h2>").count(), 1, "{out}");
+    }
+
+    #[test]
+    fn a_verse_block_is_a_poem() {
+        let source = "```verse A. *Poet*\nOne < two\n    *three*\n```\n\n```sh\n*ls*\n```\n";
+        let (out, _) = section(source, 1);
+        assert!(
+            out.contains("<pre class=\"content\">One &lt; two\n    <em>three</em></pre>"),
+            "{out}"
+        );
+        assert!(out.contains("&#8212; A. <em>Poet</em>"), "{out}");
+        assert!(out.contains("*ls*\n</code>"), "{out}");
     }
 }
