@@ -60,6 +60,8 @@ pub struct BuildFront {
     pub author: Option<String>,
     /// Extra document attributes, as `(name, value)`. A name ending in `!` unsets it.
     pub attributes: Vec<(String, String)>,
+    /// The project's folder, where an image that isn't beside its piece is looked for.
+    pub root: PathBuf,
 }
 
 /// A piece in an outline: number, title, description, status and word count.
@@ -225,6 +227,9 @@ pub trait Format: Send + Sync {
     /// title in `front`, the document has no header, but its attributes still apply. Each piece's
     /// headings move down one level, so its title becomes a chapter heading. `scratch` is an
     /// empty folder for working files.
+    ///
+    /// For a PDF, this is the HTMLBook that `volksbuch` makes it from, with the images' full
+    /// paths. The same goes for `article`.
     fn build(
         &self,
         scratch: &Path,

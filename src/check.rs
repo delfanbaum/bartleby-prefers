@@ -13,6 +13,7 @@ use serde::Serialize;
 use crate::edit;
 use crate::manifest::manifests_in;
 use crate::project::{ProblemKind, Project};
+use crate::volksbuch;
 use crate::workspace;
 use crate::write::SIDE_FILE_MARKER;
 
@@ -181,6 +182,25 @@ fn findings_for(project: &Project) -> Vec<Finding> {
                     relative(root, other),
                     relative(root, used)
                 ),
+            ));
+        }
+    }
+
+    if let Some(style) = &project.manifest.volksbuch {
+        for file in style.files().filter(|f| !root.join(f).is_file()) {
+            findings.push(Finding::error(
+                "missing-file",
+                Some(file),
+                "named in [volksbuch], but there's no such file",
+            ));
+        }
+        // Someone who only writes doesn't need it.
+        if !volksbuch::is_installed(volksbuch::command()) {
+            findings.push(Finding::new(
+                Severity::Note,
+                "no-volksbuch",
+                None,
+                volksbuch::not_installed(volksbuch::command()),
             ));
         }
     }

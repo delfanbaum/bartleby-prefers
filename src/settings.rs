@@ -13,6 +13,7 @@ use toml_edit::{DocumentMut, TableLike};
 use crate::config::{BuildConfig, OutputFormat};
 use crate::format;
 use crate::status::Statuses;
+use crate::volksbuch::Personal;
 
 /// What `bart config --init` writes.
 pub const EXAMPLE: &str = include_str!("../config.example.toml");
@@ -53,6 +54,7 @@ pub struct Settings {
     pub reference_dir: Option<String>,
     pub todo_marker: Option<String>,
     pub build: BuildConfig,
+    pub volksbuch: Personal,
     /// Things in the file that were ignored.
     pub warnings: Vec<String>,
 }
@@ -100,7 +102,7 @@ pub fn load() -> Result<Settings> {
     Ok(settings)
 }
 
-fn text(table: &dyn TableLike, key: &str) -> Result<Option<String>> {
+pub(crate) fn text(table: &dyn TableLike, key: &str) -> Result<Option<String>> {
     let Some(item) = table.get(key) else {
         return Ok(None);
     };
@@ -238,6 +240,12 @@ pub fn parse(source: &str) -> Result<Settings> {
             &mut settings.warnings,
         );
     }
+    if let Some(item) = root.get("volksbuch") {
+        let table = item
+            .as_table_like()
+            .ok_or_else(|| anyhow!("`volksbuch` must be a table"))?;
+        settings.volksbuch = Personal::parse(table).context("in [volksbuch]")?;
+    }
     let mut known = vec![
         "editor",
         "view",
@@ -246,6 +254,7 @@ pub fn parse(source: &str) -> Result<Settings> {
         "statuses",
         "manifests",
         "build",
+        "volksbuch",
     ];
     known.extend(NAME_KEYS);
     unknown(root, "", &known, &mut settings.warnings);
@@ -316,7 +325,9 @@ mod tests {
             "notes_file = \"notes/all.adoc\"",
             "notes_file = \"notes.txt\"",
             "sketches_dir = \"../elsewhere\"",
-            "[build]\nformat = \"pdf\"",
+            "[build]\nformat = \"epub\"",
+            "[volksbuch]\ncss = [\"a.css\"]",
+            "[volksbuch]\nflip = \"up\"",
             "editor = ",
         ] {
             assert!(parse(bad).is_err(), "{bad}");

@@ -37,7 +37,7 @@ pub fn open(editor: &str, path: &Path) -> Result<ExitStatus> {
 
 /// Like `open`, with the cursor on `line` (from 1) where the editor is one known to take it.
 pub fn open_at(editor: &str, path: &Path, line: Option<usize>) -> Result<ExitStatus> {
-    let status = command(editor)
+    let status = shell(editor)
         .args(arguments(editor, path, line))
         .status()
         .with_context(|| format!("cannot start the editor `{editor}`"))?;
@@ -72,9 +72,9 @@ fn arguments(editor: &str, path: &Path, line: Option<usize>) -> Vec<OsString> {
     }
 }
 
-/// Through the shell, as git does, so that quoting in the variable works.
+/// A command as typed in a shell, ready for more arguments. Run through the shell, as git does, so that quoting in the variable works.
 #[cfg(unix)]
-fn command(editor: &str) -> Command {
+pub(crate) fn shell(editor: &str) -> Command {
     let mut command = Command::new("sh");
     command
         .arg("-c")
@@ -84,7 +84,7 @@ fn command(editor: &str) -> Command {
 }
 
 #[cfg(not(unix))]
-fn command(editor: &str) -> Command {
+pub(crate) fn shell(editor: &str) -> Command {
     let mut words = editor.split_whitespace();
     let mut command = Command::new(words.next().unwrap_or(editor));
     command.args(words);

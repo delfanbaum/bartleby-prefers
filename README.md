@@ -570,20 +570,12 @@ styling of its own.
 
 | Source | Builds to |
 | --- | --- |
-| AsciiDoc | `html`, `htmlbook`, `docx` |
+| AsciiDoc | `html`, `htmlbook`, `docx`, and `pdf` or `print` (see [Chapbooks](#chapbooks)) |
 | Markdown | `html`, with curly quotes and dashes filled in. For DOCX, convert it with `pandoc`. |
 
 `htmlbook` is [HTMLBook](https://oreillymedia.github.io/HTMLBook/): HTML that marks the title page,
 chapters, poems and footnotes for tools that lay out pages. It's written to
-`build/<title>.htmlbook.html`, beside any plain HTML. To make a chapbook PDF from it with
-[volksbuch](https://github.com/delfanbaum/volksbuch):
-
-```
-bart build --format htmlbook
-volksbuch build/small-hours.htmlbook.html --base-dir . --css book.css -o build/small-hours.pdf
-```
-
-`--base-dir .` finds images from the project folder, not `build/`.
+`build/<title>.htmlbook.html`, beside any plain HTML.
 
 `bart outline` takes `--format` and `--output` as well, and writes `<title>-outline.<ext>` with
 the included pieces in a table. `bart outline --json` prints the same facts instead of writing a
@@ -597,6 +589,45 @@ format = "docx"
 output = "dist"
 ```
 
+### Chapbooks
+
+`bart` can make an AsciiDoc project into a small book to print at home, fold and staple, using
+[volksbuch](https://github.com/delfanbaum/volksbuch), which you install separately:
+
+```
+bart build --format pdf       # build/<title>.pdf, to read
+bart build --format print     # build/<title>-print.pdf, arranged to print two-sided
+```
+
+Any `type` of project can do this. How the book looks goes in its manifest, where everything is
+optional:
+
+```toml
+[volksbuch]
+css = ["style/book.css"]           # over volksbuch's own style; later files win
+default_css = true                 # false: start from nothing
+paper = "letter"                   # letter, legal or a4; a page is half a sheet
+cover = "inline"                   # inline, separate (a PDF of its own, with print) or none
+front_cover = "cover/front.html"   # and inside_front_cover, inside_back_cover, back_cover
+make_cover = true                  # make a front cover from the title, if there isn't one
+flip = "long"                      # long or short: the edge your printer flips on
+```
+
+- A cover file is HTML, and holds only what goes on the page: no `<html>` or `<body>`. Style it in
+  your CSS as `.front-cover`, `.back-cover` and so on. A cover can also be a block in a piece, such
+  as `[.back-cover]`, but not both.
+- Images are looked for beside the piece (or cover) that names them, then from the project's folder.
+  One inside a paragraph (`image:x.png[]`) is only looked for from the project's folder. If one is
+  missing, `bart` warns you and makes the PDF without it.
+- Pieces built by name are for proofing, so they get the style but no covers. `--no-front` leaves
+  out the front cover too, and `--no-back` the back one.
+- `flip` can go under `[volksbuch]` in your own config too, since it's about your printer. The
+  project's wins, and `bart build --flip` wins over both. If `volksbuch` isn't on your `PATH`, set
+  `command` there as well. A project can't set that one.
+
+CSS can load any file you can read, as `include::` can, so look over someone else's project before
+you build it.
+
 ## Configuration
 
 Your own settings go in `~/.config/bart/config.toml` (or under `$XDG_CONFIG_HOME`, or wherever
@@ -608,8 +639,8 @@ setting and where it comes from.
 It sets your editor, the format new projects start in, the TUI's starting view (cards or table),
 the author for new projects, the statuses, build defaults, the names a project file can have,
 the notes file, the sketches and reference folders and the to-do marker. The command line wins
-over a project's own file, which wins over this one. A project can't set the editor, since that
-would let a downloaded project run any command.
+over a project's own file, which wins over this one. A project can't set the editor or the
+`volksbuch` command, since that would let a downloaded project run any command.
 
 Changing your statuses also changes existing projects that don't list their own. `bart init`
 writes a list that isn't the default into the project, so it reads the same for everyone.

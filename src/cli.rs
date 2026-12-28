@@ -26,6 +26,7 @@ use crate::rename;
 use crate::report::{self, ProjectSummary, TreeRow};
 use crate::session::{self, Session};
 use crate::settings;
+use crate::volksbuch::{self, Flip};
 use crate::warn_line;
 use crate::workspace::{self, Location};
 use crate::write::WriteOutcome;
@@ -298,6 +299,9 @@ pub enum Command {
         /// Build excluded pieces too
         #[arg(long)]
         include_excluded: bool,
+        /// The edge your printer flips on, for --format print (default: the [volksbuch] flip, else long)
+        #[arg(long, value_enum)]
+        flip: Option<Flip>,
     },
     /// Write a document listing each piece's title, description, status and word count
     Outline {
@@ -547,9 +551,13 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
             no_front,
             no_back,
             include_excluded,
+            flip,
         } => {
             let project = load(&project_root(&location)?)?;
             let config = resolve_config(&project, *format, output);
+            if flip.is_some() && config.format != OutputFormat::Print {
+                bail!("--flip is only for --format print");
+            }
             let request = build::BuildRequest {
                 pieces,
                 cwd: &start,
@@ -557,6 +565,7 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
                 no_back: *no_back,
                 include_excluded: *include_excluded,
                 config,
+                flip: *flip,
             };
             report_build(&mut out, &project, build::build(&project, &request)?)
         }
@@ -570,7 +579,14 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
             if *json {
                 return print_json(&mut out, &build::outline_report(&project, *all));
             }
-            let config = resolve_config(&project, *format, output);
+            if let Some(format) = format.filter(|f| f.is_pdf()) {
+                bail!("an outline can't be built as {}", format.name());
+            }
+            let mut config = resolve_config(&project, *format, output);
+            // That one was chosen for the book.
+            if config.format.is_pdf() {
+                config.format = config::DEFAULT_FORMAT;
+            }
             report_build(&mut out, &project, build::outline(&project, &config, *all)?)
         }
         Command::Set {
@@ -682,6 +698,20 @@ fn show_config(out: &mut impl Write, location: &Location, create: bool) -> Resul
         "build.output",
         build.output.display().to_string(),
         from(mine.output.is_some(), global.build.output.is_some()),
+    );
+    let printing = project.as_ref().and_then(|p| p.manifest.volksbuch.as_ref());
+    row(
+        "volksbuch.command",
+        volksbuch::command().into(),
+        source(global.volksbuch.command.is_some()),
+    );
+    row(
+        "volksbuch.flip",
+        volksbuch::name(volksbuch::flip(None, printing)),
+        from(
+            printing.is_some_and(|v| v.flip.is_some()),
+            global.volksbuch.flip.is_some(),
+        ),
     );
     let names = [
         (

@@ -52,5 +52,15 @@ statuses = ["drafting", "revision", "done"]
 # The same table as [build] in _book.toml.
 
 [build]
-# format = "html"                # or "htmlbook" or "docx"
+# format = "html"                # or "htmlbook", "docx", "pdf" or "print"
 # output = "build"
+
+# --- Chapbook PDFs -------------------------------------------------------
+# What a book looks like is up to the project: its own [volksbuch] table.
+
+[volksbuch]
+# The edge your printer flips on: "long" or "short". A project can set it too.
+# flip = "long"
+
+# What runs volksbuch, as you'd type it. Only this file can set it.
+# command = "volksbuch"

@@ -24,5 +24,6 @@ pub mod settings;
 pub mod status;
 #[cfg(feature = "tui")]
 pub mod tui;
+pub mod volksbuch;
 pub mod workspace;
 pub mod write;

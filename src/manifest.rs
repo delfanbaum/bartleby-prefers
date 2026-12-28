@@ -13,6 +13,7 @@ use crate::config::{BuildConfig, OutputFormat};
 use crate::format;
 use crate::settings::{self, Names};
 use crate::status::Statuses;
+use crate::volksbuch::Volksbuch;
 
 /// The names a manifest can have unless the global config says otherwise. `init` creates the
 /// first.
@@ -103,6 +104,8 @@ pub struct Manifest {
     pub attributes: Vec<(String, String)>,
     /// Build defaults (`[build]`).
     pub build: BuildConfig,
+    /// How a PDF looks (`[volksbuch]`), if the project says.
+    pub volksbuch: Option<Volksbuch>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -129,7 +132,7 @@ pub const DEFAULT_REFERENCE: &str = "reference";
 pub const DEFAULT_TODO_MARKER: &str = "TODO:";
 
 /// Whether a path written in a manifest stays inside its project.
-fn is_inside(path: &str) -> bool {
+pub(crate) fn is_inside(path: &str) -> bool {
     use std::path::Component;
     !path.contains(char::is_control)
         && Path::new(path)
@@ -314,6 +317,20 @@ impl Manifest {
             }
         };
 
+        let volksbuch = match doc.get("volksbuch") {
+            None => None,
+            Some(item) => {
+                let table = item
+                    .as_table_like()
+                    .ok_or_else(|| field_err("volksbuch", "must be a table"))?;
+                let parsed = Volksbuch::parse(table);
+                Some(parsed.map_err(|e| ManifestError::Invalid {
+                    path: path.to_string(),
+                    message: format!("in [volksbuch], {e}"),
+                })?)
+            }
+        };
+
         let names = settings::layout(doc.as_table()).map_err(|e| ManifestError::Invalid {
             path: path.to_string(),
             message: e.to_string(),
@@ -333,7 +350,7 @@ impl Manifest {
         }
 
         // Written below a `[table]`, these would belong to it and go unnoticed.
-        for table in ["front", "build"] {
+        for table in ["front", "build", "volksbuch"] {
             for part in [Part::Front, Part::Back] {
                 let inside = doc.get(table).and_then(Item::as_table_like);
                 if inside.is_some_and(|t| t.contains_key(part.key())) {
@@ -382,6 +399,7 @@ impl Manifest {
             author,
             attributes,
             build,
+            volksbuch,
         })
     }
 

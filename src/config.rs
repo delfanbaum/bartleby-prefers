@@ -15,13 +15,19 @@ pub enum OutputFormat {
     /// HTML marked up as a book, for tools that lay out pages.
     Htmlbook,
     Docx,
+    /// A chapbook to read on a screen, made by `volksbuch`.
+    Pdf,
+    /// The same, arranged to print two-sided, fold and staple.
+    Print,
 }
 
 impl OutputFormat {
-    pub const ALL: [OutputFormat; 3] = [
+    pub const ALL: [OutputFormat; 5] = [
         OutputFormat::Html,
         OutputFormat::Htmlbook,
         OutputFormat::Docx,
+        OutputFormat::Pdf,
+        OutputFormat::Print,
     ];
 
     pub fn name(self) -> &'static str {
@@ -29,16 +35,26 @@ impl OutputFormat {
             OutputFormat::Html => "html",
             OutputFormat::Htmlbook => "htmlbook",
             OutputFormat::Docx => "docx",
+            OutputFormat::Pdf => "pdf",
+            OutputFormat::Print => "print",
         }
     }
 
-    /// The extension of the files this format produces (no first dot). No two formats share one,
-    /// so that building one never replaces another.
-    pub fn extension(self) -> &'static str {
+    /// What a build called `stem` is written to. Each format has its own, so that building one
+    /// never replaces another.
+    pub fn file_name(self, stem: &str) -> String {
         match self {
-            OutputFormat::Htmlbook => "htmlbook.html",
-            OutputFormat::Html | OutputFormat::Docx => self.name(),
+            OutputFormat::Htmlbook => format!("{stem}.htmlbook.html"),
+            OutputFormat::Print => format!("{stem}-print.pdf"),
+            OutputFormat::Html | OutputFormat::Docx | OutputFormat::Pdf => {
+                format!("{stem}.{}", self.name())
+            }
         }
+    }
+
+    /// Whether `volksbuch` makes it, from HTMLBook.
+    pub fn is_pdf(self) -> bool {
+        matches!(self, OutputFormat::Pdf | OutputFormat::Print)
     }
 
     pub fn parse(text: &str) -> Result<OutputFormat, String> {
@@ -139,9 +155,9 @@ mod tests {
     fn parses_formats() {
         assert_eq!(OutputFormat::parse(" DOCX "), Ok(OutputFormat::Docx));
         assert!(
-            OutputFormat::parse("pdf")
+            OutputFormat::parse("epub")
                 .unwrap_err()
-                .contains("html, htmlbook, docx")
+                .contains("html, htmlbook, docx, pdf, print")
         );
     }
 }

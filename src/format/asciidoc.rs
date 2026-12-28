@@ -32,6 +32,7 @@ use super::{
 };
 use crate::config::OutputFormat;
 
+mod images;
 mod project_notes;
 #[cfg(feature = "tui")]
 mod sections;
@@ -256,6 +257,7 @@ impl Format for AsciiDoc {
             &text,
             output,
             front.title.is_some(),
+            &front.root,
         )
     }
 
@@ -268,7 +270,13 @@ impl Format for AsciiDoc {
     ) -> Result<Rendered, String> {
         can_include()?;
         let text = assemble_article(front, piece);
-        render(&scratch.join("article.adoc"), &text, output, false)
+        render(
+            &scratch.join("article.adoc"),
+            &text,
+            output,
+            false,
+            &front.root,
+        )
     }
 
     fn outline(
@@ -287,7 +295,7 @@ impl Format for AsciiDoc {
             text.push('\n');
         }
         text.push_str("|===\n");
-        render(&scratch.join("outline.adoc"), &text, output, false)
+        render(&scratch.join("outline.adoc"), &text, output, false, scratch)
     }
 }
 
@@ -351,27 +359,34 @@ fn render(
     text: &str,
     output: OutputFormat,
     title_page: bool,
+    root: &Path,
 ) -> Result<Rendered, String> {
     let origin = PathBuf::from(origin);
     let text = text.to_string();
+    let root = root.to_path_buf();
     let result = catch_unwind(AssertUnwindSafe(move || {
         let mut parser = Parser::new(origin);
         parser.skip_unresolved_includes = true;
-        let graph = parser
+        let mut graph = parser
             .parse(Scanner::new(&text))
             .map_err(|e| e.to_string())?;
-        let warnings: Vec<String> = parser
+        let mut warnings: Vec<String> = parser
             .unresolved_includes()
             .iter()
             .map(describe_unresolved)
             .collect();
+        if output.is_pdf() {
+            images::locate(&mut graph.blocks, &root, &mut warnings);
+        }
         let bytes = match output {
             OutputFormat::Html => render_asciidoctor_html(&graph)
                 .map_err(|e| e.to_string())?
                 .into_bytes(),
-            OutputFormat::Htmlbook => render_htmlbook(&graph)
-                .map_err(|e| e.to_string())?
-                .into_bytes(),
+            OutputFormat::Htmlbook | OutputFormat::Pdf | OutputFormat::Print => {
+                render_htmlbook(&graph)
+                    .map_err(|e| e.to_string())?
+                    .into_bytes()
+            }
             OutputFormat::Docx => {
                 let mut options = DocxOptions::default();
                 options.title_page = title_page && graph.header.is_some();
@@ -1030,7 +1045,7 @@ mod tests {
             let words = |s: &str| AsciiDoc.analyze(path, s).unwrap().words;
             assert_eq!(words(&noted), words(&src), "{body}");
             let html = |s: &str| {
-                let out = render(path, s, OutputFormat::Html, false);
+                let out = render(path, s, OutputFormat::Html, false, Path::new(""));
                 let page = String::from_utf8(out.unwrap().bytes).unwrap();
                 // The footer holds the time of the render, which can differ between the two.
                 page.lines()

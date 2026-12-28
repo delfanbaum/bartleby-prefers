@@ -12,6 +12,7 @@ use crate::config::ResolvedBuild;
 use crate::format::{BuildFront, OutlineRow, Rendered};
 use crate::manifest::Part;
 use crate::project::{Project, part_number};
+use crate::volksbuch::{self, Flip, Job};
 use crate::write;
 
 /// What to build.
@@ -29,6 +30,8 @@ pub struct BuildRequest<'a> {
     /// Build excluded pieces too.
     pub include_excluded: bool,
     pub config: ResolvedBuild,
+    /// The edge the printer flips on, if the command line says.
+    pub flip: Option<Flip>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,6 +65,7 @@ pub fn build(project: &Project, request: &BuildRequest) -> Result<BuildOutput> {
         author: None,
         // The pieces may refer to these, whether or not there's a header.
         attributes: project.manifest.build_attributes(),
+        root: std::path::absolute(&project.root)?,
     };
     if !request.no_front {
         front.title = Some(project.title.clone());
@@ -80,10 +84,30 @@ pub fn build(project: &Project, request: &BuildRequest) -> Result<BuildOutput> {
         None if request.pieces.is_empty() => slug(&project.title),
         None => format!("{}-partial", slug(&project.title)),
     };
-    let name = format!("{stem}.{}", output.extension());
-    let mut rendered = write_output(project, &request.config, &name, |scratch| match article {
+    let name = output.file_name(&stem);
+    let style = project.manifest.volksbuch.clone().unwrap_or_default();
+    let job = Job {
+        root: &front.root,
+        style: &style,
+        output,
+        flip: volksbuch::flip(request.flip, Some(&style)),
+        whole: request.pieces.is_empty(),
+        no_front: request.no_front,
+        no_back: request.no_back,
+    };
+    let render = |scratch: &Path| match article {
         Some((_, piece)) => format.article(scratch, &front, piece, output),
         None => format.build(scratch, &front, &paths, output),
+    };
+    if output.is_pdf() && format.outputs().contains(&output) {
+        job.check()?;
+    }
+    let mut rendered = write_output(project, &request.config, &name, |scratch| {
+        let rendered = render(scratch).map_err(anyhow::Error::msg)?;
+        match output.is_pdf() {
+            true => make_pdf(&job, rendered, scratch, &name),
+            false => Ok(rendered),
+        }
     })?;
     // What `check` would say about the pieces' own text is worth hearing again here.
     for &i in &selected {
@@ -157,20 +181,41 @@ pub fn outline(project: &Project, config: &ResolvedBuild, all: bool) -> Result<B
             ]
         })
         .collect();
-    let name = format!(
-        "{}-outline.{}",
-        slug(&project.title),
-        config.format.extension()
-    );
+    let name = config
+        .format
+        .file_name(&format!("{}-outline", slug(&project.title)));
     let out = write_output(project, config, &name, |scratch| {
         project
             .format()
             .outline(scratch, &project.title, &rows, config.format)
+            .map_err(anyhow::Error::msg)
     })?;
     Ok(BuildOutput {
         pieces: rows.len(),
         ..out
     })
+}
+
+/// Turns the HTMLBook in `rendered` into the PDF `name`. If the cover is apart, its PDF goes
+/// straight into the output folder, which holds `scratch`.
+fn make_pdf(job: &Job, rendered: Rendered, scratch: &Path, name: &str) -> Result<Rendered> {
+    let html = String::from_utf8(rendered.bytes).context("the document isn't UTF-8")?;
+    let (html, found) = job.add_covers(&html)?;
+    job.run(&html, scratch, name)?;
+    let read = |name: &str| {
+        let path = scratch.join(name);
+        std::fs::read(&path).with_context(|| format!("volksbuch made no {name}"))
+    };
+    let bytes = read(name)?;
+    let cover = volksbuch::cover_name(name);
+    if scratch.join(&cover).is_file()
+        && let Some(dir) = scratch.parent()
+    {
+        write::atomic_write(&dir.join(&cover), &read(&cover)?, None)?;
+    }
+    let mut warnings = rendered.warnings;
+    warnings.extend(found);
+    Ok(Rendered { bytes, warnings })
 }
 
 /// The indexes of the pieces to build, in manifest order.
@@ -217,14 +262,14 @@ fn write_output(
     project: &Project,
     config: &ResolvedBuild,
     name: &str,
-    render: impl FnOnce(&Path) -> Result<Rendered, String>,
+    render: impl FnOnce(&Path) -> Result<Rendered>,
 ) -> Result<BuildOutput> {
     let dir = project.root.join(&config.output);
     std::fs::create_dir_all(&dir).with_context(|| format!("cannot create {}", dir.display()))?;
     // Working files go in a temp folder, so they never land among the pieces. The folder goes
     // inside the output folder because WASI has no system temp folder.
     let scratch = tempfile::tempdir_in(&dir).context("cannot make a temporary folder")?;
-    let Rendered { bytes, warnings } = render(scratch.path()).map_err(anyhow::Error::msg)?;
+    let Rendered { bytes, warnings } = render(scratch.path())?;
     let path = dir.join(name);
     write::atomic_write(&path, &bytes, None)?;
     Ok(BuildOutput {

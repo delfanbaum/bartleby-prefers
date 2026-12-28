@@ -1237,6 +1237,176 @@ fn build_makes_htmlbook_beside_the_html() {
     assert_eq!(after, html);
 }
 
+/// A chapbook with a stylesheet, a cover and images, and a stand-in for `volksbuch` that keeps
+/// what it's given in `args` and `input`.
+#[cfg(unix)]
+fn chapbook(fx: &Fixture) -> PathBuf {
+    let dir = fx.root.join("small-hours");
+    for folder in ["poems", "style", "cover"] {
+        fs::create_dir_all(dir.join(folder)).unwrap();
+    }
+    for (file, text) in [
+        (
+            "_book.toml",
+            "type = \"chapbook\"\npieces = [\"poems/rain.adoc\", \"tide.adoc\"]\n\
+             [front]\ntitle = \"Small Hours\"\nauthor = \"A. Poet\"\n\
+             [volksbuch]\ncss = [\"style/book.css\"]\nfront_cover = \"cover/front.html\"\n\
+             cover = \"separate\"\nflip = \"short\"\n",
+        ),
+        ("_notes.adoc", "= Project notes\n"),
+        (
+            "poems/rain.adoc",
+            "= Rain\n\nimage::rain.png[]\n\nSee image:rain.png[] here.\n\nimage::gone.png[]\n",
+        ),
+        ("poems/rain.png", ""),
+        ("tide.adoc", "= Tide\n\nimage::poems/rain.png[]\n"),
+        ("style/book.css", ""),
+        (
+            "cover/front.html",
+            "<h1>Mine</h1>\n<img src=\"art.png\" alt=\"\"/>\n",
+        ),
+        ("cover/art.png", ""),
+    ] {
+        fs::write(dir.join(file), text).unwrap();
+    }
+    let kept = fx.state.display();
+    fs::write(
+        fx.state.join("fake.sh"),
+        format!(
+            "echo \"$@\" > '{kept}/args'\ncat > '{kept}/input'\n\
+             while [ \"$1\" != --output ]; do shift; done\n\
+             echo pages > \"$2\"\necho cover > \"${{2%.pdf}}-cover.pdf\"\n"
+        ),
+    )
+    .unwrap();
+    let config = format!("[volksbuch]\ncommand = \"sh '{kept}/fake.sh'\"\nflip = \"long\"\n");
+    fs::write(fx.config(), config).unwrap();
+    dir
+}
+
+#[cfg(unix)]
+#[test]
+fn build_makes_a_chapbook_to_print() {
+    let fx = Fixture::new();
+    let dir = chapbook(&fx);
+    fx.bart(&dir)
+        .args(["build", "--format", "print"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            "build/small-hours-print.pdf (2 pieces)",
+        ))
+        .stderr(predicate::str::contains(
+            "poems/rain.adoc: there's no image gone.png",
+        ))
+        .stderr(predicate::str::contains(
+            "poems/rain.adoc: the image rain.png is inside a paragraph",
+        ));
+    let built = |name: &str| fs::read_to_string(dir.join("build").join(name)).unwrap();
+    assert_eq!(built("small-hours-print.pdf"), "pages\n");
+    assert_eq!(built("small-hours-print-cover.pdf"), "cover\n");
+    assert_eq!(fs::read_dir(dir.join("build")).unwrap().count(), 2);
+
+    // The project's flip is used, not the config's.
+    let args = fs::read_to_string(fx.state.join("args")).unwrap();
+    assert!(args.contains("--flip short"), "{args}");
+    assert!(args.contains("/small-hours/style/book.css"), "{args}");
+    assert!(args.contains("--cover separate"), "{args}");
+    let input = fs::read_to_string(fx.state.join("input")).unwrap();
+    assert!(input.contains("<section class=\"front-cover\">\n<h1>Mine</h1>"));
+    assert!(input.contains("/small-hours/cover/art.png\""), "{input}");
+    // One beside its piece, and one named from the project's folder.
+    let found = input.matches("src=\"file:///").count();
+    assert_eq!(found, 3, "{input}");
+
+    fx.bart(&dir)
+        .args(["build", "--format", "print", "--flip", "long"])
+        .assert()
+        .success();
+    let args = fs::read_to_string(fx.state.join("args")).unwrap();
+    assert!(args.contains("--flip long"), "{args}");
+}
+
+#[cfg(unix)]
+#[test]
+fn part_of_a_chapbook_has_no_cover() {
+    let fx = Fixture::new();
+    let dir = chapbook(&fx);
+    fx.bart(&dir)
+        .args(["build", "tide.adoc", "--format", "pdf"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("build/tide.pdf (1 piece)"));
+    let args = fs::read_to_string(fx.state.join("args")).unwrap();
+    assert!(!args.contains("--make-default-cover"), "{args}");
+    assert!(args.contains("book.css"), "{args}");
+    let input = fs::read_to_string(fx.state.join("input")).unwrap();
+    assert!(!input.contains("front-cover"), "{input}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_pdf_that_cannot_be_made_is_an_error() {
+    let fx = Fixture::new();
+    let dir = chapbook(&fx);
+    let build = |says: &str| {
+        fx.bart(&dir)
+            .args(["build", "--format", "pdf"])
+            .assert()
+            .failure()
+            .stderr(predicate::str::contains(says));
+    };
+    fs::write(fx.state.join("fake.sh"), "exit 1\n").unwrap();
+    build("volksbuch could not make the PDF");
+    assert_eq!(fs::read_dir(dir.join("build")).unwrap().count(), 0);
+
+    fs::write(
+        fx.config(),
+        "[volksbuch]\ncommand = \"no-such-volksbuch\"\n",
+    )
+    .unwrap();
+    fs::remove_dir(dir.join("build")).unwrap();
+    build("uv tool install");
+    assert!(!dir.join("build").exists());
+    // Writing doesn't need it, so that's only a note.
+    fx.bart(&dir)
+        .arg("check")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("uv tool install"));
+
+    fs::remove_file(dir.join("style/book.css")).unwrap();
+    fx.bart(&dir)
+        .arg("check")
+        .assert()
+        .failure()
+        .stdout(predicate::str::contains("style/book.css"));
+}
+
+#[test]
+fn an_outline_is_never_a_pdf() {
+    let fx = Fixture::new();
+    let dir = fx.novel();
+    fx.bart(&dir)
+        .args(["outline", "--format", "print"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains(
+            "an outline can't be built as print",
+        ));
+    fs::write(fx.config(), "[build]\nformat = \"pdf\"\n").unwrap();
+    fx.bart(&dir)
+        .arg("outline")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("the-salt-year-outline.html"));
+    fx.bart(&dir)
+        .args(["build", "--flip", "long"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("only for --format print"));
+}
+
 #[test]
 fn build_defaults_come_from_the_manifest_and_the_command_line_wins() {
     let fx = Fixture::new();
@@ -1263,7 +1433,7 @@ fn a_bad_build_format_in_the_manifest_is_reported() {
     let dir = fx.novel();
     let manifest = dir.join("_book.toml");
     let text = fs::read_to_string(&manifest).unwrap();
-    fs::write(&manifest, format!("{text}\n[build]\nformat = \"pdf\"\n")).unwrap();
+    fs::write(&manifest, format!("{text}\n[build]\nformat = \"epub\"\n")).unwrap();
     fx.bart(&dir)
         .arg("build")
         .assert()
@@ -2339,6 +2509,11 @@ fn a_markdown_project_builds_to_html_only() {
         .assert()
         .failure()
         .stderr(predicate::str::contains("can't build Markdown to HTMLBook"));
+    f.bart(&dir)
+        .args(["build", "--format", "print"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("can't make a PDF of a Markdown"));
 }
 
 #[test]

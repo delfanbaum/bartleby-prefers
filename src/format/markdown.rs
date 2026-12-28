@@ -301,6 +301,9 @@ fn only_html(output: OutputFormat) -> Result<(), String> {
         OutputFormat::Htmlbook => {
             Err("bart can't build Markdown to HTMLBook yet, only to HTML".to_string())
         }
+        OutputFormat::Pdf | OutputFormat::Print => {
+            Err("bart can't make a PDF of a Markdown project yet, only HTML".to_string())
+        }
         OutputFormat::Docx => Err(
             "bart builds Markdown to HTML only; for DOCX, build HTML and convert it with pandoc"
                 .to_string(),
