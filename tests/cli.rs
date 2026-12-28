@@ -1383,6 +1383,40 @@ fn a_pdf_that_cannot_be_made_is_an_error() {
         .stdout(predicate::str::contains("style/book.css"));
 }
 
+#[cfg(unix)]
+#[test]
+fn preview_keeps_the_document_up_to_date() {
+    let fx = Fixture::new();
+    let dir = chapbook(&fx);
+    let kept = fx.state.display();
+    // Changes a piece, and stops once that shows in the document it was given.
+    fs::write(
+        fx.state.join("fake.sh"),
+        format!(
+            "echo \"$@\" > '{kept}/args'\ncp \"$2\" '{kept}/first'\n\
+             printf '\\nThe tide turned.\\n' >> '{}/tide.adoc'\n\
+             for i in $(seq 100); do\n\
+             if grep -q 'tide turned' \"$2\"; then cp \"$2\" '{kept}/second'; exit 0; fi\n\
+             sleep 0.1\ndone\nexit 1\n",
+            dir.display()
+        ),
+    )
+    .unwrap();
+    fx.bart(&dir)
+        .args(["preview", "--no-open", "--port", "0"])
+        .assert()
+        .success();
+    let args = fs::read_to_string(fx.state.join("args")).unwrap();
+    assert!(args.starts_with("preview /"), "{args}");
+    assert!(args.contains("book.css") && args.contains("--port 0 --no-open"));
+    for name in ["first", "second"] {
+        let page = fs::read_to_string(fx.state.join(name)).unwrap();
+        assert!(page.contains("<h1>Mine</h1>") && page.contains("src=\"file:///"));
+    }
+    // Nothing is left behind.
+    assert_eq!(fs::read_dir(dir.join("build")).unwrap().count(), 0);
+}
+
 #[test]
 fn an_outline_is_never_a_pdf() {
     let fx = Fixture::new();
@@ -2514,6 +2548,11 @@ fn a_markdown_project_builds_to_html_only() {
         .assert()
         .failure()
         .stderr(predicate::str::contains("can't make a PDF of a Markdown"));
+    f.bart(&dir)
+        .arg("preview")
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("can't preview a Markdown project"));
 }
 
 #[test]

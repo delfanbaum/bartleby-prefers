@@ -3,9 +3,10 @@
 //!
 //! `volksbuch` is given HTMLBook on its standard input, with the covers in it.
 
+use std::ffi::OsString;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{Child, ExitStatus, Stdio};
 
 use anyhow::{Context, Result, anyhow, bail};
 use clap::ValueEnum;
@@ -240,7 +241,20 @@ pub struct Job<'a> {
     pub no_back: bool,
 }
 
-impl Job<'_> {
+impl<'a> Job<'a> {
+    /// The whole book, with nothing left out.
+    pub fn whole(root: &'a Path, style: &'a Volksbuch, output: OutputFormat) -> Job<'a> {
+        Job {
+            root,
+            style,
+            output,
+            flip: flip(None, Some(style)),
+            whole: true,
+            no_front: false,
+            no_back: false,
+        }
+    }
+
     /// Fails if something it needs isn't there, before any work is done.
     pub fn check(&self) -> Result<()> {
         if !is_installed(command()) {
@@ -300,7 +314,7 @@ impl Job<'_> {
 
     /// Makes the PDF called `name` in `folder`, and another for the cover if that's separate.
     /// `volksbuch` says how to print it, and what's wrong with it, on standard error.
-    pub fn run(&self, html: &str, folder: &Path, name: &str) -> Result<()> {
+    pub fn run(&self, html: &[u8], folder: &Path, name: &str) -> Result<()> {
         let command = command();
         let mut child = editor::shell(command)
             .args(self.arguments(name))
@@ -311,7 +325,7 @@ impl Job<'_> {
             .spawn()
             .with_context(|| not_installed(command))?;
         if let Some(mut input) = child.stdin.take()
-            && let Err(e) = input.write_all(html.as_bytes())
+            && let Err(e) = input.write_all(html)
             // It stopped without reading it all, so its exit status says more.
             && e.kind() != ErrorKind::BrokenPipe
         {
@@ -320,12 +334,35 @@ impl Job<'_> {
             return Err(e).context("cannot pass the document to volksbuch");
         }
         let status = child.wait().context("cannot run volksbuch")?;
-        match status.code() {
-            Some(0) => Ok(()),
-            // What a shell says when there's no such program.
-            Some(127) => bail!("{}", not_installed(command)),
-            _ => bail!("volksbuch could not make the PDF"),
+        finished(status, "volksbuch could not make the PDF")
+    }
+
+    /// Starts `volksbuch preview` with `arguments`.
+    pub fn preview(&self, arguments: &[OsString]) -> Result<Child> {
+        let command = command();
+        editor::shell(command)
+            .args(arguments)
+            .stdin(Stdio::null())
+            .spawn()
+            .with_context(|| not_installed(command))
+    }
+
+    /// The arguments that make `volksbuch` show `document`.
+    pub fn preview_arguments(
+        &self,
+        document: &Path,
+        port: Option<u16>,
+        no_open: bool,
+    ) -> Vec<OsString> {
+        let mut args = vec!["preview".into(), document.into()];
+        args.extend(self.style_arguments());
+        if let Some(port) = port {
+            args.extend(["--port".into(), port.to_string().into()]);
         }
+        if no_open {
+            args.push("--no-open".into());
+        }
+        args
     }
 
     fn cover(&self) -> Cover {
@@ -339,8 +376,22 @@ impl Job<'_> {
         }
     }
 
-    fn arguments(&self, output: &str) -> Vec<std::ffi::OsString> {
-        let mut args: Vec<std::ffi::OsString> = vec!["-".into()];
+    /// The arguments that make the PDF `output` from standard input.
+    fn arguments(&self, output: &str) -> Vec<OsString> {
+        let mut args = vec!["-".into()];
+        args.extend(self.style_arguments());
+        args.extend(["--cover".into(), name(self.cover()).into()]);
+        if self.output == OutputFormat::Print {
+            args.extend(["--format".into(), "print".into()]);
+            args.extend(["--flip".into(), name(self.flip).into()]);
+        }
+        args.extend(["--output".into(), output.into()]);
+        args
+    }
+
+    /// The arguments that say what the document is and how it looks.
+    fn style_arguments(&self) -> Vec<OsString> {
+        let mut args: Vec<OsString> = Vec::new();
         let mut option = |name: &str, value: PathBuf| {
             args.push(name.into());
             args.push(value.into());
@@ -353,12 +404,6 @@ impl Job<'_> {
         if let Some(paper) = self.style.paper {
             option("--size", name(paper).into());
         }
-        option("--cover", name(self.cover()).into());
-        if self.output == OutputFormat::Print {
-            option("--format", "print".into());
-            option("--flip", name(self.flip).into());
-        }
-        option("--output", output.into());
         if self.style.default_css == Some(false) {
             args.push("--no-default-css".into());
         }
@@ -367,6 +412,16 @@ impl Job<'_> {
             args.push("--make-default-cover".into());
         }
         args
+    }
+}
+
+/// What `volksbuch` stopping with `status` means. `failed` is what to say if it went wrong.
+pub fn finished(status: ExitStatus, failed: &str) -> Result<()> {
+    match status.code() {
+        Some(0) => Ok(()),
+        // What a shell says when there's no such program.
+        Some(127) => bail!("{}", not_installed(command())),
+        _ => bail!("{failed}"),
     }
 }
 
@@ -502,13 +557,22 @@ mod tests {
         assert_eq!(
             line(&job(&style, OutputFormat::Print)),
             "- --from htmlbook --base-dir /book --css /book/a.css --css /book/b.css --size a4 \
-             --cover separate --format print --flip short --output x.pdf --no-default-css \
-             --make-default-cover"
+             --no-default-css --make-default-cover --cover separate --format print --flip short \
+             --output x.pdf"
         );
         // To read, the cover is with the pages.
         let reading = line(&job(&style, OutputFormat::Pdf));
         assert!(reading.contains("--cover inline"), "{reading}");
         assert!(!reading.contains("--flip"), "{reading}");
+        // The preview has no say in the cover's place, so it isn't given one.
+        let job = job(&style, OutputFormat::Pdf);
+        let preview = job.preview_arguments(Path::new("/x.html"), Some(0), true);
+        let preview: Vec<_> = preview.iter().map(|a| a.to_string_lossy()).collect();
+        assert_eq!(
+            preview.join(" "),
+            "preview /x.html --from htmlbook --base-dir /book --css /book/a.css \
+             --css /book/b.css --size a4 --no-default-css --make-default-cover --port 0 --no-open"
+        );
     }
 
     #[test]

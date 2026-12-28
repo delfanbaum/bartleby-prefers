@@ -45,32 +45,9 @@ pub struct BuildOutput {
 /// name is built as an article.
 pub fn build(project: &Project, request: &BuildRequest) -> Result<BuildOutput> {
     let selected = select(project, request)?;
-    for &i in &selected {
-        let piece = &project.pieces[i];
-        if !piece.path.is_file() {
-            bail!(
-                "{} is listed in the manifest but its file is missing",
-                piece.file
-            );
-        }
-    }
-    let paths: Vec<PathBuf> = selected
-        .iter()
-        .map(|&i| std::path::absolute(&project.pieces[i].path))
-        .collect::<std::io::Result<_>>()?;
+    let paths = paths(project, &selected)?;
     let paths: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
-
-    let mut front = BuildFront {
-        title: None,
-        author: None,
-        // The pieces may refer to these, whether or not there's a header.
-        attributes: project.manifest.build_attributes(),
-        root: std::path::absolute(&project.root)?,
-    };
-    if !request.no_front {
-        front.title = Some(project.title.clone());
-        front.author = project.manifest.author.clone();
-    }
+    let front = front(project, request.no_front)?;
     let format = project.format();
     let output = request.config.format;
     // One piece asked for by name is a document of its own, and part of a project never takes
@@ -109,19 +86,76 @@ pub fn build(project: &Project, request: &BuildRequest) -> Result<BuildOutput> {
             false => Ok(rendered),
         }
     })?;
-    // What `check` would say about the pieces' own text is worth hearing again here.
-    for &i in &selected {
-        let piece = &project.pieces[i];
-        let source = std::fs::read_to_string(&piece.path).unwrap_or_default();
-        let found = format.warnings(&source);
-        rendered
-            .warnings
-            .extend(found.into_iter().map(|w| format!("{}: {w}", piece.file)));
-    }
+    rendered.warnings.extend(text_warnings(project, &selected));
     Ok(BuildOutput {
         pieces: selected.len(),
         ..rendered
     })
+}
+
+/// The files of the pieces `selected`, as absolute paths. Fails if one is missing.
+fn paths(project: &Project, selected: &[usize]) -> Result<Vec<PathBuf>> {
+    let path = |&i: &usize| {
+        let piece = &project.pieces[i];
+        if !piece.path.is_file() {
+            bail!(
+                "{} is listed in the manifest but its file is missing",
+                piece.file
+            );
+        }
+        Ok(std::path::absolute(&piece.path)?)
+    };
+    selected.iter().map(path).collect()
+}
+
+fn front(project: &Project, no_front: bool) -> Result<BuildFront> {
+    let named = !no_front;
+    Ok(BuildFront {
+        title: named.then(|| project.title.clone()),
+        author: project.manifest.author.clone().filter(|_| named),
+        // The pieces may refer to these, whether or not there's a header.
+        attributes: project.manifest.build_attributes(),
+        root: std::path::absolute(&project.root)?,
+    })
+}
+
+/// What `check` would say about the pieces' own text, which is worth hearing again in a build.
+fn text_warnings(project: &Project, selected: &[usize]) -> Vec<String> {
+    let of = |&i: &usize| {
+        let piece = &project.pieces[i];
+        let source = std::fs::read_to_string(&piece.path).unwrap_or_default();
+        let found = project.format().warnings(&source).into_iter();
+        found.map(|w| format!("{}: {w}", piece.file))
+    };
+    selected.iter().flat_map(of).collect()
+}
+
+/// The whole project as `volksbuch` is given it, covers and all, for `job`.
+pub fn pages(project: &Project, job: &Job, scratch: &Path) -> Result<Rendered> {
+    let selected: Vec<usize> = (0..project.pieces.len())
+        .filter(|&i| !project.pieces[i].excluded)
+        .collect();
+    if selected.is_empty() {
+        bail!("there are no pieces to show");
+    }
+    let paths = paths(project, &selected)?;
+    let paths: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
+    let front = front(project, false)?;
+    let rendered = project
+        .format()
+        .build(scratch, &front, &paths, job.output)
+        .map_err(anyhow::Error::msg)?;
+    let mut rendered = with_covers(job, rendered)?;
+    rendered.warnings.extend(text_warnings(project, &selected));
+    Ok(rendered)
+}
+
+fn with_covers(job: &Job, mut rendered: Rendered) -> Result<Rendered> {
+    let html = std::str::from_utf8(&rendered.bytes).context("the document isn't UTF-8")?;
+    let (html, warnings) = job.add_covers(html)?;
+    rendered.bytes = html.into_bytes();
+    rendered.warnings.extend(warnings);
+    Ok(rendered)
 }
 
 /// What an outline says about a project: its included pieces, in order.
@@ -199,9 +233,8 @@ pub fn outline(project: &Project, config: &ResolvedBuild, all: bool) -> Result<B
 /// Turns the HTMLBook in `rendered` into the PDF `name`. If the cover is apart, its PDF goes
 /// straight into the output folder, which holds `scratch`.
 fn make_pdf(job: &Job, rendered: Rendered, scratch: &Path, name: &str) -> Result<Rendered> {
-    let html = String::from_utf8(rendered.bytes).context("the document isn't UTF-8")?;
-    let (html, found) = job.add_covers(&html)?;
-    job.run(&html, scratch, name)?;
+    let Rendered { bytes, warnings } = with_covers(job, rendered)?;
+    job.run(&bytes, scratch, name)?;
     let read = |name: &str| {
         let path = scratch.join(name);
         std::fs::read(&path).with_context(|| format!("volksbuch made no {name}"))
@@ -213,8 +246,6 @@ fn make_pdf(job: &Job, rendered: Rendered, scratch: &Path, name: &str) -> Result
     {
         write::atomic_write(&dir.join(&cover), &read(&cover)?, None)?;
     }
-    let mut warnings = rendered.warnings;
-    warnings.extend(found);
     Ok(Rendered { bytes, warnings })
 }
 

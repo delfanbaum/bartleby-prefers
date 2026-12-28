@@ -195,6 +195,7 @@ bart exclude <piece>                    # leave it out of counts and builds
 bart include <piece>                    # put it back
 
 bart build           # build the project into build/ (html by default)
+bart preview         # show a chapbook in the browser as you write (see Chapbooks)
 bart outline         # a document listing each piece's title, description, status and count
 ```
 
@@ -624,6 +625,15 @@ flip = "long"                      # long or short: the edge your printer flips 
 - `flip` can go under `[volksbuch]` in your own config too, since it's about your printer. The
   project's wins, and `bart build --flip` wins over both. If `volksbuch` isn't on your `PATH`, set
   `command` there as well. A project can't set that one.
+
+`bart preview` shows the book in your browser as it will look on paper, and updates it when you save
+a piece, a file it includes, a cover, a stylesheet or the manifest. If something can't be built, the
+last good pages stay up and the terminal says what's wrong. Ctrl-C stops it.
+
+- To pick up a change to an image, save the piece that uses it.
+- After changing `css`, `paper` or the like in `[volksbuch]`, stop it and run it again. (Changes
+  inside a stylesheet show at once.)
+- `--port` picks the port, and `--no-open` leaves the browser alone.
 
 CSS can load any file you can read, as `include::` can, so look over someone else's project before
 you build it.

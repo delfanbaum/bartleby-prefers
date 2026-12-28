@@ -20,6 +20,7 @@ use crate::history::{self, History};
 use crate::init;
 use crate::manifest::{Manifest, Part, Place, manifest_names, manifest_path};
 use crate::notes::{self, Note};
+use crate::preview;
 use crate::progress;
 use crate::project::{Project, Rollup};
 use crate::rename;
@@ -303,6 +304,15 @@ pub enum Command {
         #[arg(long, value_enum)]
         flip: Option<Flip>,
     },
+    /// Show the book in a browser as it will be printed, updating as you write (needs volksbuch)
+    Preview {
+        /// Port to serve it on; 0 picks a free one (default: volksbuch's own)
+        #[arg(long)]
+        port: Option<u16>,
+        /// Don't open a browser
+        #[arg(long)]
+        no_open: bool,
+    },
     /// Write a document listing each piece's title, description, status and word count
     Outline {
         /// Output format (default: the manifest's [build] format, else html)
@@ -568,6 +578,15 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
                 flip: *flip,
             };
             report_build(&mut out, &project, build::build(&project, &request)?)
+        }
+        Command::Preview { port, no_open } => {
+            let project = load(&project_root(&location)?)?;
+            let output = resolve_config(&project, None, &None).output;
+            let options = preview::Options {
+                port: *port,
+                no_open: *no_open,
+            };
+            preview::run(project, &output, options)
         }
         Command::Outline {
             format,
