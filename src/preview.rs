@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 
 use crate::build;
 use crate::config::OutputFormat;
@@ -39,12 +39,6 @@ pub struct Options {
 pub fn run(project: Project, output: &Path, options: Options) -> Result<()> {
     let root = std::path::absolute(&project.root)?;
     let style = project.manifest.volksbuch.clone().unwrap_or_default();
-    if !project.format().outputs().contains(&OutputFormat::Pdf) {
-        bail!(
-            "bart can't preview a {} project yet",
-            project.format().label()
-        );
-    }
     let job = Job::whole(&root, &style, OutputFormat::Pdf);
     job.check()?;
 

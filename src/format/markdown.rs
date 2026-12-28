@@ -20,6 +20,7 @@ use super::{
 use crate::config::OutputFormat;
 
 mod html;
+mod htmlbook;
 mod project_notes;
 #[cfg(feature = "tui")]
 mod sections;
@@ -39,7 +40,12 @@ impl Format for Markdown {
     }
 
     fn outputs(&self) -> &'static [OutputFormat] {
-        &[OutputFormat::Html]
+        &[
+            OutputFormat::Html,
+            OutputFormat::Htmlbook,
+            OutputFormat::Pdf,
+            OutputFormat::Print,
+        ]
     }
 
     /// A `README.md` is about the folder, not part of the work.
@@ -248,8 +254,11 @@ impl Format for Markdown {
         pieces: &[&Path],
         output: OutputFormat,
     ) -> Result<Rendered, String> {
-        only_html(output)?;
-        html::book(front, pieces)
+        no_docx(output)?;
+        match output {
+            OutputFormat::Html => html::book(front, pieces),
+            _ => htmlbook::book(front, pieces, output.is_pdf()),
+        }
     }
 
     fn article(
@@ -259,8 +268,11 @@ impl Format for Markdown {
         piece: &Path,
         output: OutputFormat,
     ) -> Result<Rendered, String> {
-        only_html(output)?;
-        html::article(front, piece)
+        no_docx(output)?;
+        match output {
+            OutputFormat::Html => html::article(front, piece),
+            _ => htmlbook::article(front, piece, output.is_pdf()),
+        }
     }
 
     fn outline(
@@ -270,7 +282,7 @@ impl Format for Markdown {
         rows: &[OutlineRow],
         output: OutputFormat,
     ) -> Result<Rendered, String> {
-        only_html(output)?;
+        no_docx(output)?;
         Ok(html::outline(title, rows))
     }
 
@@ -295,20 +307,12 @@ impl Format for Markdown {
     }
 }
 
-fn only_html(output: OutputFormat) -> Result<(), String> {
-    match output {
-        OutputFormat::Html => Ok(()),
-        OutputFormat::Htmlbook => {
-            Err("bart can't build Markdown to HTMLBook yet, only to HTML".to_string())
-        }
-        OutputFormat::Pdf | OutputFormat::Print => {
-            Err("bart can't make a PDF of a Markdown project yet, only HTML".to_string())
-        }
-        OutputFormat::Docx => Err(
-            "bart builds Markdown to HTML only; for DOCX, build HTML and convert it with pandoc"
-                .to_string(),
-        ),
+fn no_docx(output: OutputFormat) -> Result<(), String> {
+    if output == OutputFormat::Docx {
+        let instead = "bart doesn't build Markdown to DOCX; build HTML and convert it with pandoc";
+        return Err(instead.to_string());
     }
+    Ok(())
 }
 
 fn options() -> Options {

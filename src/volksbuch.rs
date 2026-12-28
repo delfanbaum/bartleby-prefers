@@ -292,13 +292,7 @@ impl<'a> Job<'a> {
                     );
                 }
                 let folder = path.parent().unwrap_or(self.root);
-                let page = map_images(&page, |src| {
-                    let found = find_image(src, folder, self.root);
-                    if found == Image::Missing {
-                        warnings.push(format!("{}: there's no image {src}", cover.file));
-                    }
-                    found.url()
-                });
+                let page = locate_images(&page, &cover.file, folder, self.root, &mut warnings);
                 covers.push_str(&format!(
                     "<section class=\"{}\">\n{page}\n</section>\n",
                     cover.class
@@ -461,6 +455,50 @@ pub fn find_image(target: &str, folder: &Path, root: &Path) -> Image {
         .map(|dir| dir.join(target))
         .find(|path| path.is_file())
         .map_or(Image::Missing, |path| Image::Found(file_url(&path)))
+}
+
+/// Returns `html` with the full path of each image in it. One that can't be found is left as it
+/// is, with a warning that names `file`, where the HTML is from.
+pub fn locate_images(
+    html: &str,
+    file: &str,
+    folder: &Path,
+    root: &Path,
+    warnings: &mut Vec<String>,
+) -> String {
+    map_images(html, |src| {
+        let found = match find_image(src, folder, root) {
+            // It may be written as a URL has to be, such as `a%20b.png`.
+            Image::Missing => find_image(&decoded(src), folder, root),
+            found => found,
+        };
+        if found == Image::Missing {
+            warnings.push(format!("{file}: there's no image {src}"));
+        }
+        found.url()
+    })
+}
+
+/// A path as it was before it was put in a URL and then an attribute.
+fn decoded(src: &str) -> String {
+    let src = src.replace("&#x27;", "'").replace("&amp;", "&");
+    let mut bytes = Vec::new();
+    let mut rest = src.as_bytes();
+    while let Some((&byte, after)) = rest.split_first() {
+        let hex = after.get(..2).filter(|_| byte == b'%');
+        let hex = hex.and_then(|h| std::str::from_utf8(h).ok());
+        match hex.and_then(|h| u8::from_str_radix(h, 16).ok()) {
+            Some(value) => {
+                bytes.push(value);
+                rest = &after[2..];
+            }
+            None => {
+                bytes.push(byte);
+                rest = after;
+            }
+        }
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 /// The URL of a file, given its absolute path.

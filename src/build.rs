@@ -76,7 +76,7 @@ pub fn build(project: &Project, request: &BuildRequest) -> Result<BuildOutput> {
         Some((_, piece)) => format.article(scratch, &front, piece, output),
         None => format.build(scratch, &front, &paths, output),
     };
-    if output.is_pdf() && format.outputs().contains(&output) {
+    if output.is_pdf() {
         job.check()?;
     }
     let mut rendered = write_output(project, &request.config, &name, |scratch| {

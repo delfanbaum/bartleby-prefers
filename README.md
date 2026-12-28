@@ -293,7 +293,8 @@ which starts each titled piece on a new page in DOCX. Set `doctype` yourself to 
 
 Attributes apply to `bart build`, but not yet to previews or word counts, where `{place}` stays as
 written. A piece that sets one of them itself changes it for the pieces after it too, so
-`bart check` points that out. (A Markdown project only uses `lang`, the document's language.)
+`bart check` points that out. (A Markdown project only uses `lang`, the document's language, and `doctype`,
+which matters to `htmlbook` and PDF builds.)
 
 ### Front and back matter
 
@@ -572,7 +573,7 @@ styling of its own.
 | Source | Builds to |
 | --- | --- |
 | AsciiDoc | `html`, `htmlbook`, `docx`, and `pdf` or `print` (see [Chapbooks](#chapbooks)) |
-| Markdown | `html`, with curly quotes and dashes filled in. For DOCX, convert it with `pandoc`. |
+| Markdown | `html`, `htmlbook`, `pdf` and `print`, with curly quotes and dashes filled in. For DOCX, convert it with `pandoc`. |
 
 `htmlbook` is [HTMLBook](https://oreillymedia.github.io/HTMLBook/): HTML that marks the title page,
 chapters, poems and footnotes for tools that lay out pages. It's written to
@@ -592,7 +593,7 @@ output = "dist"
 
 ### Chapbooks
 
-`bart` can make an AsciiDoc project into a small book to print at home, fold and staple, using
+`bart` can make a project into a small book to print at home, fold and staple, using
 [volksbuch](https://github.com/delfanbaum/volksbuch), which you install separately:
 
 ```
@@ -616,10 +617,13 @@ flip = "long"                      # long or short: the edge your printer flips 
 
 - A cover file is HTML, and holds only what goes on the page: no `<html>` or `<body>`. Style it in
   your CSS as `.front-cover`, `.back-cover` and so on. A cover can also be a block in a piece, such
-  as `[.back-cover]`, but not both.
+  as `[.back-cover]` in AsciiDoc, but not both.
 - Images are looked for beside the piece (or cover) that names them, then from the project's folder.
-  One inside a paragraph (`image:x.png[]`) is only looked for from the project's folder. If one is
-  missing, `bart` warns you and makes the PDF without it.
+  In AsciiDoc, one inside a paragraph (`image:x.png[]`) is only looked for from the project's folder.
+  If one is missing, `bart` warns you and makes the PDF without it.
+- In Markdown, an image that is a paragraph of its own is a figure, and its title is the caption:
+  `![Alt](x.png "Caption")`. For a dedication on its own page, put the text between
+  `<section data-type="dedication">` and `</section>`, with blank lines around it.
 - Pieces built by name are for proofing, so they get the style but no covers. `--no-front` leaves
   out the front cover too, and `--no-back` the back one.
 - `flip` can go under `[volksbuch]` in your own config too, since it's about your printer. The

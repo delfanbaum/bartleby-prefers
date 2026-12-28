@@ -50,14 +50,14 @@ pub(super) fn article(front: &BuildFront, piece: &Path) -> Result<Rendered, Stri
 }
 
 /// A piece's file name and its text.
-fn read(path: &Path) -> Result<(String, String), String> {
+pub(super) fn read(path: &Path) -> Result<(String, String), String> {
     let name = path.file_name().unwrap_or(path.as_os_str());
     let name = name.to_string_lossy().into_owned();
     let source = std::fs::read_to_string(path).map_err(|e| format!("cannot read {name}: {e}"))?;
     Ok((name, source))
 }
 
-fn language(front: &BuildFront) -> Option<&str> {
+pub(super) fn language(front: &BuildFront) -> Option<&str> {
     let lang = front.attributes.iter().find(|(name, _)| name == "lang");
     lang.map(|(_, value)| value.as_str())
 }
@@ -106,35 +106,39 @@ fn page(title: &str, language: Option<&str>, body: &str) -> String {
     )
 }
 
-fn escape(text: &str) -> String {
+pub(super) fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")
 }
 
-/// One piece as HTML, and what went wrong with it. `number` keeps its footnotes apart from those
-/// of the other pieces.
-fn section(source: &str, number: usize, place: &Place) -> (String, Vec<String>) {
-    let (level_of, byline) = match place {
-        // The book's title is the only first-level heading.
-        Place::Chapter => (lower as fn(HeadingLevel) -> HeadingLevel, None),
-        Place::Alone { author } => (
-            std::convert::identity as fn(HeadingLevel) -> HeadingLevel,
-            author.map(byline),
-        ),
-    };
+/// A piece, read and ready to be written as some kind of HTML.
+pub(super) struct Piece<'a> {
+    /// With comments left out and poems as HTML. A title that is only in the front matter is
+    /// a first-level heading at the start.
+    pub events: Vec<Event<'a>>,
+    pub problems: Vec<String>,
+}
+
+/// Reads a piece. `number` keeps its footnotes apart from those of the other pieces, and `poem`
+/// writes a poem, given its text and who it's by.
+pub(super) fn parse(
+    source: &str,
+    number: usize,
+    poem_html: fn(&str, &str, Options) -> String,
+) -> Piece<'_> {
     let (front, start) = split(source);
     let body = &source[start..];
     // Curly quotes, dashes and ellipses, as a printed page has them.
-    let parse = options() | Options::ENABLE_SMART_PUNCTUATION;
+    let options = options() | Options::ENABLE_SMART_PUNCTUATION;
     let mut events = Vec::new();
     let mut block = None;
     let mut unclosed = false;
     let label = |name: CowStr| CowStr::from(format!("p{number}-{name}"));
     let mut top_heading = false;
     let mut poem: Option<(String, String)> = None;
-    for event in Parser::new_ext(body, parse) {
+    for event in Parser::new_ext(body, options) {
         let event = match event {
             Event::Start(Tag::CodeBlock(ref kind)) if verse::attribution(kind).is_some() => {
                 let by = verse::attribution(kind).unwrap_or_default().to_string();
@@ -147,7 +151,7 @@ fn section(source: &str, number: usize, place: &Place) -> (String, Vec<String>) 
             }
             Event::End(TagEnd::CodeBlock) if poem.is_some() => {
                 let (text, by) = poem.take().unwrap_or_default();
-                Event::Html(verse_block(&text, &by, parse).into())
+                Event::Html(poem_html(&text, &by, options).into())
             }
             // A block of HTML comes a line at a time, and a comment may run over several.
             Event::Start(Tag::HtmlBlock) => {
@@ -171,21 +175,10 @@ fn section(source: &str, number: usize, place: &Place) -> (String, Vec<String>) 
                 unclosed |= open;
                 Event::InlineHtml(kept.into())
             }
-            Event::Start(Tag::Heading {
-                level,
-                id,
-                classes,
-                attrs,
-            }) => {
+            Event::Start(Tag::Heading { level, .. }) => {
                 top_heading |= level == HeadingLevel::H1;
-                Event::Start(Tag::Heading {
-                    level: level_of(level),
-                    id,
-                    classes,
-                    attrs,
-                })
+                event
             }
-            Event::End(TagEnd::Heading(level)) => Event::End(TagEnd::Heading(level_of(level))),
             Event::FootnoteReference(name) => Event::FootnoteReference(label(name)),
             Event::Start(Tag::FootnoteDefinition(name)) => {
                 Event::Start(Tag::FootnoteDefinition(label(name)))
@@ -194,44 +187,82 @@ fn section(source: &str, number: usize, place: &Place) -> (String, Vec<String>) 
         };
         events.push(event);
     }
-    let mut out = String::new();
-    // A piece titled only in its front matter still starts with a heading.
     let titled = front.and_then(|f| f.get("title")).filter(|t| !t.is_empty());
     if let Some(title) = titled.filter(|_| !top_heading) {
-        let tag = level_of(HeadingLevel::H1);
-        out.push_str(&format!("<{tag}>{}</{tag}>\n", escape(&title)));
-        out.push_str(&byline.unwrap_or_default());
-    } else if let Some(byline) = byline
-        && let Some(Event::Start(Tag::Heading { level, .. })) = events.first()
-        && *level == HeadingLevel::H1
-        && let Some(end) = events
-            .iter()
-            .position(|e| matches!(e, Event::End(TagEnd::Heading(_))))
-    {
-        events.insert(end + 1, Event::Html(byline.into()));
+        let level = HeadingLevel::H1;
+        let heading = Tag::Heading {
+            level,
+            id: None,
+            classes: Vec::new(),
+            attrs: Vec::new(),
+        };
+        let heading = [
+            Event::Start(heading),
+            Event::Text(title.into()),
+            Event::End(TagEnd::Heading(level)),
+        ];
+        events.splice(..0, heading);
     }
-    html::push_html(&mut out, events.into_iter());
     let problems = if unclosed {
         vec!["a comment is never closed, so what follows it is left out".to_string()]
     } else {
         Vec::new()
     };
-    (out, problems)
+    Piece { events, problems }
+}
+
+pub(super) fn render(events: Vec<Event>) -> String {
+    let mut out = String::new();
+    html::push_html(&mut out, events.into_iter());
+    out
+}
+
+/// One piece as HTML, and what went wrong with it. `number` keeps its footnotes apart from those
+/// of the other pieces.
+fn section(source: &str, number: usize, place: &Place) -> (String, Vec<String>) {
+    let Piece {
+        mut events,
+        problems,
+    } = parse(source, number, verse_block);
+    match place {
+        // The book's title is the only first-level heading.
+        Place::Chapter => {
+            for event in &mut events {
+                match event {
+                    Event::Start(Tag::Heading { level, .. })
+                    | Event::End(TagEnd::Heading(level)) => *level = lower(*level),
+                    _ => {}
+                }
+            }
+        }
+        Place::Alone { author } => {
+            if let Some(author) = author
+                && let Some(Event::Start(Tag::Heading { level, .. })) = events.first()
+                && *level == HeadingLevel::H1
+                && let Some(end) = events
+                    .iter()
+                    .position(|e| matches!(e, Event::End(TagEnd::Heading(_))))
+            {
+                events.insert(end + 1, Event::Html(byline(author).into()));
+            }
+        }
+    }
+    (render(events), problems)
+}
+
+/// The inside of a poem, or who it's by, as HTML.
+pub(super) fn verse_markup(text: &str, options: Options) -> String {
+    render(verse::events(text, options))
 }
 
 /// A poem, marked up as `asciidocr` marks up `[verse]`, so that the two look alike.
-fn verse_block(text: &str, by: &str, parse: Options) -> String {
-    let inline = |text: &str| {
-        let mut out = String::new();
-        html::push_html(&mut out, verse::events(text, parse).into_iter());
-        out
-    };
+fn verse_block(text: &str, by: &str, options: Options) -> String {
     let mut out = format!(
         "<div class=\"verseblock\">\n<pre class=\"content\">{}</pre>\n",
-        inline(text)
+        verse_markup(text, options)
     );
     if !by.is_empty() {
-        let by = inline(by);
+        let by = verse_markup(by, options);
         out.push_str(&format!(
             "<div class=\"attribution\">\n&#8212; {by}\n</div>\n"
         ));

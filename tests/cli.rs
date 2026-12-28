@@ -2503,7 +2503,7 @@ fn a_markdown_folder_can_be_adopted_and_worked_in() {
 }
 
 #[test]
-fn a_markdown_project_builds_to_html_only() {
+fn a_markdown_project_builds_to_html_but_not_docx() {
     let f = Fixture::new();
     let dir = f.root.join("md");
     fs::create_dir(&dir).unwrap();
@@ -2541,18 +2541,10 @@ fn a_markdown_project_builds_to_html_only() {
     f.bart(&dir)
         .args(["build", "--format", "htmlbook"])
         .assert()
-        .failure()
-        .stderr(predicate::str::contains("can't build Markdown to HTMLBook"));
-    f.bart(&dir)
-        .args(["build", "--format", "print"])
-        .assert()
-        .failure()
-        .stderr(predicate::str::contains("can't make a PDF of a Markdown"));
-    f.bart(&dir)
-        .arg("preview")
-        .assert()
-        .failure()
-        .stderr(predicate::str::contains("can't preview a Markdown project"));
+        .success();
+    let book = fs::read_to_string(dir.join("build/md.htmlbook.html")).unwrap();
+    assert!(book.contains("<section data-type=\"sect1\">\n<h1>Rain</h1>"));
+    assert!(!book.contains("TODO") && !book.contains("status"), "{book}");
 }
 
 #[test]
