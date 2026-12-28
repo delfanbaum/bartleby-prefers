@@ -102,6 +102,8 @@ pub struct Manifest {
     /// Extra document attributes for builds (`[front.attributes]`), in file order. A name
     /// ending in `!` unsets it.
     pub attributes: Vec<(String, String)>,
+    /// Keys in `[front]` that nothing reads.
+    pub unused_front: Vec<String>,
     /// Build defaults (`[build]`).
     pub build: BuildConfig,
     /// How a PDF looks (`[volksbuch]`), if the project says.
@@ -277,6 +279,16 @@ impl Manifest {
                 .and_then(|t| t.get(key))
         };
 
+        // `toc` is known, though nothing can make a table of contents yet.
+        const FRONT_KEYS: [&str; 4] = ["title", "author", "toc", "attributes"];
+        let unused_front = front
+            .and_then(Item::as_table_like)
+            .into_iter()
+            .flat_map(|t| t.iter())
+            .map(|(key, _)| key.to_string())
+            .filter(|key| !FRONT_KEYS.contains(&key.as_str()))
+            .collect();
+
         let attributes = match front_get("attributes") {
             None => vec![],
             Some(item) => {
@@ -398,6 +410,7 @@ impl Manifest {
             title,
             author,
             attributes,
+            unused_front,
             build,
             volksbuch,
         })

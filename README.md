@@ -291,8 +291,8 @@ sectids = false       # :sectids!:
 A novel, story collection or essay collection (its `type`) gets `doctype = "book"` without asking,
 which starts each titled piece on a new page in DOCX. Set `doctype` yourself to change that.
 
-Attributes apply to `bart build`, but not yet to previews or word counts, where `{place}` stays as
-written. A piece that sets one of them itself changes it for the pieces after it too, so
+Attributes apply to `bart build` and the preview in the TUI, but not yet to word counts or the titles
+in lists, where `{place}` stays as written. A piece that sets one of them itself changes it for the pieces after it too, so
 `bart check` points that out. (A Markdown project only uses `lang`, the document's language, and `doctype`,
 which matters to `htmlbook` and PDF builds.)
 
@@ -534,7 +534,8 @@ checks every project below. It looks for:
 - a missing notes file, a project nested inside the project, and leftover `*.bart.swap.*` files.
 
 It also notes, without failing, a Markdown `---` that turns text into a heading, a piece that
-changes one of the manifest's document attributes, and a second manifest that's being ignored.
+changes one of the manifest's document attributes, a `{name}` that a build would leave as written, a
+key in `[front]` that isn't used, and a second manifest that's being ignored.
 
 Excluded pieces are not checked, so bad metadata in them is fine. The one note about an excluded
 piece is a missing file. In a terminal, `check` asks whether to remove that piece from the

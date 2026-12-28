@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use serde::Serialize;
 
+use crate::build;
 use crate::edit;
 use crate::manifest::manifests_in;
 use crate::project::{ProblemKind, Project};
@@ -106,6 +107,16 @@ fn findings_for(project: &Project) -> Vec<Finding> {
             ));
         }
     }
+
+    for key in &project.manifest.unused_front {
+        findings.push(Finding::new(
+            Severity::Note,
+            "unused-front-key",
+            None,
+            format!("`{key}` in [front] isn't used; document attributes go in [front.attributes]"),
+        ));
+    }
+    findings.extend(unresolved_references(project));
 
     // Each piece once, in manifest order.
     let mut done = HashSet::new();
@@ -233,6 +244,29 @@ fn findings_for(project: &Project) -> Vec<Finding> {
         ));
     }
     findings
+}
+
+/// Attribute references that a build of the whole project would leave as written.
+fn unresolved_references(project: &Project) -> Vec<Finding> {
+    let Ok(front) = build::front(project, false) else {
+        return Vec::new();
+    };
+    let built = project.pieces.iter().filter(|p| !p.excluded);
+    let read: Vec<_> = built
+        .filter_map(|p| Some((p, std::fs::read_to_string(&p.path).ok()?)))
+        .collect();
+    let sources: Vec<_> = read
+        .iter()
+        .map(|(p, source)| (p.path.as_path(), source.as_str()))
+        .collect();
+    let found = project.format().unresolved_references(&front, &sources);
+    found
+        .into_iter()
+        .map(|(index, message)| {
+            let piece = index.map(|i| read[i].0.file.as_str());
+            Finding::new(Severity::Note, "unresolved-attribute", piece, message)
+        })
+        .collect()
 }
 
 /// The manifest's document attributes that a piece gives another value or unsets, by name.
@@ -401,6 +435,32 @@ mod tests {
             ]
         );
         assert_eq!(check_project(dir.path(), ".".into()).errors(), 0);
+    }
+
+    #[test]
+    fn an_attribute_in_the_wrong_table_is_noted() {
+        let files = [
+            ("a.adoc", "= A\n\nSee {the-foo}.\n"),
+            ("cut.adoc", "{gone}\n"),
+            ("_notes.adoc", ""),
+        ];
+        let manifest = |table: &str| {
+            format!(
+                "pieces = [\"a.adoc\", \"cut.adoc\"]\nexclude = [\"cut.adoc\"]\n\
+                 [front]\ntitle = \"T\"\ntoc = true\n{table}the-foo = \"bar\"\n"
+            )
+        };
+        let wrong = project(&files, &manifest(""));
+        assert_eq!(
+            codes(wrong.path()),
+            [
+                ("unused-front-key", None),
+                ("unresolved-attribute", Some("a.adoc".to_string())),
+            ]
+        );
+        assert_eq!(check_project(wrong.path(), ".".into()).errors(), 0);
+        let right = project(&files, &manifest("[front.attributes]\n"));
+        assert_eq!(codes(right.path()), []);
     }
 
     #[test]

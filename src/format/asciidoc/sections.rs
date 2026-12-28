@@ -1,34 +1,15 @@
 //! A piece split at its headings and scene breaks. Each stretch is counted on its own, so that
 //! the counts follow the same rules as the piece's.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use super::{AsciiDoc, content, is_blank, plain_lines, split_lines};
-use crate::format::{Format, Section, is_source};
-
-/// Includes nested deeper than this are counted where they are and not split.
-const DEPTH: usize = 5;
+use super::{AsciiDoc, INCLUDE_DEPTH, content, included, is_blank, plain_lines, split_lines};
+use crate::format::{Format, Section};
 
 pub(super) fn split(path: &Path, source: &str) -> Vec<Section> {
     let mut sections = Vec::new();
     walk(path, source, None, "", 0, &mut sections);
     sections
-}
-
-/// The file a line includes whole, if it's one that can be split in turn.
-fn included(path: &Path, line: &str) -> Option<(String, PathBuf, String)> {
-    let (target, options) = content(line).strip_prefix("include::")?.split_once('[')?;
-    // Picked lines or tags aren't the whole file.
-    let options = options.trim_end().strip_suffix(']')?;
-    if !(options.is_empty() || options.starts_with("leveloffset=")) {
-        return None;
-    }
-    if !is_source(&AsciiDoc, target) {
-        return None;
-    }
-    let file = path.parent()?.join(target);
-    let source = std::fs::read_to_string(&file).ok()?;
-    Some((target.to_string(), file, source))
 }
 
 /// Adds the sections of `source`, which is `name`d if it was included, after `before`.
@@ -61,7 +42,7 @@ fn walk(
             starts.push((i, None, i + 1, None));
         } else if let Some(title) = heading(i) {
             starts.push((i, Some(title), i + 1, None));
-        } else if depth < DEPTH
+        } else if depth < INCLUDE_DEPTH
             && let Some(file) = included(path, lines[i])
         {
             starts.push((i, None, i + 1, Some(file)));

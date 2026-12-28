@@ -108,7 +108,7 @@ fn paths(project: &Project, selected: &[usize]) -> Result<Vec<PathBuf>> {
     selected.iter().map(path).collect()
 }
 
-fn front(project: &Project, no_front: bool) -> Result<BuildFront> {
+pub(crate) fn front(project: &Project, no_front: bool) -> Result<BuildFront> {
     let named = !no_front;
     Ok(BuildFront {
         title: named.then(|| project.title.clone()),

@@ -167,7 +167,13 @@ fn rendered(
     let piece = &pv.project.pieces[index];
     pv.project
         .format()
-        .preview(&piece.path, source, width.into(), line_numbers)?
+        .preview(
+            &piece.path,
+            source,
+            &pv.project.manifest.attributes,
+            width.into(),
+            line_numbers,
+        )?
         .into_text()
         .map_err(|e| e.to_string())
 }

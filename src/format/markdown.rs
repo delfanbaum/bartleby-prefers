@@ -291,6 +291,7 @@ impl Format for Markdown {
         &self,
         _path: &Path,
         source: &str,
+        _attributes: &[(String, String)],
         width: usize,
         line_numbers: bool,
     ) -> Result<String, String> {

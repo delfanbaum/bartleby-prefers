@@ -163,6 +163,17 @@ pub trait Format: Send + Sync {
         Vec::new()
     }
 
+    /// The references to document attributes that a build of `pieces` (each a path and its source,
+    /// in order) under `front` would leave as written. Each is a message and the index of the
+    /// piece it's in, or `None` for one in `front`.
+    fn unresolved_references(
+        &self,
+        _front: &BuildFront,
+        _pieces: &[(&Path, &str)],
+    ) -> Vec<(Option<usize>, String)> {
+        Vec::new()
+    }
+
     /// What a project's notes file is called unless the config says otherwise.
     fn notes_file(&self) -> &'static str;
 
@@ -260,12 +271,14 @@ pub trait Format: Send + Sync {
 
     /// The document laid out to read in a terminal, `width` columns wide, as text with color
     /// codes. Comments are left out. `path` is used to resolve includes, and `line_numbers` puts
-    /// the source line beside each line that starts one.
+    /// the source line beside each line that starts one. `attributes` are the project's, as in
+    /// `BuildFront`.
     #[cfg(feature = "tui")]
     fn preview(
         &self,
         path: &Path,
         source: &str,
+        attributes: &[(String, String)],
         width: usize,
         line_numbers: bool,
     ) -> Result<String, String>;

@@ -28,12 +28,14 @@ use asciidocr::scanner::Scanner;
 #[cfg(feature = "tui")]
 use super::Section;
 use super::{
-    Analysis, BuildFront, Format, MetaKey, Metadata, OutlineRow, ProjectNotes, Rendered, TodoMarker,
+    Analysis, BuildFront, Format, MetaKey, Metadata, OutlineRow, ProjectNotes, Rendered,
+    TodoMarker, is_source,
 };
 use crate::config::OutputFormat;
 
 mod images;
 mod project_notes;
+mod references;
 #[cfg(feature = "tui")]
 mod sections;
 
@@ -95,6 +97,14 @@ impl Format for AsciiDoc {
                 !HEADER_ONLY.contains(&name) && MetaKey::ALL.iter().all(|key| key.name() != name)
             })
             .collect()
+    }
+
+    fn unresolved_references(
+        &self,
+        front: &BuildFront,
+        pieces: &[(&Path, &str)],
+    ) -> Vec<(Option<usize>, String)> {
+        references::unresolved(front, pieces)
     }
 
     fn extensions(&self) -> &'static [&'static str] {
@@ -211,16 +221,22 @@ impl Format for AsciiDoc {
         &self,
         path: &Path,
         source: &str,
+        attributes: &[(String, String)],
         width: usize,
         line_numbers: bool,
     ) -> Result<String, String> {
         let origin = PathBuf::from(path);
         let src = source.to_string();
+        let above = format!("{}\n", article_attributes(attributes));
         let rendered = catch_unwind(AssertUnwindSafe(move || {
             let mut parser = Parser::new(origin);
             parser.skip_unresolved_includes = true;
+            // Scanned apart from the piece, so that the piece's line numbers stay its own.
+            let mut above: Vec<_> = Scanner::new(&above).collect();
+            // The last token is the end of the text, which this isn't.
+            above.pop();
             let graph = parser
-                .parse(Scanner::new(&src))
+                .parse(above.into_iter().chain(Scanner::new(&src)))
                 .map_err(|e| e.to_string())?;
             let mut options = TermOptions::default();
             options.width = width;
@@ -317,6 +333,16 @@ fn attribute_line(name: &str, value: &str) -> String {
     }
 }
 
+/// The lines that set a project's `attributes` for one piece on its own.
+fn article_attributes(attributes: &[(String, String)]) -> String {
+    attributes
+        .iter()
+        // The project may be a book, but this isn't.
+        .filter(|(name, _)| name.trim_matches('!') != "doctype")
+        .map(|(name, value)| attribute_line(name, value))
+        .collect()
+}
+
 /// A throwaway document that is `piece` with the attributes of `front` set above it. Whatever
 /// the piece sets itself comes later, and so wins.
 fn assemble_article(front: &BuildFront, piece: &Path) -> String {
@@ -325,12 +351,7 @@ fn assemble_article(front: &BuildFront, piece: &Path) -> String {
     if let Some(author) = front.author.as_deref().filter(|a| !a.is_empty()) {
         out.push_str(&attribute_line("author", author));
     }
-    for (name, value) in &front.attributes {
-        // The project may be a book, but this isn't.
-        if name.trim_matches('!') != "doctype" {
-            out.push_str(&attribute_line(name, value));
-        }
-    }
+    out.push_str(&article_attributes(&front.attributes));
     out.push_str(&format!("\ninclude::{}[]\n", piece.display()));
     out
 }
@@ -707,6 +728,25 @@ fn include_target(line: &str) -> Option<(&str, &str)> {
     line.strip_prefix("include::")?.split_once('[')
 }
 
+/// Includes nested deeper than this aren't followed.
+const INCLUDE_DEPTH: usize = 5;
+
+/// The file a line includes whole, if it's one that can be split in turn.
+fn included(path: &Path, line: &str) -> Option<(String, PathBuf, String)> {
+    let (target, options) = content(line).strip_prefix("include::")?.split_once('[')?;
+    // Picked lines or tags aren't the whole file.
+    let options = options.trim_end().strip_suffix(']')?;
+    if !(options.is_empty() || options.starts_with("leveloffset=")) {
+        return None;
+    }
+    if !is_source(&AsciiDoc, target) {
+        return None;
+    }
+    let file = path.parent()?.join(target);
+    let source = std::fs::read_to_string(&file).ok()?;
+    Some((target.to_string(), file, source))
+}
+
 /// The first title or heading outside delimited blocks, for pieces the parser rejects.
 fn first_heading(source: &str) -> Option<String> {
     let mut open: Option<&str> = None;
@@ -752,6 +792,25 @@ mod tests {
 
     fn read(src: &str) -> Metadata {
         AsciiDoc.read_metadata(src)
+    }
+
+    #[cfg(feature = "tui")]
+    #[test]
+    fn previews_fill_in_attributes_and_keep_line_numbers() {
+        let attributes =
+            [("the-foo", "bar"), ("doctype", "book")].map(|(n, v)| (n.to_string(), v.to_string()));
+        for title in ["= One\n:status: done\n\n", ""] {
+            let preview = |body: &str, attributes: &[(String, String)]| {
+                let source = format!("{title}{body}\n\nMore.\n");
+                AsciiDoc
+                    .preview(Path::new("p.adoc"), &source, attributes, 60, true)
+                    .unwrap()
+            };
+            assert_eq!(
+                preview("See {the-foo}.", &attributes),
+                preview("See bar.", &[])
+            );
+        }
     }
 
     #[test]

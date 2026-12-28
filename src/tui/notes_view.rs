@@ -321,7 +321,13 @@ fn notes_lines(pv: &ProjectView, view: &NotesView, width: u16) -> Vec<Line<'stat
         let path = pv.project.root.join(pv.project.manifest.notes_file());
         let format = pv.project.format();
         let text = format
-            .preview(Path::new(&path), &view.report.notes, width.into(), false)
+            .preview(
+                Path::new(&path),
+                &view.report.notes,
+                &[],
+                width.into(),
+                false,
+            )
             .and_then(|t| t.into_text().map_err(|e| e.to_string()));
         match text {
             Ok(text) => lines.extend(text.lines),
