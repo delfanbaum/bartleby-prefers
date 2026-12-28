@@ -214,27 +214,29 @@ pub enum Command {
         #[arg(long, conflicts_with = "text")]
         json: bool,
     },
-    /// Add a piece: create it, or list a file that's already there
+    /// Add pieces: create them, or list files that are already there
     #[command(group(clap::ArgGroup::new("at").args(["to", "before", "after"])))]
     Add {
-        /// The file, new or existing. Without an extension it gets the project's (.adoc or .md)
-        file: String,
+        /// The files, new or existing, in order. Without an extension they get the project's
+        /// (.adoc or .md). The options apply to all of them
+        #[arg(required = true, value_name = "FILE")]
+        files: Vec<String>,
         /// The title of a new piece (default: made from the file name)
         #[arg(long)]
         title: Option<String>,
-        /// Its number, as `list` counts them (default: last)
+        /// The number of the first, as `list` counts them (default: last)
         #[arg(long, value_name = "N")]
         to: Option<usize>,
-        /// Put it before this piece
+        /// Put them before this piece
         #[arg(long, value_name = "PIECE")]
         before: Option<String>,
-        /// Put it after this piece
+        /// Put them after this piece
         #[arg(long, value_name = "PIECE")]
         after: Option<String>,
-        /// List it as front matter
+        /// List them as front matter
         #[arg(long, conflicts_with_all = ["before", "after", "back"])]
         front: bool,
-        /// List it as back matter
+        /// List them as back matter
         #[arg(long, conflicts_with_all = ["before", "after"])]
         back: bool,
     },
@@ -479,7 +481,7 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
             note(&mut out, &mut project, &start, piece, text, *json)
         }
         Command::Add {
-            file,
+            files,
             title,
             to,
             before,
@@ -498,23 +500,23 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
             let other = neighbor(&project, &start, before, after)?;
             let place =
                 place(*to, &other, before.is_some(), count)?.unwrap_or(Place::At(count - 1));
-            let done = add::add(&mut project, file, title.as_deref(), place, part, &start)?;
+            let done = add::add(&mut project, files, title.as_deref(), place, part, &start)?;
             if let Some(warning) = &done.warning {
                 warn_line!("warning: progress not recorded: {warning}");
             }
-            let verb = if done.created { "Created" } else { "Found" };
             if matches!(done.outcome, WriteOutcome::SideFile { .. }) {
-                warn_line!("{verb} {}.", done.file);
+                for piece in &done.pieces {
+                    let verb = if piece.created { "Created" } else { "Found" };
+                    warn_line!("{verb} {}.", piece.file);
+                }
                 warn_line!("{}", edit::describe(&done.outcome, "list of pieces"));
                 std::process::exit(3);
             }
-            let verb = if done.created { "Created" } else { "Added" };
-            writeln!(
-                out,
-                "{verb} {}: {}",
-                done.file,
-                position(&project, &done.file)
-            )?;
+            for piece in &done.pieces {
+                let verb = if piece.created { "Created" } else { "Added" };
+                let position = position(&project, &piece.file);
+                writeln!(out, "{verb} {}: {position}", piece.file)?;
+            }
             Ok(())
         }
         Command::Reorder {

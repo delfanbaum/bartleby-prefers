@@ -188,6 +188,7 @@ bart todo add "check the dates" --piece <piece>
 bart todo done 1     # check off the first
 
 bart add 05-the-flood                   # create a piece, or list an existing file
+bart add 06-ebb 07-silt 08-salt         # or several at once
 bart remove <piece>                     # take it out of the project; --sketch moves the file too
 bart reorder <piece> --before <other>   # or --after <other>, or --to 3
 bart rename <piece> <new-name>          # or into a folder: part-one/
@@ -313,7 +314,7 @@ they stay out of the way: `m` shows them in the TUI, and `--all` in `bart list` 
 `bart outline`. They're numbered `f1`, `b1` and so on. To have something counted, such as a long
 afterword, keep it in `pieces`.
 
-`bart add <file> --front` or `--back` adds to them. To move a piece from one list to another,
+`bart add <files> --front` or `--back` adds to them. To move a piece from one list to another,
 edit the manifest.
 
 In a build, a piece without a title follows straight on from the one before it. In AsciiDoc, put
@@ -362,6 +363,10 @@ Removing or renaming a status doesn't change any piece: `bart check` shows which
 `--to`. If there's no such file, it is created with a title and empty `status`, `description`
 and `target` entries. The title is `--title`, or else comes from the file name (`05-the-flood`
 becomes "The flood"). A file that's already there is only listed, never changed.
+
+Name several files to scaffold a project in one go: `bart add 01-arrival 02-the-house 03-tide`.
+They're listed together in the order given, and any options apply to all of them. If one can't be
+added, none are.
 
 ### Removing pieces
 

@@ -39,21 +39,22 @@ impl App {
             .map(|p| p.file.clone());
         let place = after.as_deref().map_or(Place::At(usize::MAX), Place::After);
         let root = pv.project.root.clone();
-        match add::add(&mut pv.project, name, None, place, Part::Body, &root) {
+        match add::add(&mut pv.project, &[name], None, place, Part::Body, &root) {
             Err(e) => self.warn(format!("{e:#}")),
             Ok(Added {
                 outcome: outcome @ WriteOutcome::SideFile { .. },
                 ..
             }) => self.warn(edit::describe_short(&outcome, "order")),
             Ok(added) => {
-                let index = pv.project.pieces.iter().position(|p| p.file == added.file);
+                let piece = &added.pieces[0];
+                let index = pv.project.pieces.iter().position(|p| p.file == piece.file);
                 if let Some(index) = index {
                     pv.reveal(index);
                 }
                 match added.warning {
                     Some(warning) => self.warn(format!("progress not recorded: {warning}")),
-                    None if added.created => self.info(format!("Created {}.", added.file)),
-                    None => self.info(format!("Added {}.", added.file)),
+                    None if piece.created => self.info(format!("Created {}.", piece.file)),
+                    None => self.info(format!("Added {}.", piece.file)),
                 }
             }
         }

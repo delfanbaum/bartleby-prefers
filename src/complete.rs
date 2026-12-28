@@ -62,7 +62,7 @@ fn argument(command: &str, arg: Arg) -> Arg {
         ("include", "piece") => arg.add(pieces(Which::Excluded)),
         (_, "piece" | "pieces" | "before" | "after") => arg.add(pieces(Which::All)),
         ("edit", "file") => arg.add(ArgValueCompleter::new(piece_or_path)),
-        ("add", "file") | ("init", "exclude") => arg.value_hint(ValueHint::FilePath),
+        ("add", "files") | ("init", "exclude") => arg.value_hint(ValueHint::FilePath),
         ("new", "folder") => arg.value_hint(ValueHint::DirPath),
         ("set", "status") => arg.add(ArgValueCandidates::new(statuses)),
         ("new" | "init", "kind") => arg.add(ArgValueCandidates::new(|| candidates(init::TYPES))),

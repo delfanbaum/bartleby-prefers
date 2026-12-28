@@ -1894,6 +1894,47 @@ fn add_lists_an_existing_file_without_changing_it() {
 }
 
 #[test]
+fn add_takes_several_files_and_keeps_their_order() {
+    let f = Fixture::new();
+    let novel = f.novel();
+    fs::write(novel.join("found.adoc"), "Just words.\n").unwrap();
+    let files = || -> Vec<String> {
+        let text = fs::read_to_string(novel.join("_book.toml")).unwrap();
+        let doc: toml_edit::DocumentMut = text.parse().unwrap();
+        let list = doc["pieces"].as_array().unwrap().iter();
+        list.map(|v| v.as_str().unwrap().to_string()).collect()
+    };
+    let mut expected = files();
+    f.bart(&novel)
+        .args(["add", "x", "found.adoc", "part-two/y"])
+        .args(["--after", "01-arrival.adoc"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Created x.adoc: number 2 of"))
+        .stdout(predicate::str::contains("Added found.adoc: number 3 of"))
+        .stdout(predicate::str::contains(
+            "Created part-two/y.adoc: number 4 of",
+        ));
+    let new = ["x.adoc", "found.adoc", "part-two/y.adoc"].map(String::from);
+    expected.splice(1..1, new);
+    assert_eq!(files(), expected);
+
+    f.bart(&novel).args(["add", "p", "q"]).assert().success();
+    expected.extend(["p.adoc", "q.adoc"].map(String::from));
+    assert_eq!(files(), expected);
+
+    f.bart(&novel)
+        .args(["add", "map", "ded", "--front", "--title", "Untitled"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("in the front matter").count(2));
+    for name in ["map.adoc", "ded.adoc"] {
+        let text = fs::read_to_string(novel.join(name)).unwrap();
+        assert!(text.starts_with("= Untitled\n"));
+    }
+}
+
+#[test]
 fn add_refuses_without_leaving_anything_behind() {
     let f = Fixture::new();
     let novel = f.novel();
@@ -1906,6 +1947,11 @@ fn add_refuses_without_leaving_anything_behind() {
         &["add", "list.txt"],
         &["add", "new", "--to", "99"],
         &["add", "new", "--before", "nope.adoc"],
+        &["add"],
+        &["add", "new", "01-arrival"],
+        &["add", "new", "new.adoc"],
+        // Only fails once `new.adoc` has been made.
+        &["add", "new", "list.txt/inside"],
     ] {
         f.bart(&novel).args(args).assert().failure();
     }

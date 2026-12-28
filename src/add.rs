@@ -1,4 +1,4 @@
-//! Adding a piece: a new file, or one that's already there.
+//! Adding pieces: new files, or ones that are already there.
 
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -14,27 +14,82 @@ use crate::write::{SIDE_FILE_MARKER, WriteOutcome, find_editor_lock, update_file
 
 #[derive(Debug)]
 pub struct Added {
-    /// The manifest entry.
-    pub file: String,
-    /// Whether the file was made. `false` means it was there, and wasn't changed.
-    pub created: bool,
+    /// The pieces, in the order they were given.
+    pub pieces: Vec<AddedPiece>,
     /// The write to the manifest.
     pub outcome: WriteOutcome,
     /// Why the progress log couldn't be written, if it couldn't.
     pub warning: Option<String>,
 }
 
-/// Lists `target`, a path as typed in `cwd`, as a piece at `place`: in the same list as the piece
-/// that names, or else in `part`'s. A file that isn't there is
-/// created with `title` (or one made from its name) and empty metadata entries.
+#[derive(Debug)]
+pub struct AddedPiece {
+    /// The manifest entry.
+    pub file: String,
+    /// Whether the file was made. `false` means it was there, and wasn't changed.
+    pub created: bool,
+}
+
+/// A piece that can be added, before anything has been written.
+struct Planned {
+    path: PathBuf,
+    file: String,
+    /// What to put in the file, if it has to be made.
+    contents: Option<String>,
+}
+
+/// Lists `targets`, paths as typed in `cwd`, as pieces, one after another from `place`: in the
+/// same list as the piece that names, or else in `part`'s. A file that isn't there is created
+/// with `title` (or one made from its name) and empty metadata entries. If any of them can't be
+/// added, none are.
 pub fn add(
     project: &mut Project,
-    target: &str,
+    targets: &[impl AsRef<str>],
     title: Option<&str>,
     place: Place,
     part: Part,
     cwd: &Path,
 ) -> Result<Added> {
+    let mut planned: Vec<Planned> = Vec::new();
+    for target in targets {
+        let piece = plan(project, target.as_ref(), title, cwd)?;
+        if planned.iter().any(|p| same_file(&p.path, &piece.path)) {
+            bail!("{} is given more than once", piece.file);
+        }
+        planned.push(piece);
+    }
+
+    let mut made: Vec<&Path> = Vec::new();
+    let outcome = write_all(project, &planned, place, part, &mut made);
+    let outcome = match outcome {
+        Ok(outcome) => outcome,
+        Err(e) => {
+            // Take back the files made a moment ago, so the command can simply be run again.
+            for path in made {
+                let _ = fs::remove_file(path);
+            }
+            return Err(e);
+        }
+    };
+    *project = Project::load(&project.root)?;
+    // So that what gets written from here on counts as progress. The pieces are added either way.
+    let warning = history::record(project).err().map(|e| e.to_string());
+    let pieces = planned
+        .into_iter()
+        .map(|p| AddedPiece {
+            created: p.contents.is_some(),
+            file: p.file,
+        })
+        .collect();
+    Ok(Added {
+        pieces,
+        outcome,
+        warning,
+    })
+}
+
+/// Checks that `target` can be added, without writing anything.
+fn plan(project: &Project, target: &str, title: Option<&str>, cwd: &Path) -> Result<Planned> {
     let format = project.format();
     let extension = format.extensions()[0];
     let (path, file) = piece_path(project, target, cwd, extension)?;
@@ -42,63 +97,80 @@ pub fn add(
     if path.file_name().is_some_and(|n| n == notes) {
         bail!("{notes} is the project's notes file, not a piece");
     }
-    let listed = path.canonicalize().ok().is_some_and(|found| {
-        project
-            .pieces
-            .iter()
-            .any(|p| p.path.canonicalize().is_ok_and(|piece| piece == found))
-    });
+    let listed = project.pieces.iter().any(|p| same_file(&p.path, &path));
     if listed || project.manifest.lists(&file) {
         bail!("{file} is already a piece");
     }
 
-    let created = path.symlink_metadata().is_err();
-    if created {
-        // `bart add notes.txt` shouldn't make `notes.txt.adoc` beside the file that was meant.
-        if cwd.join(target).is_file() {
-            bail!("{target} is not an {} file", format.label());
+    if path.symlink_metadata().is_ok() {
+        if !path.is_file() {
+            bail!("{file} is not a file");
         }
-        if let Some(lock) = find_editor_lock(&path) {
-            bail!(
-                "{file} is open in an editor ({}). Save it or close it, then add it again.",
-                lock.display()
-            );
+        if title.is_some() {
+            bail!("{file} already exists, so --title would mean editing it");
         }
-        let title = match title.map(str::trim) {
-            Some(t) if t.contains(char::is_control) => bail!("a title is a single line"),
-            Some(t) if !t.is_empty() => t.to_string(),
-            _ => title_from(&path),
-        };
-        create(&path, &format.new_piece(&title))?;
-    } else if !path.is_file() {
-        bail!("{file} is not a file");
-    } else if title.is_some() {
-        bail!("{file} already exists, so --title would mean editing it");
+        return Ok(Planned {
+            path,
+            file,
+            contents: None,
+        });
     }
+    // `bart add notes.txt` shouldn't make `notes.txt.adoc` beside the file that was meant.
+    if cwd.join(target).is_file() {
+        bail!("{target} is not an {} file", format.label());
+    }
+    if let Some(lock) = find_editor_lock(&path) {
+        bail!(
+            "{file} is open in an editor ({}). Save it or close it, then add it again.",
+            lock.display()
+        );
+    }
+    let title = match title.map(str::trim) {
+        Some(t) if t.contains(char::is_control) => bail!("a title is a single line"),
+        Some(t) if !t.is_empty() => t.to_string(),
+        _ => title_from(&path),
+    };
+    let contents = Some(format.new_piece(&title));
+    Ok(Planned {
+        path,
+        file,
+        contents,
+    })
+}
 
+/// Makes the files that aren't there, noting each in `made`, then lists every piece in one
+/// write to the manifest.
+fn write_all<'a>(
+    project: &Project,
+    planned: &'a [Planned],
+    place: Place,
+    part: Part,
+    made: &mut Vec<&'a Path>,
+) -> Result<WriteOutcome> {
+    for piece in planned {
+        if let Some(contents) = &piece.contents {
+            create(&piece.path, contents)?;
+            made.push(&piece.path);
+        }
+    }
     let manifest = manifest_path(&project.root);
     let outcome = update_file(&project.root, &manifest, |src| {
-        with_piece(src, &file, place, part)
-    });
-    let outcome = match outcome {
-        Ok(outcome) => outcome,
-        Err(e) => {
-            // Take back the file made a moment ago, so the command can simply be run again.
-            if created {
-                let _ = fs::remove_file(&path);
-            }
-            return Err(e.into());
+        let mut text = src.to_string();
+        let mut place = place;
+        for piece in planned {
+            text = with_piece(&text, &piece.file, place, part)?;
+            place = Place::After(&piece.file);
         }
-    };
-    *project = Project::load(&project.root)?;
-    // So that what gets written from here on counts as progress. The piece is added either way.
-    let warning = history::record(project).err().map(|e| e.to_string());
-    Ok(Added {
-        warning,
-        file,
-        created,
-        outcome,
-    })
+        Ok(text)
+    })?;
+    Ok(outcome)
+}
+
+/// Whether two paths are the same, or lead to the same existing file.
+fn same_file(a: &Path, b: &Path) -> bool {
+    a == b
+        || a.canonicalize()
+            .is_ok_and(|a| b.canonicalize().is_ok_and(|b| a == b))
 }
 
 /// Where `target`, as typed in `cwd`, puts a piece: its absolute path and manifest entry. A name
