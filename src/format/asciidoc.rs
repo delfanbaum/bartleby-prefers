@@ -20,6 +20,7 @@ use asciidocr::backends::docx::{DocxOptions, render_docx_to_bytes};
 use asciidocr::backends::htmlbook::render_htmlbook;
 #[cfg(feature = "tui")]
 use asciidocr::backends::term::{TermOptions, render_term};
+use asciidocr::graph::asg::Asg;
 use asciidocr::graph::blocks::Block;
 use asciidocr::graph::inlines::Inline;
 use asciidocr::parser::{Parser, UnresolvedInclude};
@@ -182,20 +183,16 @@ impl Format for AsciiDoc {
         project_notes::todo_markers(source, marker)
     }
 
-    fn analyze(&self, path: &Path, source: &str) -> Result<Analysis, String> {
-        let origin = PathBuf::from(path);
-        let src = source.to_string();
+    fn analyze(
+        &self,
+        path: &Path,
+        source: &str,
+        attributes: &[(String, String)],
+    ) -> Result<Analysis, String> {
         // asciidocr is young; a panic on one piece must not take down the whole view.
-        let parsed = catch_unwind(AssertUnwindSafe(move || {
-            let mut parser = Parser::new(origin);
-            // Count what's there; missing includes are reported below.
-            parser.skip_unresolved_includes = true;
-            let graph = parser.parse(Scanner::new(&src));
-            graph.map(|g| (g, parser.unresolved_includes().to_vec()))
-        }));
+        let parsed = catch_unwind(AssertUnwindSafe(|| parse_piece(path, source, attributes)));
         let (graph, unresolved) = match parsed {
-            Ok(Ok(result)) => result,
-            Ok(Err(e)) => return Err(e.to_string()),
+            Ok(result) => result?,
             Err(_) => return Err("the AsciiDoc parser crashed on this file".to_string()),
         };
         let title = graph
@@ -225,30 +222,21 @@ impl Format for AsciiDoc {
         width: usize,
         line_numbers: bool,
     ) -> Result<String, String> {
-        let origin = PathBuf::from(path);
-        let src = source.to_string();
-        let above = format!("{}\n", article_attributes(attributes));
-        let rendered = catch_unwind(AssertUnwindSafe(move || {
-            let mut parser = Parser::new(origin);
-            parser.skip_unresolved_includes = true;
-            // Scanned apart from the piece, so that the piece's line numbers stay its own.
-            let mut above: Vec<_> = Scanner::new(&above).collect();
-            // The last token is the end of the text, which this isn't.
-            above.pop();
-            let graph = parser
-                .parse(above.into_iter().chain(Scanner::new(&src)))
-                .map_err(|e| e.to_string())?;
+        let rendered = catch_unwind(AssertUnwindSafe(|| {
+            let (graph, _) = parse_piece(path, source, attributes)?;
             let mut options = TermOptions::default();
             options.width = width;
             options.line_numbers = line_numbers;
+            // A project's `toc` is for the whole book, not for each of its pieces.
+            options.toc = false;
             render_term(&graph, &options).map_err(|e| e.to_string())
         }));
         rendered.unwrap_or_else(|_| Err("the AsciiDoc parser crashed on this file".to_string()))
     }
 
     #[cfg(feature = "tui")]
-    fn sections(&self, path: &Path, source: &str) -> Vec<Section> {
-        sections::split(path, source)
+    fn sections(&self, path: &Path, source: &str, attributes: &[(String, String)]) -> Vec<Section> {
+        sections::split(path, source, attributes)
     }
 
     fn quick_title(&self, source: &str) -> Option<String> {
@@ -343,6 +331,27 @@ fn article_attributes(attributes: &[(String, String)]) -> String {
         .collect()
 }
 
+/// Parses a piece on its own under the project's `attributes`, skipping the includes that can't be
+/// found, which are returned too.
+fn parse_piece(
+    path: &Path,
+    source: &str,
+    attributes: &[(String, String)],
+) -> Result<(Asg, Vec<UnresolvedInclude>), String> {
+    let mut parser = Parser::new(path.to_path_buf());
+    parser.skip_unresolved_includes = true;
+    // Entries, not `Parser::set_attribute`, which would leave a `{name}` in a value as written.
+    // They're scanned apart from the piece, so that the piece's line numbers stay its own.
+    let above = format!("{}\n", article_attributes(attributes));
+    let mut above: Vec<_> = Scanner::new(&above).collect();
+    // The last token is the end of the text, which this isn't.
+    above.pop();
+    let graph = parser
+        .parse(above.into_iter().chain(Scanner::new(source)))
+        .map_err(|e| e.to_string())?;
+    Ok((graph, parser.unresolved_includes().to_vec()))
+}
+
 /// A throwaway document that is `piece` with the attributes of `front` set above it. Whatever
 /// the piece sets itself comes later, and so wins.
 fn assemble_article(front: &BuildFront, piece: &Path) -> String {
@@ -359,14 +368,15 @@ fn assemble_article(front: &BuildFront, piece: &Path) -> String {
 /// A throwaway document that includes `pieces` under a header made from `front`.
 fn assemble(front: &BuildFront, pieces: &[&Path]) -> String {
     let mut out = String::new();
+    // Above the title, so that it can use them.
+    for (name, value) in &front.attributes {
+        out.push_str(&attribute_line(name, value));
+    }
     if let Some(title) = front.title.as_deref().filter(|t| !t.is_empty()) {
         out.push_str(&format!("= {title}\n"));
         if let Some(author) = front.author.as_deref().filter(|a| !a.is_empty()) {
             out.push_str(&format!("{author}\n"));
         }
-    }
-    for (name, value) in &front.attributes {
-        out.push_str(&attribute_line(name, value));
     }
     out.push('\n');
     for piece in pieces {
@@ -813,6 +823,31 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "tui")]
+    #[test]
+    fn previews_nest_and_unset_attributes_and_leave_out_the_contents() {
+        let attributes = [("place", "Rome"), ("trip", "to {place}"), ("toc", "")]
+            .map(|(n, v)| (n.to_string(), v.to_string()));
+        let source = "= One\n\nGo {trip}.\n\n:place!:\n\nNot {place}.\n\n== Two\n\nEnd.\n";
+        let text = AsciiDoc
+            .preview(Path::new("p.adoc"), source, &attributes, 60, false)
+            .unwrap();
+        assert!(text.contains("Go to Rome."), "{text}");
+        assert!(text.contains("Not {place}."), "{text}");
+        assert_eq!(text.matches("Two").count(), 1, "{text}");
+    }
+
+    #[test]
+    fn counts_and_titles_fill_in_attributes() {
+        let attributes = [("place".to_string(), "New York".to_string())];
+        let source = "= To {place}\n:status: done\n\nIn {place}.\n";
+        let a = AsciiDoc
+            .analyze(Path::new("p.adoc"), source, &attributes)
+            .unwrap();
+        assert_eq!(a.title.as_deref(), Some("To New York"));
+        assert_eq!(a.words, 6);
+    }
+
     #[test]
     fn reads_header_attributes() {
         let src = "= The House\n:status: revision\n:description: Mara finds the letters.\n:target: 4000\n\nBody.\n";
@@ -1002,7 +1037,7 @@ mod tests {
         let src =
             "= The House\n:status: done\n\n// a comment of several words\nOne two *three* four.\n";
         std::fs::write(&path, src).unwrap();
-        let a = AsciiDoc.analyze(&path, src).unwrap();
+        let a = AsciiDoc.analyze(&path, src, &[]).unwrap();
         assert_eq!(a.title.as_deref(), Some("The House"));
         assert_eq!(a.words, 6); // the title's two words count
     }
@@ -1014,7 +1049,7 @@ mod tests {
         let path = dir.path().join("p.adoc");
         let src = "== Heading\n\nOne two.\n\ninclude::inc.adoc[]\n";
         std::fs::write(&path, src).unwrap();
-        let a = AsciiDoc.analyze(&path, src).unwrap();
+        let a = AsciiDoc.analyze(&path, src, &[]).unwrap();
         assert_eq!(a.title.as_deref(), Some("Heading"));
         assert_eq!(a.words, 6);
     }
@@ -1024,7 +1059,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("p.adoc");
         let src = "Alpha beta.\n\nGamma delta.\n";
-        let a = AsciiDoc.analyze(&path, src).unwrap();
+        let a = AsciiDoc.analyze(&path, src, &[]).unwrap();
         assert_eq!(a.words, 4);
     }
 
@@ -1034,7 +1069,7 @@ mod tests {
         let path = dir.path().join("p.adoc");
         std::fs::write(dir.path().join("inc.adoc"), "\ninclude::nested.adoc[]\n").unwrap();
         let src = "= T\n\ninclude::missing.adoc[]\n\nHello there.\n\ninclude::inc.adoc[]\n";
-        let a = AsciiDoc.analyze(&path, src).unwrap();
+        let a = AsciiDoc.analyze(&path, src, &[]).unwrap();
         assert_eq!(a.words, 3); // everything that could be read
         assert_eq!(
             a.problems,
@@ -1101,7 +1136,7 @@ mod tests {
             let noted =
                 format!("{src}\n// bart-next: many more words here\n// bart-next: and more\n");
             let path = Path::new("piece.adoc");
-            let words = |s: &str| AsciiDoc.analyze(path, s).unwrap().words;
+            let words = |s: &str| AsciiDoc.analyze(path, s, &[]).unwrap().words;
             assert_eq!(words(&noted), words(&src), "{body}");
             let html = |s: &str| {
                 let out = render(path, s, OutputFormat::Html, false, Path::new(""));

@@ -291,8 +291,9 @@ sectids = false       # :sectids!:
 A novel, story collection or essay collection (its `type`) gets `doctype = "book"` without asking,
 which starts each titled piece on a new page in DOCX. Set `doctype` yourself to change that.
 
-Attributes apply to `bart build` and the preview in the TUI, but not yet to word counts or the titles
-in lists, where `{place}` stays as written. A piece that sets one of them itself changes it for the pieces after it too, so
+Attributes apply to builds, the preview in the TUI, word counts and the pieces' titles in lists. An
+attribute can use the ones above it, and the `[front]` title can use any of them in a build (its
+author can't). A piece that sets one of them itself changes it for the pieces after it too, so
 `bart check` points that out. (A Markdown project only uses `lang`, the document's language, and `doctype`,
 which matters to `htmlbook` and PDF builds.)
 

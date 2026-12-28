@@ -65,7 +65,9 @@ pub(super) fn split(source: &str) -> Vec<Section> {
         let title = before
             .filter(|d| !d.names_document)
             .and_then(|d| d.title.clone());
-        let own = Markdown.analyze(Path::new(""), text).map_or(0, |a| a.words);
+        let own = Markdown
+            .analyze(Path::new(""), text, &[])
+            .map_or(0, |a| a.words);
         let words = own + title.as_deref().map_or(0, |t| t.split_whitespace().count());
         if words == 0 {
             continue;

@@ -113,9 +113,9 @@ dependencies = [
 
 [[package]]
 name = "asciidocr"
-version = "0.6.0"
+version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65d26f504b0c6d430a523d10a251bec19f818725edcaa11f56bb5e169dd4e873"
+checksum = "445bcb637c7511837dd8f7c52aae139cfb0c01c61db82afe814f89324f6b386b"
 dependencies = [
  "anstyle",
  "docx-rs",

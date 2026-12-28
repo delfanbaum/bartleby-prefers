@@ -870,7 +870,7 @@ fn front_attributes_reach_every_piece_with_or_without_the_front() {
     fs::create_dir(&dir).unwrap();
     fs::write(
         dir.join("_book.toml"),
-        "pieces = [\"a.adoc\", \"b.adoc\"]\n[front]\ntitle = \"T\"\n\
+        "pieces = [\"a.adoc\", \"b.adoc\"]\n[front]\ntitle = \"To {place}\"\nauthor = \"A. Writer\"\n\
          [front.attributes]\nplace = \"Rome\"\nsectids = false\n",
     )
     .unwrap();
@@ -878,11 +878,12 @@ fn front_attributes_reach_every_piece_with_or_without_the_front() {
     fs::write(dir.join("b.adoc"), "= Two\n\nThen {place}.\n").unwrap();
     for extra in [None, Some("--no-front")] {
         fx.bart(&dir).arg("build").args(extra).assert().success();
-        let html = fs::read_to_string(dir.join("build/t.html")).unwrap();
+        let html = fs::read_to_string(dir.join("build/to-place.html")).unwrap();
         assert!(html.contains("First Rome."), "{html}");
         assert!(html.contains("Then Rome."), "{html}");
         assert!(!html.contains("id=\"_one\""), "{html}");
-        assert_eq!(html.contains("<h1>T</h1>"), extra.is_none(), "{html}");
+        assert_eq!(html.contains("<h1>To Rome</h1>"), extra.is_none(), "{html}");
+        assert_eq!(html.contains("A. Writer"), extra.is_none(), "{html}");
     }
 }
 

@@ -95,7 +95,10 @@ fn build(pv: &ProjectView, index: usize, view: &Preview, width: usize) -> Panel 
     let room = width.saturating_sub(1);
 
     let source = std::fs::read_to_string(&piece.path).unwrap_or_default();
-    let sections = pv.project.format().sections(&piece.path, &source);
+    let sections =
+        pv.project
+            .format()
+            .sections(&piece.path, &source, &pv.project.manifest.attributes);
     if !sections.is_empty() {
         panel.heading("Sections".to_string());
     }

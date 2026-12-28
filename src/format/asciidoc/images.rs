@@ -11,7 +11,7 @@ use crate::volksbuch::{Image, find_image};
 /// Gives each image in `blocks` its full path. An image that isn't in its piece's folder or in
 /// `root` is left as it is, with a warning.
 ///
-/// `asciidocr` 0.6 doesn't let the text of a paragraph be changed, so an image inside one has to
+/// `asciidocr` doesn't yet let the text of a paragraph be changed, so an image inside one has to
 /// be found from `root`, and there's a warning if it isn't
 /// (<https://github.com/delfanbaum/asciidocr/issues/53>).
 pub(super) fn locate(blocks: &mut [Block], root: &Path, warnings: &mut Vec<String>) {

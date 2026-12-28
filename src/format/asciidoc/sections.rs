@@ -6,9 +6,9 @@ use std::path::Path;
 use super::{AsciiDoc, INCLUDE_DEPTH, content, included, is_blank, plain_lines, split_lines};
 use crate::format::{Format, Section};
 
-pub(super) fn split(path: &Path, source: &str) -> Vec<Section> {
+pub(super) fn split(path: &Path, source: &str, attributes: &[(String, String)]) -> Vec<Section> {
     let mut sections = Vec::new();
-    walk(path, source, None, "", 0, &mut sections);
+    walk(path, source, attributes, None, "", 0, &mut sections);
     sections
 }
 
@@ -16,6 +16,7 @@ pub(super) fn split(path: &Path, source: &str) -> Vec<Section> {
 fn walk(
     path: &Path,
     source: &str,
+    attributes: &[(String, String)],
     name: Option<&str>,
     before: &str,
     depth: usize,
@@ -51,11 +52,21 @@ fn walk(
     for (n, (start, title, from, include)) in starts.iter().enumerate() {
         if let Some((target, file, text)) = include {
             let before = format!("{before}{}", lines[..*start].concat());
-            walk(file, text, Some(target), &before, depth + 1, sections);
+            walk(
+                file,
+                text,
+                attributes,
+                Some(target),
+                &before,
+                depth + 1,
+                sections,
+            );
         }
         let end = starts.get(n + 1).map_or(lines.len(), |next| next.0);
         let text = lines[*from..end.max(*from)].concat();
-        let own = AsciiDoc.analyze(path, &text).map_or(0, |a| a.words);
+        let own = AsciiDoc
+            .analyze(path, &text, attributes)
+            .map_or(0, |a| a.words);
         let words = own + title.as_deref().map_or(0, |t| t.split_whitespace().count());
         if words == 0 {
             continue;
@@ -115,7 +126,7 @@ mod tests {
     fn sections_start_at_breaks_and_headings() {
         let source = "= The House\n:status: done\n\n// note\nOne *two* three.\n\n'''\n\nFour five.\n\n\
                       ----\n'''\n----\n\n== Upstairs\n\nSix.\n\n'''\n";
-        let found: Vec<_> = split(Path::new("p.adoc"), source)
+        let found: Vec<_> = split(Path::new("p.adoc"), source, &[])
             .into_iter()
             .map(|s| (s.line, s.title, s.opening, s.words))
             .collect();
@@ -135,7 +146,7 @@ mod tests {
         )
         .unwrap();
         let source = "= Book\n\nBefore.\n\ninclude::part.adoc[leveloffset=+1]\n\nAfter it.\n";
-        let found: Vec<_> = split(&dir.path().join("book.adoc"), source)
+        let found: Vec<_> = split(&dir.path().join("book.adoc"), source, &[])
             .into_iter()
             .map(|s| (s.file, s.line, s.title, s.words))
             .collect();

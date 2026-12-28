@@ -182,7 +182,12 @@ impl Format for Markdown {
             .collect()
     }
 
-    fn analyze(&self, _path: &Path, source: &str) -> Result<Analysis, String> {
+    fn analyze(
+        &self,
+        _path: &Path,
+        source: &str,
+        _attributes: &[(String, String)],
+    ) -> Result<Analysis, String> {
         let (front, start) = split(source);
         let mut text = String::new();
         let mut heading: Option<String> = None;
@@ -299,12 +304,17 @@ impl Format for Markdown {
     }
 
     #[cfg(feature = "tui")]
-    fn sections(&self, _path: &Path, source: &str) -> Vec<Section> {
+    fn sections(
+        &self,
+        _path: &Path,
+        source: &str,
+        _attributes: &[(String, String)],
+    ) -> Vec<Section> {
         sections::split(source)
     }
 
     fn quick_title(&self, source: &str) -> Option<String> {
-        self.analyze(Path::new(""), source).ok()?.title
+        self.analyze(Path::new(""), source, &[]).ok()?.title
     }
 }
 
@@ -637,7 +647,10 @@ mod tests {
     use super::*;
 
     fn words(source: &str) -> usize {
-        Markdown.analyze(Path::new("p.md"), source).unwrap().words
+        Markdown
+            .analyze(Path::new("p.md"), source, &[])
+            .unwrap()
+            .words
     }
 
     #[test]
@@ -650,7 +663,7 @@ mod tests {
             assert_eq!(meta.status.as_deref(), Some("revision"));
             assert_eq!(meta.description.as_deref(), Some("A \"door\""));
             assert_eq!(meta.target.as_deref(), Some("4000"));
-            let analysis = Markdown.analyze(Path::new("p.md"), source).unwrap();
+            let analysis = Markdown.analyze(Path::new("p.md"), source, &[]).unwrap();
             assert_eq!(analysis.title.as_deref(), Some("The House"));
             assert_eq!(analysis.words, 4);
         }

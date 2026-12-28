@@ -232,7 +232,13 @@ pub trait Format: Send + Sync {
     fn todo_markers(&self, source: &str, marker: &str) -> Vec<TodoMarker>;
 
     /// Parses the piece for its title and word count. `path` is used to resolve includes.
-    fn analyze(&self, path: &Path, source: &str) -> Result<Analysis, String>;
+    /// `attributes` are the project's, as in `BuildFront`.
+    fn analyze(
+        &self,
+        path: &Path,
+        source: &str,
+        attributes: &[(String, String)],
+    ) -> Result<Analysis, String>;
 
     /// Builds `pieces` (absolute paths, in order) under `front` into one document. With no
     /// title in `front`, the document has no header, but its attributes still apply. Each piece's
@@ -284,9 +290,10 @@ pub trait Format: Send + Sync {
     ) -> Result<String, String>;
 
     /// The piece split at its headings and scene breaks, in order. The document's title isn't
-    /// part of any section, and a stretch with no words isn't one.
+    /// part of any section, and a stretch with no words isn't one. `attributes` are as in
+    /// `analyze`.
     #[cfg(feature = "tui")]
-    fn sections(&self, path: &Path, source: &str) -> Vec<Section>;
+    fn sections(&self, path: &Path, source: &str, attributes: &[(String, String)]) -> Vec<Section>;
 
     /// A title found without a full parse, for when `analyze` fails.
     fn quick_title(&self, source: &str) -> Option<String>;

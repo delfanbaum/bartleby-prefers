@@ -279,7 +279,7 @@ impl Manifest {
                 .and_then(|t| t.get(key))
         };
 
-        // `toc` is known, though nothing can make a table of contents yet.
+        // `toc` is known, though it does nothing yet.
         const FRONT_KEYS: [&str; 4] = ["title", "author", "toc", "attributes"];
         let unused_front = front
             .and_then(Item::as_table_like)

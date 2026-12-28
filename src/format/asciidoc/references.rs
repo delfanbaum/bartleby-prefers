@@ -11,10 +11,13 @@ use asciidocr::parser::Parser;
 use asciidocr::scanner::Scanner;
 
 use super::{
-    INCLUDE_DEPTH, assemble, included, is_line_comment, parse_entry, plain_lines, plain_text,
+    INCLUDE_DEPTH, assemble, attribute_line, included, is_line_comment, plain_lines, plain_text,
     read_entry, split_lines,
 };
 use crate::format::BuildFront;
+
+/// Why a name isn't filled in.
+const UNSET: &str = "no such attribute is set by then";
 
 /// What's wrong, with the index of the piece it's in (`None` for the manifest), in order. Each
 /// name is reported once in a piece.
@@ -23,30 +26,29 @@ pub(super) fn unresolved(
     pieces: &[(&Path, &str)],
 ) -> Vec<(Option<usize>, String)> {
     let mut found = Vec::new();
-    // The title and author come before the attributes, and values are taken as they are.
-    let named = [("title", &front.title), ("author", &front.author)];
-    for (key, text) in named {
-        for name in names(text.as_deref().unwrap_or_default()) {
-            let message = format!(
-                "`{{{name}}}` in the [front] {key} stays as written; attributes don't work there"
-            );
+    for name in names(front.author.as_deref().unwrap_or_default()) {
+        let message = format!(
+            "`{{{name}}}` in the [front] author stays as written; attributes don't work there"
+        );
+        found.push((None, message));
+    }
+    // An attribute can use the ones above it, and the title can use them all.
+    let mut header = String::new();
+    let mut check = |place: String, text: &str, header: &str| {
+        for name in names(text).into_iter().filter(|n| !resolves(header, n)) {
+            let message = format!("`{{{name}}}` in {place} stays as written: {UNSET}");
             found.push((None, message));
         }
-    }
+    };
     for (key, value) in &front.attributes {
-        for name in names(value) {
-            let message = format!(
-                "`{{{name}}}` in the attribute `{key}` stays as written; one attribute can't use \
-                 another"
-            );
-            found.push((None, message));
-        }
+        check(format!("the attribute `{key}`"), value, &header);
+        header.push_str(&attribute_line(key, value));
     }
+    let title = front.title.as_deref().unwrap_or_default();
+    check("the [front] title".to_string(), title, &header);
 
-    let set = front.attributes.iter().map(|(name, _)| name);
     let mut walk = Walk {
         header: assemble(front, &[]),
-        set: set.filter(|n| !n.contains('!')).cloned().collect(),
         resolved: HashSet::new(),
         reported: HashSet::new(),
         messages: Vec::new(),
@@ -63,8 +65,6 @@ pub(super) fn unresolved(
 struct Walk {
     /// The build's header, and every attribute entry since.
     header: String,
-    /// The names set so far, as written.
-    set: Vec<String>,
     /// Names known to be filled in, until the next entry.
     resolved: HashSet<String>,
     /// Names already reported in this piece.
@@ -81,12 +81,9 @@ impl Walk {
             if i < entry_end || is_line_comment(lines[i]) {
                 continue;
             }
-            if let (Some(entry), Some((name, _))) = (read_entry(&lines, i), parse_entry(lines[i])) {
+            if let Some(entry) = read_entry(&lines, i) {
                 entry_end = entry.end;
                 self.header.push_str(&lines[i..entry.end].concat());
-                if !name.contains('!') {
-                    self.set.push(name.to_string());
-                }
                 self.resolved.clear();
                 continue;
             }
@@ -115,16 +112,8 @@ impl Walk {
             Some(file) => format!("line {line} of {file}"),
             None => format!("line {line}"),
         };
-        let why = match self.set.iter().find(|s| s.eq_ignore_ascii_case(name)) {
-            Some(set) if set != name => format!("the attribute is spelled `{set}`"),
-            Some(_) if name.contains('_') => {
-                "names with `_` don't work yet, but ones with `-` do".to_string()
-            }
-            Some(_) => "it can't be filled in".to_string(),
-            None => "no such attribute is set by then".to_string(),
-        };
         self.messages.push(format!(
-            "`{{{name}}}` stays as written in a build: {why} ({place})"
+            "`{{{name}}}` stays as written in a build: {UNSET} ({place})"
         ));
     }
 }
@@ -222,24 +211,46 @@ mod tests {
     }
 
     #[test]
-    fn a_near_miss_says_why() {
+    fn case_and_underscores_do_not_matter() {
         let front = front(&[("Town", "Rome"), ("my_place", "Rome")]);
-        let source = "{Town} {town}\n\n{my_place}\n";
-        let messages = unresolved(&front, &[(Path::new("p.adoc"), source)]);
-        assert_eq!(messages.len(), 2, "{messages:?}");
-        assert!(
-            messages[0].1.contains("spelled `Town` (line 1)"),
-            "{messages:?}"
-        );
-        assert!(messages[1].1.contains("names with `_`"), "{messages:?}");
+        assert_eq!(found(&front, &["{Town} {town}\n\n{my_place}\n"]), []);
     }
 
     #[test]
-    fn the_manifest_cannot_use_its_own_attributes() {
-        let mut front = front(&[("place", "Rome"), ("nested", "in {place}")]);
-        front.title = Some("To {place}".into());
-        let place = (None, "{place}".to_string());
-        assert_eq!(found(&front, &[]), [place.clone(), place]);
+    fn a_name_is_unset_from_where_a_piece_unsets_it() {
+        let front = front(&[("place", "Rome")]);
+        let source = "In {place}.\n\n:place!:\n\nIn {place}.\n";
+        let messages = unresolved(&front, &[(Path::new("p.adoc"), source)]);
+        assert_eq!(messages.len(), 1, "{messages:?}");
+        assert!(messages[0].1.contains("(line 5)"), "{messages:?}");
+    }
+
+    #[test]
+    fn the_manifest_can_use_the_attributes_above() {
+        let mut front = front(&[
+            ("early", "{place}"),
+            ("place", "Rome"),
+            ("nested", "in {place}"),
+        ]);
+        front.title = Some("To {place}, {nope}".into());
+        front.author = Some("{place}".into());
+        let messages: Vec<_> = unresolved(&front, &[])
+            .into_iter()
+            .map(|(_, m)| m)
+            .collect();
+        assert_eq!(messages.len(), 3, "{messages:?}");
+        assert!(
+            messages[0].starts_with("`{place}` in the [front] author"),
+            "{messages:?}"
+        );
+        assert!(
+            messages[1].starts_with("`{place}` in the attribute `early`"),
+            "{messages:?}"
+        );
+        assert!(
+            messages[2].starts_with("`{nope}` in the [front] title"),
+            "{messages:?}"
+        );
     }
 
     #[test]

@@ -83,7 +83,7 @@ pub fn diff(project: &Project, selected: &[usize]) -> Result<DiffReport> {
                 .iter()
                 .filter_map(|file| Some((file, manifest.part_of(file)?)))
                 .map(|(file, part)| {
-                    let piece = head.piece(file, manifest.is_excluded(file), fmt)?;
+                    let piece = head.piece(file, manifest, fmt)?;
                     Ok(Piece { part, ..piece })
                 })
                 .collect::<Result<_>>()?
@@ -209,14 +209,14 @@ impl Head {
 
     /// Loads a piece, fetching includes until the parser finds no more that `HEAD` can supply.
     /// Includes show up a level at a time, so this can take a few passes.
-    fn piece(&mut self, file: &str, excluded: bool, fmt: &dyn Format) -> Result<Piece> {
+    fn piece(&mut self, file: &str, manifest: &Manifest, fmt: &dyn Format) -> Result<Piece> {
         let relative = self.prefix.join(file);
         self.fetch(&relative)?;
         let root = self.tree().join(&self.prefix);
         let path = root.join(file);
         let folder = path.parent().unwrap_or(&root);
         while let Ok(source) = std::fs::read_to_string(&path) {
-            let Ok(analysis) = fmt.analyze(&path, &source) else {
+            let Ok(analysis) = fmt.analyze(&path, &source, &manifest.attributes) else {
                 break;
             };
             let mut found = false;
@@ -241,7 +241,14 @@ impl Head {
             }
         }
         // A diff only looks at counts, so which statuses the project has doesn't matter.
-        Ok(load_piece(&root, file, excluded, fmt, &Statuses::default()))
+        Ok(load_piece(
+            &root,
+            file,
+            manifest.is_excluded(file),
+            fmt,
+            &Statuses::default(),
+            &manifest.attributes,
+        ))
     }
 
     /// Copies one file out of `HEAD`, following symlinks. `true` if this call added it.

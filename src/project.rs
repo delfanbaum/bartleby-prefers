@@ -173,7 +173,14 @@ impl Project {
             .flat_map(|part| manifest.part(part).iter().map(move |file| (part, file)))
             .map(|(part, file)| {
                 let excluded = manifest.is_excluded(file);
-                let piece = load_piece(root, file, excluded, fmt, &manifest.statuses);
+                let piece = load_piece(
+                    root,
+                    file,
+                    excluded,
+                    fmt,
+                    &manifest.statuses,
+                    &manifest.attributes,
+                );
                 Piece { part, ..piece }
             })
             .collect();
@@ -289,6 +296,7 @@ impl Project {
                 old.excluded,
                 fmt,
                 &self.manifest.statuses,
+                &self.manifest.attributes,
             )
         };
         notes::attach_next_notes(self, std::slice::from_mut(&mut piece));
@@ -365,8 +373,9 @@ pub fn load_piece(
     excluded: bool,
     fmt: &dyn Format,
     statuses: &Statuses,
+    attributes: &[(String, String)],
 ) -> Piece {
-    let mut piece = read_piece(root, file, excluded, fmt, statuses);
+    let mut piece = read_piece(root, file, excluded, fmt, statuses, attributes);
     if excluded {
         piece.problems.clear();
         piece.unknown_status = None;
@@ -380,6 +389,7 @@ fn read_piece(
     excluded: bool,
     fmt: &dyn Format,
     statuses: &Statuses,
+    attributes: &[(String, String)],
 ) -> Piece {
     let path = root.join(file);
     let mut piece = Piece {
@@ -443,7 +453,7 @@ fn read_piece(
         }
     }
 
-    match fmt.analyze(&path, &source) {
+    match fmt.analyze(&path, &source, attributes) {
         Ok(a) => {
             if let Some(t) = a.title {
                 piece.title = t;
