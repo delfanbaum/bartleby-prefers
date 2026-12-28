@@ -1197,6 +1197,47 @@ fn build_makes_docx() {
 }
 
 #[test]
+fn build_makes_htmlbook_beside_the_html() {
+    let fx = Fixture::new();
+    let dir = fx.root.join("small-hours");
+    fs::create_dir(&dir).unwrap();
+    let manifest = "type = \"chapbook\"\npieces = [\"rain.adoc\"]\nback_matter = [\"back.adoc\"]\n\
+                    [front]\ntitle = \"Small Hours\"\nauthor = \"A. Poet\"\n";
+    fs::write(dir.join("_book.toml"), manifest).unwrap();
+    fs::write(
+        dir.join("rain.adoc"),
+        "= Rain\n:status: drafting\n\n[verse]\n____\nIt came\n    in.\n____\n\nA note.footnote:[Here.]\n",
+    )
+    .unwrap();
+    fs::write(dir.join("back.adoc"), "[.back-cover]\n--\nThe end.\n--\n").unwrap();
+    fx.bart(&dir).arg("build").assert().success();
+    let html = fs::read_to_string(dir.join("build/small-hours.html")).unwrap();
+    fx.bart(&dir)
+        .args(["build", "--format", "htmlbook"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            "build/small-hours.htmlbook.html (2 pieces)",
+        ));
+    let book = fs::read_to_string(dir.join("build/small-hours.htmlbook.html")).unwrap();
+    for expected in [
+        "<body data-type=\"article\">",
+        "<h1>Small Hours</h1>",
+        "<p data-type=\"author\">A. Poet</p>",
+        "<h1>Rain</h1>",
+        "<pre data-type=\"verse\">It came\n    in.</pre>",
+        "<span data-type=\"footnote\">Here.</span>",
+        "<div class=\"back-cover\">",
+    ] {
+        assert!(book.contains(expected), "no {expected} in {book}");
+    }
+    assert!(!book.contains("drafting"), "{book}");
+    // The plain HTML is still there, as it was.
+    let after = fs::read_to_string(dir.join("build/small-hours.html")).unwrap();
+    assert_eq!(after, html);
+}
+
+#[test]
 fn build_defaults_come_from_the_manifest_and_the_command_line_wins() {
     let fx = Fixture::new();
     let dir = fx.novel();
@@ -2293,6 +2334,11 @@ fn a_markdown_project_builds_to_html_only() {
         .assert()
         .failure()
         .stderr(predicate::str::contains("pandoc"));
+    f.bart(&dir)
+        .args(["build", "--format", "htmlbook"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("can't build Markdown to HTMLBook"));
 }
 
 #[test]

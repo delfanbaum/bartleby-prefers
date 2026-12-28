@@ -12,22 +12,33 @@ use std::path::PathBuf;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum OutputFormat {
     Html,
+    /// HTML marked up as a book, for tools that lay out pages.
+    Htmlbook,
     Docx,
 }
 
 impl OutputFormat {
-    pub const ALL: [OutputFormat; 2] = [OutputFormat::Html, OutputFormat::Docx];
+    pub const ALL: [OutputFormat; 3] = [
+        OutputFormat::Html,
+        OutputFormat::Htmlbook,
+        OutputFormat::Docx,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             OutputFormat::Html => "html",
+            OutputFormat::Htmlbook => "htmlbook",
             OutputFormat::Docx => "docx",
         }
     }
 
-    /// The extension of the files this format produces (no dot).
+    /// The extension of the files this format produces (no first dot). No two formats share one,
+    /// so that building one never replaces another.
     pub fn extension(self) -> &'static str {
-        self.name()
+        match self {
+            OutputFormat::Htmlbook => "htmlbook.html",
+            OutputFormat::Html | OutputFormat::Docx => self.name(),
+        }
     }
 
     pub fn parse(text: &str) -> Result<OutputFormat, String> {
@@ -130,7 +141,7 @@ mod tests {
         assert!(
             OutputFormat::parse("pdf")
                 .unwrap_err()
-                .contains("html, docx")
+                .contains("html, htmlbook, docx")
         );
     }
 }

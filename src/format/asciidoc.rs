@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 
 use asciidocr::backends::asciidoctor::render_asciidoctor_html;
 use asciidocr::backends::docx::{DocxOptions, render_docx_to_bytes};
+use asciidocr::backends::htmlbook::render_htmlbook;
 #[cfg(feature = "tui")]
 use asciidocr::backends::term::{TermOptions, render_term};
 use asciidocr::graph::blocks::Block;
@@ -366,6 +367,9 @@ fn render(
             .collect();
         let bytes = match output {
             OutputFormat::Html => render_asciidoctor_html(&graph)
+                .map_err(|e| e.to_string())?
+                .into_bytes(),
+            OutputFormat::Htmlbook => render_htmlbook(&graph)
                 .map_err(|e| e.to_string())?
                 .into_bytes(),
             OutputFormat::Docx => {

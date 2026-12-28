@@ -570,8 +570,20 @@ styling of its own.
 
 | Source | Builds to |
 | --- | --- |
-| AsciiDoc | `html`, `docx` |
+| AsciiDoc | `html`, `htmlbook`, `docx` |
 | Markdown | `html`, with curly quotes and dashes filled in. For DOCX, convert it with `pandoc`. |
+
+`htmlbook` is [HTMLBook](https://oreillymedia.github.io/HTMLBook/): HTML that marks the title page,
+chapters, poems and footnotes for tools that lay out pages. It's written to
+`build/<title>.htmlbook.html`, beside any plain HTML. To make a chapbook PDF from it with
+[volksbuch](https://github.com/delfanbaum/volksbuch):
+
+```
+bart build --format htmlbook
+volksbuch build/small-hours.htmlbook.html --base-dir . --css book.css -o build/small-hours.pdf
+```
+
+`--base-dir .` finds images from the project folder, not `build/`.
 
 `bart outline` takes `--format` and `--output` as well, and writes `<title>-outline.<ext>` with
 the included pieces in a table. `bart outline --json` prints the same facts instead of writing a

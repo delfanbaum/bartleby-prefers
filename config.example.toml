@@ -52,5 +52,5 @@ statuses = ["drafting", "revision", "done"]
 # The same table as [build] in _book.toml.
 
 [build]
-# format = "html"                # or "docx"
+# format = "html"                # or "htmlbook" or "docx"
 # output = "build"
