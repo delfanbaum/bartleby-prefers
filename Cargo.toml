@@ -1,6 +1,6 @@
 [package]
 name = "bart"
-version = "0.1.16"
+version = "0.1.17"
 edition = "2024"
 # The oldest Rust that builds it. Raise it when something newer is used.
 rust-version = "1.89"
