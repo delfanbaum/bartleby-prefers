@@ -37,7 +37,8 @@ pub struct BuildRequest<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BuildOutput {
     pub path: PathBuf,
-    pub pieces: usize,
+    /// The files of the pieces in it, as the manifest lists them.
+    pub pieces: Vec<String>,
     pub warnings: Vec<String>,
 }
 
@@ -88,7 +89,10 @@ pub fn build(project: &Project, request: &BuildRequest) -> Result<BuildOutput> {
     })?;
     rendered.warnings.extend(text_warnings(project, &selected));
     Ok(BuildOutput {
-        pieces: selected.len(),
+        pieces: selected
+            .iter()
+            .map(|&i| project.pieces[i].file.clone())
+            .collect(),
         ..rendered
     })
 }
@@ -225,7 +229,7 @@ pub fn outline(project: &Project, config: &ResolvedBuild, all: bool) -> Result<B
             .map_err(anyhow::Error::msg)
     })?;
     Ok(BuildOutput {
-        pieces: rows.len(),
+        pieces: report.pieces.iter().map(|p| p.file.to_string()).collect(),
         ..out
     })
 }
@@ -305,7 +309,7 @@ fn write_output(
     write::atomic_write(&path, &bytes, None)?;
     Ok(BuildOutput {
         path,
-        pieces: 0,
+        pieces: Vec::new(),
         warnings,
     })
 }

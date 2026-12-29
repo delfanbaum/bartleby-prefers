@@ -54,6 +54,7 @@ statuses = ["drafting", "revision", "done"]
 [build]
 # format = "html"                # or "htmlbook", "docx", "pdf" or "print"
 # output = "build"
+# todos = false                  # true: list the open to-dos after each build
 
 # --- Chapbook PDFs -------------------------------------------------------
 # What a book looks like is up to the project: its own [volksbuch] table.

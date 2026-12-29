@@ -1463,6 +1463,74 @@ fn build_defaults_come_from_the_manifest_and_the_command_line_wins() {
 }
 
 #[test]
+fn a_build_can_list_the_open_todos() {
+    let fx = Fixture::new();
+    let dir = fx.novel();
+    let build = |args: &[&str]| {
+        let out = fx.bart(&dir).arg("build").args(args).assert().success();
+        String::from_utf8(out.get_output().stdout.clone()).unwrap()
+    };
+    // Both of these pieces are built, and both include the letters.
+    let arrival = dir.join("01-arrival.adoc");
+    let text = fs::read_to_string(&arrival).unwrap();
+    fs::write(
+        &arrival,
+        format!("{text}\n\ninclude::scenes/letters.adoc[]\n"),
+    )
+    .unwrap();
+    fs::write(dir.join("scenes/letters.adoc"), "// TODO: date them\n").unwrap();
+    for args in [
+        &["finished"][..],
+        &["decide on a title"],
+        &["cut for good?", "--piece", "03-cut-dream.adoc"],
+    ] {
+        fx.bart(&dir)
+            .args(["todo", "add"])
+            .args(args)
+            .assert()
+            .success();
+    }
+    fx.bart(&dir).args(["todo", "done", "1"]).assert().success();
+
+    assert!(!build(&[]).contains("to-do"));
+    let whole = build(&["--todos"]);
+    assert!(whole.contains("3 open to-dos:"), "{whole}");
+    assert!(whole.contains("  2. [ ] decide on a title"), "{whole}");
+    assert!(
+        whole.contains("[ ] 01-arrival.adoc:6: who is on the dock?"),
+        "{whole}"
+    );
+    assert_eq!(whole.matches("date them").count(), 1, "{whole}");
+    assert!(!whole.contains("cut for good?") && !whole.contains("finished"));
+    assert!(build(&["--todos", "--include-excluded"]).contains("cut for good?"));
+
+    // The global config turns it on, the project overrides that, and the command line wins.
+    fs::write(fx.config(), "[build]\ntodos = true\n").unwrap();
+    let one = build(&["01-arrival.adoc"]);
+    assert!(one.contains("2 open to-dos:"), "{one}");
+    assert!(!one.contains("decide on a title"), "{one}");
+    assert!(build(&["04-tide.adoc"]).contains("No open to-dos."));
+    assert!(!build(&["--no-todos"]).contains("to-do"));
+    let manifest = dir.join("_book.toml");
+    let text = fs::read_to_string(&manifest).unwrap();
+    fs::write(&manifest, format!("{text}\n[build]\ntodos = false\n")).unwrap();
+    assert!(!build(&[]).contains("to-do"));
+    assert!(build(&["--todos"]).contains("3 open to-dos:"));
+    fx.bart(&dir)
+        .arg("config")
+        .assert()
+        .success()
+        .stdout(predicate::str::is_match("build.todos +false +project").unwrap());
+
+    fs::write(&manifest, format!("{text}\n[build]\ntodos = \"yes\"\n")).unwrap();
+    fx.bart(&dir)
+        .arg("build")
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("in [build], `todos` must be"));
+}
+
+#[test]
 fn a_bad_build_format_in_the_manifest_is_reported() {
     let fx = Fixture::new();
     let dir = fx.novel();

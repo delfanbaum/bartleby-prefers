@@ -325,6 +325,10 @@ impl Manifest {
                         .transpose()
                         .map_err(|m| field_err("build.format", &m))?,
                     output: get_str(table.get("output"), "build.output")?.map(Into::into),
+                    todos: settings::flag(table, "todos").map_err(|e| ManifestError::Invalid {
+                        path: path.to_string(),
+                        message: format!("in [build], {e}"),
+                    })?,
                 }
             }
         };

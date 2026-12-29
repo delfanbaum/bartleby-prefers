@@ -79,6 +79,8 @@ pub struct BuildConfig {
     pub format: Option<OutputFormat>,
     /// The output folder. A relative path is relative to the project root.
     pub output: Option<PathBuf>,
+    /// Whether to list the open to-dos after a build.
+    pub todos: Option<bool>,
 }
 
 /// Build settings with every field decided.
@@ -86,6 +88,7 @@ pub struct BuildConfig {
 pub struct ResolvedBuild {
     pub format: OutputFormat,
     pub output: PathBuf,
+    pub todos: bool,
 }
 
 pub const DEFAULT_FORMAT: OutputFormat = OutputFormat::Html;
@@ -97,6 +100,7 @@ impl BuildConfig {
         BuildConfig {
             format: self.format.or(lower.format),
             output: self.output.or(lower.output),
+            todos: self.todos.or(lower.todos),
         }
     }
 
@@ -105,6 +109,7 @@ impl BuildConfig {
         ResolvedBuild {
             format: self.format.unwrap_or(DEFAULT_FORMAT),
             output: self.output.unwrap_or_else(|| PathBuf::from(DEFAULT_OUTPUT)),
+            todos: self.todos.unwrap_or(false),
         }
     }
 }
@@ -123,6 +128,7 @@ mod tests {
         BuildConfig {
             format,
             output: output.map(PathBuf::from),
+            todos: None,
         }
     }
 

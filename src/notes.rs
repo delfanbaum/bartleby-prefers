@@ -245,6 +245,24 @@ pub fn report(project: &Project) -> Result<Report> {
     })
 }
 
+/// The open to-dos about the pieces `built`, each once. With `whole`, the ones about the project,
+/// or about something that isn't one of its pieces, count too.
+pub fn open_in_build(project: &Project, built: &[String], whole: bool) -> Result<Vec<Item>> {
+    let listed = |file: &String| project.pieces.iter().any(|p| p.file == *file);
+    let mut todos = report(project)?.todos;
+    todos.retain(|t| {
+        !t.done
+            && match &t.piece {
+                Some(piece) if listed(piece) => built.contains(piece),
+                _ => whole,
+            }
+    });
+    // A file that several pieces include is reported for each of them.
+    let mut seen = HashSet::new();
+    todos.retain(|t| seen.insert((t.file.clone(), t.line)));
+    Ok(todos)
+}
+
 /// Changes the notes file in one safe write, creating it first if the project has none.
 fn change(
     project: &Project,

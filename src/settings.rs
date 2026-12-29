@@ -116,6 +116,16 @@ pub(crate) fn text(table: &dyn TableLike, key: &str) -> Result<Option<String>> {
     Ok(Some(value.to_string()))
 }
 
+pub(crate) fn flag(table: &dyn TableLike, key: &str) -> Result<Option<bool>> {
+    let read = |item: &toml_edit::Item| item.as_bool();
+    match table.get(key) {
+        None => Ok(None),
+        Some(item) => read(item)
+            .map(Some)
+            .ok_or_else(|| anyhow!("`{key}` must be true or false")),
+    }
+}
+
 /// A list of names, as `statuses` is written.
 pub(crate) fn names(table: &dyn TableLike, key: &str) -> Result<Option<Vec<String>>> {
     let Some(item) = table.get(key) else {
@@ -232,11 +242,12 @@ pub fn parse(source: &str) -> Result<Settings> {
                 .map(|f| OutputFormat::parse(&f).map_err(|m| anyhow!("`build.format`: {m}")))
                 .transpose()?,
             output: text(build, "output")?.map(PathBuf::from),
+            todos: flag(build, "todos").context("in [build]")?,
         };
         unknown(
             build,
             "build.",
-            &["format", "output"],
+            &["format", "output", "todos"],
             &mut settings.warnings,
         );
     }
@@ -326,6 +337,7 @@ mod tests {
             "notes_file = \"notes.txt\"",
             "sketches_dir = \"../elsewhere\"",
             "[build]\nformat = \"epub\"",
+            "[build]\ntodos = \"yes\"",
             "[volksbuch]\ncss = [\"a.css\"]",
             "[volksbuch]\nflip = \"up\"",
             "editor = ",

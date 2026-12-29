@@ -15,7 +15,7 @@ use toml_edit::TableLike;
 use crate::config::OutputFormat;
 use crate::editor;
 use crate::manifest::is_inside;
-use crate::settings::{self, names, text};
+use crate::settings::{self, flag, names, text};
 
 /// What runs `volksbuch` unless the global config says otherwise.
 pub const DEFAULT_COMMAND: &str = "volksbuch";
@@ -108,16 +108,6 @@ fn choice<T: ValueEnum>(table: &dyn TableLike, key: &str) -> Result<Option<T>> {
         let known: Vec<String> = T::value_variants().iter().cloned().map(name).collect();
         anyhow!("`{key}` is one of {}, not `{value}`", known.join(", "))
     })
-}
-
-fn flag(table: &dyn TableLike, key: &str) -> Result<Option<bool>> {
-    let read = |item: &toml_edit::Item| item.as_bool();
-    match table.get(key) {
-        None => Ok(None),
-        Some(item) => read(item)
-            .map(Some)
-            .ok_or_else(|| anyhow!("`{key}` must be true or false")),
-    }
 }
 
 impl Volksbuch {

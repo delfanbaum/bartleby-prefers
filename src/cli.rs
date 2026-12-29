@@ -305,6 +305,12 @@ pub enum Command {
         /// The edge your printer flips on, for --format print (default: the [volksbuch] flip, else long)
         #[arg(long, value_enum)]
         flip: Option<Flip>,
+        /// List the open to-dos about what was built (default: the [build] todos setting, else don't)
+        #[arg(long, overrides_with = "no_todos")]
+        todos: bool,
+        /// Don't list them, whatever the [build] todos setting says
+        #[arg(long, overrides_with = "todos")]
+        no_todos: bool,
     },
     /// Show the book in a browser as it will be printed, updating as you write (needs volksbuch)
     Preview {
@@ -564,9 +570,15 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
             no_back,
             include_excluded,
             flip,
+            todos,
+            no_todos,
         } => {
             let project = load(&project_root(&location)?)?;
-            let config = resolve_config(&project, *format, output);
+            let mut config = resolve_config(&project, *format, output);
+            if *todos || *no_todos {
+                config.todos = *todos;
+            }
+            let list_todos = config.todos;
             if flip.is_some() && config.format != OutputFormat::Print {
                 bail!("--flip is only for --format print");
             }
@@ -579,7 +591,12 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
                 config,
                 flip: *flip,
             };
-            report_build(&mut out, &project, build::build(&project, &request)?)
+            let done = build::build(&project, &request)?;
+            report_build(&mut out, &project, &done)?;
+            if list_todos {
+                report_todos(&mut out, &project, &done.pieces, pieces.is_empty())?;
+            }
+            Ok(())
         }
         Command::Preview { port, no_open } => {
             let project = load(&project_root(&location)?)?;
@@ -608,7 +625,11 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
             if config.format.is_pdf() {
                 config.format = config::DEFAULT_FORMAT;
             }
-            report_build(&mut out, &project, build::outline(&project, &config, *all)?)
+            report_build(
+                &mut out,
+                &project,
+                &build::outline(&project, &config, *all)?,
+            )
         }
         Command::Set {
             piece,
@@ -720,6 +741,11 @@ fn show_config(out: &mut impl Write, location: &Location, create: bool) -> Resul
         build.output.display().to_string(),
         from(mine.output.is_some(), global.build.output.is_some()),
     );
+    row(
+        "build.todos",
+        build.todos.to_string(),
+        from(mine.todos.is_some(), global.build.todos.is_some()),
+    );
     let printing = project.as_ref().and_then(|p| p.manifest.volksbuch.as_ref());
     row(
         "volksbuch.command",
@@ -798,6 +824,7 @@ fn resolve_config(
     let cli = BuildConfig {
         format,
         output: output.clone(),
+        todos: None,
     };
     let mut global = settings::get().build.clone();
     // A format set for all projects doesn't apply to one that can't be built that way.
@@ -806,7 +833,7 @@ fn resolve_config(
     config::resolve(cli, project.manifest.build.clone(), global)
 }
 
-fn report_build(out: &mut impl Write, project: &Project, done: build::BuildOutput) -> Result<()> {
+fn report_build(out: &mut impl Write, project: &Project, done: &build::BuildOutput) -> Result<()> {
     for warning in &done.warnings {
         warn_line!("warning: {warning}");
     }
@@ -815,9 +842,32 @@ fn report_build(out: &mut impl Write, project: &Project, done: build::BuildOutpu
         out,
         "Wrote {} ({}).",
         shown.display(),
-        plural(done.pieces, "piece")
+        plural(done.pieces.len(), "piece")
     )?;
     Ok(())
+}
+
+/// Says what is still to do in the pieces `built`, which are the whole project if `whole`.
+fn report_todos(
+    out: &mut impl Write,
+    project: &Project,
+    built: &[String],
+    whole: bool,
+) -> Result<()> {
+    let todos = match notes::open_in_build(project, built, whole) {
+        Ok(todos) => todos,
+        // The build itself went fine.
+        Err(e) => {
+            warn_line!("warning: can't list the to-dos: {e:#}");
+            return Ok(());
+        }
+    };
+    if todos.is_empty() {
+        writeln!(out, "No open to-dos.")?;
+        return Ok(());
+    }
+    writeln!(out, "\n{}:\n", plural(todos.len(), "open to-do"))?;
+    print_todos(out, &todos)
 }
 
 /// Asks a question on the terminal until the answer parses. An empty answer (or the end of
@@ -1792,7 +1842,11 @@ fn show_notes(
         writeln!(out, "No {}to-dos.", if all { "" } else { "open " })?;
         return Ok(());
     }
-    for item in &report.todos {
+    print_todos(out, &report.todos)
+}
+
+fn print_todos(out: &mut impl Write, todos: &[notes::Item]) -> Result<()> {
+    for item in todos {
         match item.number {
             Some(n) => {
                 let mark = if item.done { "x" } else { " " };

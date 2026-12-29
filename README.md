@@ -563,6 +563,7 @@ bart build --format docx --output dist      # another format and folder
 bart build --no-front                       # leave out the title, author and front_matter (attributes still apply)
 bart build --no-back                        # leave out back_matter
 bart build --include-excluded               # build excluded pieces too
+bart build --todos                          # then list the to-dos still open in it
 ```
 
 One piece named on its own is built as an article, in `build/01-arrival.html` (or, for
@@ -590,13 +591,31 @@ chapters, poems and footnotes for tools that lay out pages. It's written to
 the included pieces in a table. `bart outline --json` prints the same facts instead of writing a
 file.
 
-Format and folder can be set once per project, and the command line wins:
+Format, folder and the to-do reminder can be set once per project, or for all of them in your
+[own config](#configuration), and the command line wins:
 
 ```toml
 [build]
 format = "docx"
 output = "dist"
+todos = true
 ```
+
+With `todos = true` (or `--todos`), a build ends with how many [to-dos](#notes-and-to-dos) are still
+open and what they are, as `bart todo` lists them, so you don't send out something with gaps you
+knew about:
+
+```
+Wrote build/the-salt-year.html (4 pieces).
+
+2 open to-dos:
+
+  1. [ ] 02-the-house.adoc: check the dates
+  -  [ ] 01-arrival.adoc:6: who is on the dock?
+```
+
+It leaves out to-dos about pieces that aren't in the build. When you build chosen pieces, it also
+leaves out the ones about the project as a whole. `--no-todos` skips the list once.
 
 ### Chapbooks
 
