@@ -225,7 +225,8 @@ In the TUI, `j`/`k` move, `enter` opens a project and `esc` goes back.
 The workspace view shows each project's [status, description and newest note](#what-a-projects-up-to),
 with its counts, as rows or as cards. `v` switches between them, and `projects_view = "cards"` in
 your config starts with the cards. For the selected project, `s` cycles its status (number keys set
-it directly), `d` edits the description and `o` adds a dated note.
+it directly), `d` edits the description and `o` adds a dated note. `?` lists the keys, and the
+statuses by number.
 
 The project view is a grid of cards with each piece's description and newest note, or a table;
 `v` switches between them, and `view = "table"` in your config starts with the table. In cards,

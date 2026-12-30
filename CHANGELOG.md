@@ -6,6 +6,13 @@ From 0.2.0 on, a change that could break an existing project file, notes file, c
 reading `--json` is listed under **Breaking**, with what to do about it. New keys can appear in
 `--json` output at any time, so ignore the ones you don't know.
 
+## 0.2.1 (unreleased)
+
+- **The TUI:** `?` lists the keys in the workspace view too. In both views the list names each status
+  beside its number, and setting a status says which one was set.
+- **The TUI:** the line of keys at the bottom always ends with `?` and `q`, however narrow the
+  terminal.
+
 ## 0.2.0 (2026-12-30)
 
 The first public release. This sums up what `bart` does, rather than what

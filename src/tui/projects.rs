@@ -2,12 +2,14 @@
 //! a grid of cards.
 
 use ratatui::Frame;
+use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::{Constraint, Rect};
 use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Paragraph, Row, Table};
 
 use super::cards::{GAP, card, columns};
+use super::keys;
 use super::notes_view::wrap;
 use super::ui::{status_style, tally_spans};
 use super::{App, Asking, Input, Modal, WorkspaceView};
@@ -44,30 +46,26 @@ impl App {
         self.modal = Some(Modal::Input(Input::new(asking, text)));
     }
 
-    /// Moves the selected project to its next status, or to the one at `index`.
-    pub(super) fn set_project_status(&mut self, index: Option<usize>) {
+    /// Sets the selected project's status to the one `key` picks.
+    pub(super) fn set_project_status(&mut self, key: KeyCode) {
         let Some(p) = self.selected_project() else {
             return;
         };
-        let statuses = Statuses::of_projects();
-        let status = match index {
-            Some(index) => statuses.get(index),
-            None => Some(statuses.next(p.status.as_deref().unwrap_or_default())),
-        };
-        if let Some(status) = status {
-            self.set_project(MetaKey::Status, status);
+        let current = p.status.as_deref().unwrap_or_default();
+        if let Some(status) = keys::picked_status(key, &Statuses::of_projects(), current) {
+            self.set_project(MetaKey::Status, &status);
         }
     }
 
     pub(super) fn set_project(&mut self, key: MetaKey, value: &str) {
-        self.change_project(key.name(), "set", |p| {
+        self.change_project(key.name(), &keys::set_message(key, value), |p| {
             edit::set_project_meta(p, &[(key, value)])
         });
     }
 
     pub(super) fn add_project_note(&mut self, text: &str) {
         if !text.trim().is_empty() {
-            self.change_project("note", "added", |p| edit::add_project_note(p, text));
+            self.change_project("note", "note added", |p| edit::add_project_note(p, text));
         }
     }
 
@@ -92,7 +90,7 @@ impl App {
             Ok((outcome @ WriteOutcome::SideFile { .. }, _)) => {
                 self.warn(edit::describe_short(&outcome, what))
             }
-            Ok((_, title)) => self.info(format!("{title}: {what} {done}.")),
+            Ok((_, title)) => self.info(format!("{title}: {done}.")),
             Err(e) => self.warn(format!("{e:#}")),
         }
     }

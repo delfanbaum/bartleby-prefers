@@ -206,6 +206,90 @@ fn help_opens_and_any_key_closes_it() {
 }
 
 #[test]
+fn help_lists_the_keys_and_statuses_of_the_view_it_is_opened_in() {
+    let f = Fixture::new();
+    let mut app = f.workspace();
+    press(&mut app, KeyCode::End);
+    keys(&mut app, "?");
+    let shown = screen(&mut app, 80, 24);
+    for part in [
+        "open the project",
+        "next status",
+        "1-4        1 active  2 hold  3 review  4 done",
+        "add a dated note",
+        "q esc      quit",
+    ] {
+        assert!(shown.contains(part), "{part}: {shown}");
+    }
+    assert!(!shown.contains("exclude or include"), "{shown}");
+    // Any key closes it, and does nothing else.
+    keys(&mut app, "q");
+    assert!(app.modal.is_none() && !app.quit);
+
+    press(&mut app, KeyCode::Enter);
+    keys(&mut app, "?");
+    let shown = screen(&mut app, 80, 24);
+    for part in [
+        "h j k l    move",
+        "1-3        1 drafting  2 revision  3 done",
+        "esc        back",
+        "q          quit",
+    ] {
+        assert!(shown.contains(part), "{part}: {shown}");
+    }
+}
+
+#[test]
+fn help_wraps_a_projects_own_statuses_and_still_fits() {
+    let f = Fixture::new();
+    let manifest = f.read("_book.toml");
+    let statuses =
+        r#"statuses = ["sketch", "draft", "review", "revise", "out on submission", "done"]"#;
+    fs::write(
+        f.novel().join("_book.toml"),
+        format!("{statuses}\n{manifest}"),
+    )
+    .unwrap();
+    let mut app = f.project();
+    assert!(screen(&mut app, 130, 24).contains("s/1-6 status"));
+    keys(&mut app, "?");
+    let shown = screen(&mut app, 80, 24);
+    for part in [
+        "h j k l    move",
+        "1-6        1 sketch",
+        "5 out on submission",
+        "6 done",
+        "q          quit",
+    ] {
+        assert!(shown.contains(part), "{part}: {shown}");
+    }
+}
+
+#[test]
+fn the_footer_always_has_room_for_help() {
+    let f = Fixture::new();
+    assert!(screen(&mut f.workspace(), 80, 24).contains("s/1-4 status"));
+    for mut app in [f.workspace(), f.project()] {
+        for width in [40, 80, 130] {
+            let shown = screen(&mut app, width, 24);
+            assert!(shown.contains("? more · q quit"), "{width}: {shown}");
+        }
+    }
+}
+
+#[test]
+fn setting_a_status_says_which() {
+    let f = Fixture::new();
+    let mut app = f.workspace();
+    press(&mut app, KeyCode::End);
+    keys(&mut app, "s");
+    assert!(screen(&mut app, 80, 24).contains("The Salt Year: status set to hold."));
+    press(&mut app, KeyCode::Enter);
+    keys(&mut app, "3");
+    assert!(screen(&mut app, 80, 24).contains("Arrival: status set to done."));
+}
+
+#[test]
 fn v_toggles_cards_which_move_in_a_grid() {
     let f = Fixture::new();
     let mut app = f.project();

@@ -4,6 +4,7 @@ mod cards;
 mod detail;
 mod edit_loop;
 mod field;
+mod keys;
 mod notes_view;
 mod pieces;
 mod preview;
@@ -234,10 +235,8 @@ impl App {
         }
         match key.code {
             KeyCode::Char('v') => self.project_cards = !self.project_cards,
-            KeyCode::Char('s') => self.set_project_status(None),
-            KeyCode::Char(c @ '1'..='9') => {
-                self.set_project_status(Some((c as u8 - b'1') as usize));
-            }
+            KeyCode::Char('s' | '1'..='9') => self.set_project_status(key.code),
+            KeyCode::Char('?') => self.modal = Some(Modal::Help),
             KeyCode::Char('d') => self.ask_about_project(Asking::ProjectDescription),
             KeyCode::Char('o') => self.ask_about_project(Asking::ProjectNote),
             KeyCode::Char('q') | KeyCode::Esc => self.quit = true,
@@ -311,19 +310,12 @@ impl App {
                 }
                 Err(e) => self.warn(e.to_string()),
             },
-            KeyCode::Char('s') => {
-                if let Some(i) = pv.state.selected() {
-                    let statuses = &pv.project.manifest.statuses;
-                    let next = statuses.next(&pv.project.pieces[i].status).to_string();
-                    self.set(i, MetaKey::Status, &next);
-                }
-            }
-            KeyCode::Char(c @ '1'..='9') => {
-                let index = (c as u8 - b'1') as usize;
+            KeyCode::Char('s' | '1'..='9') => {
+                let statuses = &pv.project.manifest.statuses;
                 if let Some(i) = pv.state.selected()
-                    && let Some(status) = pv.project.manifest.statuses.get(index)
+                    && let Some(status) =
+                        keys::picked_status(key.code, statuses, &pv.project.pieces[i].status)
                 {
-                    let status = status.to_string();
                     self.set(i, MetaKey::Status, &status);
                 }
             }
@@ -423,7 +415,7 @@ impl App {
             }
             Ok(_) => {
                 let title = pv.project.pieces[index].title.clone();
-                self.info(format!("{title}: {} set.", key.name()));
+                self.info(format!("{title}: {}.", keys::set_message(key, value)));
             }
             Err(e) => self.warn(e.to_string()),
         }

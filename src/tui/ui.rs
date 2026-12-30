@@ -7,6 +7,7 @@ use ratatui::widgets::{Block, Borders, Cell, Clear, Padding, Paragraph, Row, Tab
 use super::cards;
 use super::edit_loop::Review;
 use super::field::Field;
+use super::keys;
 use super::notes_view;
 use super::preview;
 use super::projects;
@@ -72,7 +73,7 @@ fn draw_modal(frame: &mut Frame, app: &mut App) {
             let title = if *todo { "New to-do" } else { "New note" };
             draw_prompt(frame, title, field, 3, "enter save · esc cancel");
         }
-        Some(Modal::Help) => draw_help(frame, app.workspace.is_some()),
+        Some(Modal::Help) => keys::draw_help(frame, app),
         None => {}
     }
 }
@@ -162,44 +163,6 @@ fn progress_line(progress: &Progress, no_history: bool) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("  ·  "))
 }
 
-const HELP: [(&str, &str); 19] = [
-    ("h j k l", "move"),
-    ("v", "table or cards"),
-    ("m", "front and back matter"),
-    ("J K", "reorder"),
-    ("e", "edit the piece"),
-    ("p", "preview the piece"),
-    ("enter", "piece details"),
-    ("a", "add a piece"),
-    ("x", "exclude or include"),
-    ("n", "notes and to-dos"),
-    ("E", "edit the notes file"),
-    ("s", "cycle status"),
-    ("1-9", "set status"),
-    ("d", "description"),
-    ("t", "target"),
-    ("r", "reload"),
-    ("esc", "back"),
-    ("?", "this list"),
-    ("q", "quit"),
-];
-
-fn draw_help(frame: &mut Frame, in_workspace: bool) {
-    let area = dialog(frame, "keys", 36, HELP.len() as u16);
-    let lines: Vec<Line> = HELP
-        .iter()
-        // There's nowhere to go back to when bart was started in the project.
-        .filter(|(key, _)| *key != "esc" || in_workspace)
-        .map(|(key, what)| {
-            Line::from(vec![
-                Span::from(format!("{key:<11}")).bold(),
-                Span::from(*what),
-            ])
-        })
-        .collect();
-    frame.render_widget(Paragraph::new(lines), area);
-}
-
 /// A box of this size in the middle of the screen, or as much of one as fits, cleared.
 fn popup(frame: &mut Frame, width: u16, height: u16) -> Rect {
     let area = frame.area();
@@ -221,7 +184,7 @@ const DIALOG_SIDES: u16 = 4;
 const TYPING_WIDTH: u16 = 72;
 
 /// A titled popup with room for `rows` lines, and the area inside it.
-fn dialog(frame: &mut Frame, title: &str, width: u16, rows: u16) -> Rect {
+pub(super) fn dialog(frame: &mut Frame, title: &str, width: u16, rows: u16) -> Rect {
     let area = popup(frame, width, rows.saturating_add(2));
     let block = Block::bordered()
         .title(format!(" {title} ").bold())
@@ -271,19 +234,11 @@ fn draw_review(frame: &mut Frame, review: &mut Review, pv: &ProjectView) {
     let statuses = &pv.project.manifest.statuses;
     let mut choices = vec![Span::from("status  ").bold()];
     for (i, name) in statuses.iter().enumerate() {
-        let style = status_style(i, statuses.len());
-        let number = if i < 9 {
-            format!("{} ", i + 1)
-        } else {
-            String::new()
-        };
+        let (label, style) = keys::status_choice(i, name, statuses.len());
         choices.push(if i == review.status {
-            Span::styled(
-                format!("[{number}{name}]"),
-                style.add_modifier(Modifier::BOLD),
-            )
+            Span::styled(format!("[{label}]"), style.add_modifier(Modifier::BOLD))
         } else {
-            Span::styled(format!(" {number}{name} "), style)
+            Span::styled(format!(" {label} "), style)
         });
         choices.push(Span::from("  "));
     }
@@ -550,14 +505,6 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
         frame.render_widget(Paragraph::new(Span::styled(msg.text.clone(), style)), area);
         return;
     }
-    let help = if app.project.is_some() && app.cards {
-        "v table · p preview · n notes · e edit · a add · x exclude · s status · d description · t target · ? more · q quit"
-    } else if app.project.is_some() {
-        "v cards · p preview · n notes · e edit · a add · x exclude · s status · d description · t target · ? more · q quit"
-    } else if app.project_cards {
-        "v rows · enter open · s status · o note · d description · r reload · q quit"
-    } else {
-        "v cards · enter open · s status · o note · d description · r reload · q quit"
-    };
+    let help = keys::footer(app, area.width);
     frame.render_widget(Paragraph::new(Span::raw(help).dim()), area);
 }
