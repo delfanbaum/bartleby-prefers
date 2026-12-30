@@ -44,14 +44,26 @@ pub fn set_meta_scaffolded(
     scaffold: bool,
     changes: &[(MetaKey, &str)],
 ) -> Result<WriteOutcome, WriteError> {
+    let change = meta_change(project, scaffold, changes).map_err(WriteError::Transform)?;
+    let path = project.pieces[index].path.clone();
+    let outcome = update_file(&project.root, &path, change)?;
+    project.reload_piece(index);
+    Ok(outcome)
+}
+
+/// What `set_meta_scaffolded` does to a piece's text, for text that isn't in a file. All values
+/// are validated here, before there's any text to change.
+pub fn meta_change(
+    project: &Project,
+    scaffold: bool,
+    changes: &[(MetaKey, &str)],
+) -> Result<impl Fn(&str) -> Result<String, String> + use<>, String> {
     let changes = changes
         .iter()
         .map(|(k, v)| normalize(*k, v, &project.manifest.statuses).map(|v| (*k, v)))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(WriteError::Transform)?;
+        .collect::<Result<Vec<_>, _>>()?;
     let fmt = project.format();
-    let path = project.pieces[index].path.clone();
-    let outcome = update_file(&project.root, &path, |src| {
+    Ok(move |src: &str| {
         let start = if scaffold {
             fmt.scaffold_metadata(src, &MetaKey::ALL)
         } else {
@@ -60,9 +72,7 @@ pub fn set_meta_scaffolded(
         changes
             .iter()
             .try_fold(start, |acc, (k, v)| fmt.set_metadata(&acc, *k, v))
-    })?;
-    project.reload_piece(index);
-    Ok(outcome)
+    })
 }
 
 /// Adds a "next time" note about piece `index` to the project notes file, then

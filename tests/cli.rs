@@ -315,6 +315,59 @@ fn set_rejects_bad_values_and_writes_nothing() {
 }
 
 #[test]
+fn set_stdin_prints_the_changed_text_and_writes_nothing() {
+    let f = Fixture::new();
+    let path = f.novel().join("01-arrival.adoc");
+    let before = fs::read_to_string(&path).unwrap();
+    // Open in an editor, with text that isn't saved, Windows line endings and a control character.
+    fs::write(f.novel().join(".01-arrival.adoc.swp"), "").unwrap();
+    let buffer = "= Arrival\r\n:status: drafting\r\n\r\nNot\u{c} saved.";
+    f.bart(&f.novel())
+        .args(["set", "01-arrival.adoc", "--status", "Done", "--stdin"])
+        .write_stdin(buffer)
+        .assert()
+        .success()
+        .stdout(buffer.replace("drafting", "done"))
+        .stderr("");
+    f.bart(&f.novel())
+        .args(["set", "04-tide.adoc", "--scaffold", "-t", "3,000"])
+        .arg("--stdin")
+        .write_stdin("The water rose.\n")
+        .assert()
+        .success()
+        .stdout(":status:\n:description:\n:target: 3000\n\nThe water rose.\n");
+    assert_eq!(fs::read_to_string(&path).unwrap(), before);
+    assert!(!f.novel().join("01-arrival.bart.swap.adoc").exists());
+}
+
+#[test]
+fn set_stdin_prints_nothing_when_it_fails() {
+    let f = Fixture::new();
+    for (piece, status, expected) in [
+        ("01-arrival.adoc", "finished", "not a status"),
+        ("nope.adoc", "done", "not a piece"),
+    ] {
+        f.bart(&f.novel())
+            .args(["set", piece, "--status", status, "--stdin"])
+            .write_stdin("Text.\n")
+            .assert()
+            .failure()
+            .stdout("")
+            .stderr(predicate::str::contains(expected));
+    }
+}
+
+#[test]
+fn status_json_lists_the_statuses_in_order() {
+    let f = Fixture::new();
+    let v = f.json(&f.novel(), &["status"]);
+    assert_eq!(
+        v["statuses"],
+        serde_json::json!(["drafting", "revision", "done"])
+    );
+}
+
+#[test]
 fn set_writes_a_side_file_when_the_piece_is_open_in_vim() {
     let f = Fixture::new();
     let path = f.novel().join("01-arrival.adoc");

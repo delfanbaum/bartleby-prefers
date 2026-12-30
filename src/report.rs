@@ -19,6 +19,9 @@ pub struct ProjectSummary {
     #[serde(rename = "type")]
     pub kind: Option<String>,
     pub target: Option<u64>,
+    /// The project's statuses, in order. JSON readers needn't keep the order of the maps' keys.
+    /// Empty when the project could not be loaded.
+    pub statuses: Vec<String>,
     #[serde(flatten)]
     pub rollup: Rollup,
     /// Net words written since Monday, for a project with a progress log.
@@ -38,6 +41,7 @@ impl ProjectSummary {
             title: project.title.clone(),
             kind: project.kind.clone(),
             target: project.target,
+            statuses: project.manifest.statuses.iter().map(String::from).collect(),
             rollup: project.rollup(),
             words_this_week: words_this_week(project),
             error: None,
@@ -78,6 +82,7 @@ pub fn workspace_report(root: &Path) -> WorkspaceReport {
                     path: rel,
                     kind: None,
                     target: None,
+                    statuses: vec![],
                     rollup: Rollup::default(),
                     words_this_week: None,
                     error: Some(e.to_string()),
@@ -251,6 +256,7 @@ mod tests {
             title: path.into(),
             kind: None,
             target: None,
+            statuses: vec![],
             rollup: Rollup::default(),
             words_this_week: None,
             error: None,

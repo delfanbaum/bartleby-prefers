@@ -407,6 +407,9 @@ piece itself. Its words count toward that piece, and `bart list` shows it undern
 `bart set <piece>` sets `--status`, `--description` or `--target`. `--scaffold` adds whichever of
 the three entries the piece lacks, with no value, ready to fill in by hand.
 
+`--stdin` is for editor plugins: it reads the piece's text from stdin and prints it with the change
+made, writing no files. An editor can use it on a piece that's open, unsaved changes included.
+
 ## Writing sessions
 
 `bart edit <piece>` opens the piece in `$VISUAL` or `$EDITOR`. When the editor exits, `bart`

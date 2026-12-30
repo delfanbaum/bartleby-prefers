@@ -352,6 +352,9 @@ pub enum Command {
         /// Add whichever of status, description and target the piece lacks, with no value
         #[arg(long)]
         scaffold: bool,
+        /// Read the piece's text from stdin and print it changed, writing no files (for editors)
+        #[arg(long)]
+        stdin: bool,
     },
 }
 
@@ -637,18 +640,22 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
             description,
             target,
             scaffold,
+            stdin,
         } => {
             let mut project = load(&project_root(&location)?)?;
-            set(
-                &mut out,
-                &mut project,
-                &start,
-                piece,
-                status,
-                description,
-                target,
-                *scaffold,
-            )
+            let changes = changes(status, description, target);
+            if changes.is_empty() && !scaffold {
+                bail!("nothing to set: pass --status, --description, --target or --scaffold");
+            }
+            let index = project
+                .find_piece(piece, &start)
+                .map_err(anyhow::Error::msg)?;
+            if *stdin {
+                // Not `out`, which would drop some of the text.
+                drop(out);
+                return set_in_stdin(&project, &changes, *scaffold);
+            }
+            set(&mut out, &mut project, index, &changes, *scaffold)
         }
     }
 }
@@ -1945,34 +1952,46 @@ fn exclude(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn set(
-    out: &mut impl Write,
-    project: &mut Project,
-    cwd: &Path,
-    piece: &str,
-    status: &Option<String>,
-    description: &Option<String>,
-    target: &Option<String>,
-    scaffold: bool,
-) -> Result<()> {
-    let changes: Vec<(MetaKey, &str)> = [
+/// The metadata that `bart set` was given values for.
+fn changes<'a>(
+    status: &'a Option<String>,
+    description: &'a Option<String>,
+    target: &'a Option<String>,
+) -> Vec<(MetaKey, &'a str)> {
+    [
         (MetaKey::Status, status.as_deref()),
         (MetaKey::Description, description.as_deref()),
         (MetaKey::Target, target.as_deref()),
     ]
     .into_iter()
     .filter_map(|(k, v)| v.map(|v| (k, v)))
-    .collect();
-    if changes.is_empty() && !scaffold {
-        bail!("nothing to set: pass --status, --description, --target or --scaffold");
-    }
-    let index = project.find_piece(piece, cwd).map_err(anyhow::Error::msg)?;
+    .collect()
+}
+
+/// Changes the text on stdin and prints it, every other byte as it was.
+fn set_in_stdin(project: &Project, changes: &[(MetaKey, &str)], scaffold: bool) -> Result<()> {
+    let change = edit::meta_change(project, scaffold, changes).map_err(anyhow::Error::msg)?;
+    let source = std::io::read_to_string(std::io::stdin()).context("cannot read stdin")?;
+    let changed = change(&source).map_err(anyhow::Error::msg)?;
+    let mut out = std::io::stdout().lock();
+    out.write_all(changed.as_bytes())?;
+    out.flush()?;
+    Ok(())
+}
+
+fn set(
+    out: &mut impl Write,
+    project: &mut Project,
+    index: usize,
+    changes: &[(MetaKey, &str)],
+    scaffold: bool,
+) -> Result<()> {
     let what = changes
         .iter()
         .map(|(k, _)| k.name())
         .collect::<Vec<_>>()
         .join(", ");
-    let outcome = edit::set_meta_scaffolded(project, index, scaffold, &changes)?;
+    let outcome = edit::set_meta_scaffolded(project, index, scaffold, changes)?;
     if matches!(outcome, WriteOutcome::SideFile { .. }) {
         // Not an error, but scripts should know the piece itself didn't change.
         warn_line!("{}", edit::describe(&outcome, &what));
