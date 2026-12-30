@@ -15,6 +15,12 @@ local subcommands = {
   todo = function()
     require("bart.todo").show()
   end,
+  project = function(_, text)
+    return require("bart.project").run(text)
+  end,
+  projects = function()
+    require("bart.project").pick()
+  end,
   pieces = function()
     require("bart.pieces").show()
   end,
@@ -29,34 +35,40 @@ local subcommands = {
   end,
 }
 
--- These take the rest of the line, and need it.
+-- These take the rest of the line, and need it. `project` can do without.
 local takes_text = { note = true, status = true }
+
+local function usage()
+  vim.notify(
+    "bart: usage: :Bart[!] diff, :Bart check|pieces|projects|todo, :Bart note <text>, "
+      .. ":Bart status <value>, or :Bart project [note <text>|status <value>|description [text]]",
+    vim.log.levels.ERROR
+  )
+end
 
 vim.api.nvim_create_user_command("Bart", function(opts)
   local name = opts.fargs[1]
   local text = opts.args:match("^%s*%S+%s+(.-)%s*$") or ""
   local run = subcommands[name]
   -- Only `diff` has a `!`.
-  if not run or (opts.bang and name ~= "diff") or (text ~= "") ~= (takes_text[name] or false) then
-    vim.notify(
-      "bart: usage: :Bart[!] diff, :Bart check|pieces|todo, :Bart note <text>, or :Bart status <value>",
-      vim.log.levels.ERROR
-    )
-    return
+  local fits = name == "project" or (text ~= "") == (takes_text[name] or false)
+  if not run or (opts.bang and name ~= "diff") or not fits or run(opts, text) == false then
+    usage()
   end
-  run(opts, text)
 end, {
   nargs = "+",
   bang = true,
   desc = "Show what bart knows about this writing project",
   complete = function(lead, line, pos)
     line = line:sub(1, pos)
-    local typed = line:match("Bart%s+status%s+(.*)$")
-    if typed then
-      -- Only the last word is replaced, and a status can have several.
-      return vim.tbl_map(function(status)
-        return status:sub(#typed - #lead + 1)
-      end, require("bart.status").complete(typed))
+    for _, name in ipairs({ "status", "project" }) do
+      local typed = line:match("Bart%s+" .. name .. "%s+(.*)$")
+      if typed then
+        -- Only the last word is replaced, and a status can have several.
+        return vim.tbl_map(function(choice)
+          return choice:sub(#typed - #lead + 1)
+        end, require("bart." .. name).complete(typed))
+      end
     end
     -- Only the first argument is a subcommand.
     if line:match("Bart!?%s+%S+%s") then

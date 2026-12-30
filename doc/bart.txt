@@ -2,7 +2,7 @@
 
 This plugin shows information from `bart`, a manager for writing projects, inside
 Neovim. It comes with `bart`, in the same repository, but doesn't install it. It
-needs Neovim 0.10 or later, and `bart` 0.1.18 or later and
+needs Neovim 0.10 or later, and `bart` 0.1.20 or later and
 `git` on your PATH.
 
 ==============================================================================
@@ -48,6 +48,29 @@ COMMANDS                                                        *bart-commands*
                 that |u| undoes, and isn't saved until you save the file.
                 {value} is one of the project's statuses, which <Tab>
                 completes. Only works in a piece, not a file that one includes.
+
+:Bart project   Show the current project in a floating window: its status, word
+                count and description, then its notes with the newest first.
+                <CR> opens the notes file on a note, and the project file
+                anywhere else. q closes the window.
+
+:Bart project note {text}
+                Add a dated note about the project as a whole.
+
+:Bart project status {value}
+                Set the project's own status: active, hold, review or done,
+                which <Tab> completes. Unlike `:Bart status`, this is saved
+                straight to the project file.
+
+:Bart project description [text]
+                Set the project's description, in the project file. With no
+                [text], asks for it, starting from the one it has. Emptying
+                it removes it.
+
+:Bart projects  Choose from the projects below the current directory, each with
+                its status and newest note (or description), then choose one of
+                its pieces to open. Uses |vim.ui.select()|. Inside a project,
+                goes straight to its pieces.
 
 :Bart check     Show what `bart check` finds as |diagnostics|, and list it all in
                 the |quickfix| window. Problems that aren't about a file that

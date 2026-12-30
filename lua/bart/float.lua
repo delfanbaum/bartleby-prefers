@@ -2,8 +2,8 @@
 local M = {}
 
 ---@param lines string[]
----@param opts { title: string, on_enter: fun(line: integer): string? } `on_enter` returns the
---- file to open, or nil to stay
+---@param opts { title: string, wrap: boolean?, on_enter: fun(line: integer): string? } `on_enter`
+--- returns the file to open, or nil to stay. `wrap` is for prose: long lines wrap in a narrower window
 function M.open(lines, opts)
   local origin = vim.api.nvim_get_current_win()
   local buf = vim.api.nvim_create_buf(false, true)
@@ -16,7 +16,7 @@ function M.open(lines, opts)
   for _, line in ipairs(lines) do
     width = math.max(width, vim.fn.strdisplaywidth(line))
   end
-  width = math.max(1, math.min(width, vim.o.columns - 4))
+  width = math.max(1, math.min(width, vim.o.columns - 4, opts.wrap and 80 or math.huge))
   local height = math.max(1, math.min(#lines, vim.o.lines - 6))
   local win = vim.api.nvim_open_win(buf, true, {
     relative = "editor",
@@ -29,7 +29,12 @@ function M.open(lines, opts)
     title = opts.title,
   })
   vim.wo[win].cursorline = true
-  vim.wo[win].wrap = false
+  vim.wo[win].wrap = opts.wrap or false
+  if opts.wrap then
+    vim.wo[win].linebreak = true
+    local rows = vim.api.nvim_win_text_height(win, {}).all
+    vim.api.nvim_win_set_height(win, math.max(1, math.min(rows, vim.o.lines - 6)))
+  end
   if #lines > 1 then
     vim.api.nvim_win_set_cursor(win, { 2, 0 })
   end
@@ -55,7 +60,7 @@ function M.open(lines, opts)
     if not ok then
       vim.notify(err, vim.log.levels.ERROR)
     end
-  end, { buffer = buf, nowait = true, desc = "Open the piece" })
+  end, { buffer = buf, nowait = true, desc = "Open the file" })
   vim.api.nvim_create_autocmd("WinLeave", { buffer = buf, once = true, callback = close })
 end
 

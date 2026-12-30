@@ -29,6 +29,18 @@ function M.root(dir)
   return found[1] and vim.fs.dirname(found[1])
 end
 
+--- The project file in `root`.
+---@param root string
+---@return string?
+function M.manifest(root)
+  for _, name in ipairs(require("bart").config.manifests) do
+    local path = vim.fs.joinpath(root, name)
+    if vim.uv.fs_stat(path) then
+      return path
+    end
+  end
+end
+
 --- Runs `bart -C <dir> <args>` without blocking. `done` is called on the main loop with the exit
 --- code and the output. If it failed, `stderr` always says something. The output is trimmed, unless
 --- there's `input`: then it's a file's text, and is passed on exactly.
@@ -55,6 +67,27 @@ function M.run(dir, args, done, input)
       done({ code = -1, stdout = "", stderr = ("bart: cannot run `%s`: %s"):format(command, err) })
     end)
   end
+end
+
+--- bart exits with this when it wrote a copy because the file is open with unsaved changes.
+local SIDE_FILE = 3
+
+--- Runs a command that changes a file, and says what it did. `fail` gets the error if it didn't.
+---@param dir string
+---@param args string[]
+---@param fail fun(err: string)
+function M.change(dir, args, fail)
+  M.run(dir, args, function(result)
+    if result.code == SIDE_FILE then
+      vim.notify(result.stderr, vim.log.levels.WARN)
+    elseif result.code ~= 0 then
+      fail(result.stderr)
+    else
+      vim.notify(result.stdout)
+      -- Picks up the change if the file is open here.
+      vim.cmd.checktime()
+    end
+  end)
 end
 
 local function decode(text)

@@ -32,12 +32,14 @@ end
 local thousands = M.thousands
 
 --- `+1,200`, `-30` or `0`, as bart writes them.
-local function signed(n)
+function M.signed(n)
   if n == 0 then
     return "0"
   end
   return (n > 0 and "+" or "-") .. thousands(math.abs(n))
 end
+
+local signed = M.signed
 
 local function words(n)
   return signed(n) .. (math.abs(n) == 1 and " word" or " words")

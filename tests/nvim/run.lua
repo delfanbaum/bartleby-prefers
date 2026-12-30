@@ -378,6 +378,107 @@ local tests = {
     vim.cmd("cclose")
   end },
 
+  { "shows the project, and opens its files", function()
+    write("_book.toml", 'type = "novel"\nstatus = "hold"\ndescription = "A house."\ntarget = 3000\n'
+      .. 'pieces = ["a.adoc"]\n[front]\ntitle = "Test Book"\n')
+    local long = ("words "):rep(40) .. "end"
+    write("_notes.adoc", "= Notes\n\n== Next time\n\n* by hand\n* a.adoc: not this\n* [2026-12-28] " .. long .. "\n")
+    edit("scenes/s.adoc")
+    local function open()
+      vim.cmd("Bart project")
+      wait("the float", function()
+        return vim.bo.filetype == "bart"
+      end)
+    end
+    open()
+    eq(vim.api.nvim_buf_get_lines(0, 0, -1, false), {
+      "Test Book [hold]  novel",
+      "1 piece · 3 / 3,000 words",
+      "A house.",
+      "",
+      "2026-12-28  " .. long,
+      "by hand",
+    })
+    -- Tall enough for the note that wraps.
+    assert(vim.api.nvim_win_get_height(0) > 6)
+    press("<CR>")
+    has(vim.api.nvim_buf_get_name(0), "/_book.toml")
+    open()
+    vim.api.nvim_win_set_cursor(0, { 5, 0 })
+    press("<CR>")
+    has(vim.api.nvim_buf_get_name(0), "/_notes.adoc")
+  end },
+
+  { "changes the project's status, description and notes", function()
+    edit("_book.toml")
+    local manifest = vim.api.nvim_get_current_buf()
+    has(message("Bart project status hold"), "Set status in ")
+    wait("the reload", function()
+      local text = table.concat(vim.api.nvim_buf_get_lines(manifest, 0, -1, false), "\n")
+      return text:find('status = "hold"', 1, true)
+    end)
+    edit("a.adoc")
+    has(message("Bart project status drafting"), "active, hold, review or done")
+    has(message([[Bart project description -- A "house" | sea]]), "Set description in ")
+    has(message("Bart project note -- with Sam"), "Added a note about the project")
+    local function read(name)
+      return table.concat(vim.fn.readfile(book .. "/" .. name), "\n")
+    end
+    has(read("_book.toml"), [[-- A "house" | sea]])
+    has(read("_notes.adoc"), "] -- with Sam")
+
+    -- Asks, starting from what's there. Emptied, it's cleared.
+    local input, asked = vim.ui.input, nil
+    vim.ui.input = function(opts, done)
+      asked = opts.default
+      done("")
+    end
+    message("Bart project description")
+    vim.ui.input = input
+    eq(asked, [[-- A "house" | sea]])
+    has(read("_book.toml"), 'description = ""')
+  end },
+
+  { "picks a project, then a piece of it", function()
+    write("_book.toml", 'pieces = ["a.adoc"]\nstatus = "review"\n[front]\ntitle = "Test Book"\n')
+    write("_notes.adoc", "== Next time\n\n* [2026-12-28] with Sam\n")
+    local shelf = tmp .. "/shelf" .. count
+    vim.fn.mkdir(shelf .. "/other", "p")
+    vim.fn.writefile({ "pieces = 3" }, shelf .. "/other/_book.toml")
+    assert(vim.uv.fs_rename(book, shelf .. "/mine"))
+    local back = vim.fn.getcwd()
+    vim.cmd.cd(vim.fn.fnameescape(shelf))
+    local lines, select = nil, vim.ui.select
+    vim.ui.select = function(items, opts, choose)
+      lines = lines or vim.tbl_map(opts.format_item, items)
+      choose(items[1])
+    end
+    local ok, err = pcall(function()
+      vim.cmd("Bart projects")
+      wait("the piece", function()
+        return vim.api.nvim_buf_get_name(0):find("/mine/a.adoc", 1, true)
+      end)
+    end)
+    vim.ui.select = select
+    vim.cmd.cd(vim.fn.fnameescape(back))
+    assert(ok, err)
+    has(lines[1], "mine   Test Book  review  2026-12-28  with Sam")
+    has(lines[2], "other  other      error ")
+  end },
+
+  { "completes what can be done to a project", function()
+    edit("a.adoc")
+    eq(vim.fn.getcompletion("Bart project ", "cmdline"), { "description", "note", "status" })
+    eq(vim.fn.getcompletion("Bart project status ", "cmdline"), { "active", "hold", "review", "done" })
+    eq(vim.fn.getcompletion("Bart project status h", "cmdline"), { "hold" })
+    eq(vim.fn.getcompletion("Bart project note ", "cmdline"), {})
+    for _, bad in ipairs({ "project nope", "project note", "project status", "projects x" }) do
+      has(message("Bart " .. bad), "usage")
+    end
+    vim.cmd.edit(vim.fn.fnameescape(tmp .. "/outside.adoc"))
+    has(message("Bart project"), "is not inside a project")
+  end },
+
   { "needs text for a note or status, and takes none for the rest", function()
     has(message("Bart note"), "usage")
     has(message("Bart status"), "usage")
@@ -385,7 +486,9 @@ local tests = {
   end },
 
   { "completes subcommands", function()
-    eq(vim.fn.getcompletion("Bart ", "cmdline"), { "check", "diff", "note", "pieces", "status", "todo" })
+    eq(vim.fn.getcompletion("Bart ", "cmdline"), {
+      "check", "diff", "note", "pieces", "project", "projects", "status", "todo",
+    })
     eq(vim.fn.getcompletion("Bart diff ", "cmdline"), {})
   end },
 }

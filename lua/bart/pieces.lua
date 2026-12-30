@@ -10,23 +10,13 @@ local function count(piece)
   return piece.target and words .. " / " .. thousands(piece.target) or words
 end
 
---- One aligned line for each piece, numbered as bart does: f1 and b1 are front and back matter.
----@param pieces table[]
+--- Each row as one line, with its columns lined up.
+---@param rows string[][]
 ---@return string[]
-function M.lines(pieces)
-  local prefix, seen = { front = "f", back = "b" }, {}
-  local rows, widths = {}, {}
-  for n, piece in ipairs(pieces) do
-    seen[piece.part] = (seen[piece.part] or 0) + 1
-    rows[n] = {
-      (prefix[piece.part] or "") .. seen[piece.part],
-      piece.file,
-      piece.title,
-      -- A status the project doesn't have counts as the first one. Show what the file says.
-      piece.unknown_status and piece.unknown_status .. "?" or piece.status,
-      count(piece) .. (piece.excluded and " (excluded)" or ""),
-    }
-    for i, cell in ipairs(rows[n]) do
+function M.align(rows)
+  local widths = {}
+  for _, row in ipairs(rows) do
+    for i, cell in ipairs(row) do
       widths[i] = math.max(widths[i] or 0, vim.fn.strdisplaywidth(cell))
     end
   end
@@ -38,9 +28,30 @@ function M.lines(pieces)
   end, rows)
 end
 
+--- One aligned line for each piece, numbered as bart does: f1 and b1 are front and back matter.
+---@param pieces table[]
+---@return string[]
+function M.lines(pieces)
+  local prefix, seen = { front = "f", back = "b" }, {}
+  local rows = {}
+  for n, piece in ipairs(pieces) do
+    seen[piece.part] = (seen[piece.part] or 0) + 1
+    rows[n] = {
+      (prefix[piece.part] or "") .. seen[piece.part],
+      piece.file,
+      piece.title,
+      -- A status the project doesn't have counts as the first one. Show what the file says.
+      piece.unknown_status and piece.unknown_status .. "?" or piece.status,
+      count(piece) .. (piece.excluded and " (excluded)" or ""),
+    }
+  end
+  return M.align(rows)
+end
+
 --- `:Bart pieces`
-function M.show()
-  local dir = cli.current_dir()
+---@param dir string? a folder in the project, the current one by default
+function M.show(dir)
+  dir = dir or cli.current_dir()
   cli.json(dir, { "list" }, function(report, err, warnings)
     if not report then
       vim.notify(err, vim.log.levels.ERROR)

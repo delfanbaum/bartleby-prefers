@@ -10,16 +10,6 @@ local severities = {
   note = vim.diagnostic.severity.INFO,
 }
 
---- The project file in `root`.
-local function manifest(root)
-  for _, name in ipairs(require("bart").config.manifests) do
-    local path = vim.fs.joinpath(root, name)
-    if vim.uv.fs_stat(path) then
-      return path
-    end
-  end
-end
-
 --- Diagnostics by file. A problem that bart gives no line for goes on the first.
 ---@return table<string, vim.Diagnostic.Set[]>
 function M.diagnostics(projects)
@@ -35,7 +25,7 @@ function M.diagnostics(projects)
       local line = finding.line or 1
       -- What isn't about a file that's there goes on the project file.
       if not path or not vim.uv.fs_stat(path) then
-        path, line = manifest(root), 1
+        path, line = cli.manifest(root), 1
         message = finding.piece and finding.piece .. ": " .. message or message
       end
       -- A problem in a file that several pieces include is found once for each.
