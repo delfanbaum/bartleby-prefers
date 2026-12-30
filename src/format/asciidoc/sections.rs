@@ -3,7 +3,10 @@
 
 use std::path::Path;
 
-use super::{AsciiDoc, INCLUDE_DEPTH, content, included, is_blank, plain_lines, split_lines};
+use super::references::{entries, fill_in};
+use super::{
+    AsciiDoc, INCLUDE_DEPTH, attribute_line, content, included, is_blank, plain_lines, split_lines,
+};
 use crate::format::{Format, Section};
 
 pub(super) fn split(path: &Path, source: &str, attributes: &[(String, String)]) -> Vec<Section> {
@@ -63,6 +66,17 @@ fn walk(
             );
         }
         let end = starts.get(n + 1).map_or(lines.len(), |next| next.0);
+        // Filled in with what's set by then, by the project or above it in the piece.
+        let filled = |text: String, line: usize| {
+            if !text.contains('{') {
+                return text;
+            }
+            let project = attributes.iter().map(|(n, v)| attribute_line(n, v));
+            let header = project.collect::<String>()
+                + &entries(&format!("{before}{}", lines[..line].concat()));
+            fill_in(&text, &header)
+        };
+        let title = title.clone().map(|t| filled(t, *start));
         let text = lines[*from..end.max(*from)].concat();
         let own = AsciiDoc
             .analyze(path, &text, attributes)
@@ -76,16 +90,17 @@ fn walk(
             .copied()
             .filter(|&i| i >= *from && i < end)
             .find(|&i| is_prose(content(lines[i])));
-        let line = match title {
+        let line = match &title {
             Some(_) => *start,
             None => first.unwrap_or(*from),
         };
-        let opening = first.map(|i| content(lines[i]).replace(['*', '_', '`', '#'], ""));
+        let opening = first.map(|i| filled(content(lines[i]).to_string(), i));
+        let opening = opening.map(|text| text.replace(['*', '_', '`', '#'], ""));
         sections.push(Section {
             file: name.map(str::to_string),
             before: format!("{before}{}", lines[..line].concat()),
             line: line + 1,
-            title: title.clone(),
+            title,
             opening: opening.unwrap_or_default().trim().to_string(),
             words,
         });

@@ -48,7 +48,6 @@ pub fn build(project: &Project, request: &BuildRequest) -> Result<BuildOutput> {
     let selected = select(project, request)?;
     let paths = paths(project, &selected)?;
     let paths: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
-    let front = front(project, request.no_front)?;
     let format = project.format();
     let output = request.config.format;
     // One piece asked for by name is a document of its own, and part of a project never takes
@@ -57,6 +56,7 @@ pub fn build(project: &Project, request: &BuildRequest) -> Result<BuildOutput> {
         (&[i], &[path]) if !request.pieces.is_empty() => Some((&project.pieces[i].file, path)),
         _ => None,
     };
+    let front = front(project, request.no_front, article.is_none())?;
     let stem = match article {
         Some((file, _)) => piece_stem(file),
         None if request.pieces.is_empty() => slug(&project.title),
@@ -112,13 +112,28 @@ fn paths(project: &Project, selected: &[usize]) -> Result<Vec<PathBuf>> {
     selected.iter().map(path).collect()
 }
 
-pub(crate) fn front(project: &Project, no_front: bool) -> Result<BuildFront> {
+/// What goes above the pieces. One piece on its own isn't `whole`, and has no table of contents
+/// unless the document attributes say so.
+pub(crate) fn front(project: &Project, no_front: bool, whole: bool) -> Result<BuildFront> {
     let named = !no_front;
+    let manifest = &project.manifest;
+    // The pieces may refer to these, whether or not there's a header.
+    let mut attributes = manifest.build_attributes();
+    let says = attributes.iter().any(|(n, _)| n.trim_matches('!') == "toc");
+    if named && whole && !says {
+        attributes.extend(manifest.toc.clone());
+    }
+    let author = manifest.author.as_deref().filter(|_| named);
     Ok(BuildFront {
-        title: named.then(|| project.title.clone()),
-        author: project.manifest.author.clone().filter(|_| named),
-        // The pieces may refer to these, whether or not there's a header.
-        attributes: project.manifest.build_attributes(),
+        // As written: the build fills it in.
+        title: named.then(|| {
+            manifest
+                .title
+                .clone()
+                .unwrap_or_else(|| project.title.clone())
+        }),
+        author: author.map(|a| project.format().fill_in(a, &attributes)),
+        attributes,
         root: std::path::absolute(&project.root)?,
     })
 }
@@ -144,7 +159,7 @@ pub fn pages(project: &Project, job: &Job, scratch: &Path) -> Result<Rendered> {
     }
     let paths = paths(project, &selected)?;
     let paths: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
-    let front = front(project, false)?;
+    let front = front(project, false, true)?;
     let rendered = project
         .format()
         .build(scratch, &front, &paths, job.output)

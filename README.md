@@ -305,6 +305,7 @@ exclude = ["03-cut-dream.adoc"]   # listed and shown, but not counted or built
 [front]
 title = "The Salt Year"
 author = "A. Writer"
+toc = true              # a table of contents, when the whole project is built
 ```
 
 Excluded pieces are never counted in project or workspace totals.
@@ -316,7 +317,12 @@ change a piece that's a symbolic link, or one in a linked folder that leads outs
 An AsciiDoc `include::` can pull in any file you can read, and it will be in what you build. Look
 over a project someone else wrote before building it and sending the result on.
 
-`[front]` gives a built document its title and author. In an AsciiDoc project,
+`[front]` gives a built document its title and author, and `toc = true` a table of contents: the
+pieces' titles, and the headings one level below them. A piece built by itself doesn't get one, and
+neither does a build with `--no-front`. In AsciiDoc, `toc` can also say where it goes, as `:toc:` does
+(`toc = "left"`).
+
+In an AsciiDoc project,
 `[front.attributes]` sets document attributes for the whole build, as `:name: value` lines at the
 top of the document would:
 
@@ -333,10 +339,9 @@ A novel, story collection or essay collection (its `type`) gets `doctype = "book
 which starts each titled piece on a new page in DOCX. Set `doctype` yourself to change that.
 
 Attributes apply to builds, the preview in the TUI, word counts and the pieces' titles in lists. An
-attribute can use the ones above it, and the `[front]` title can use any of them in a build (its
-author can't). A piece that sets one of them itself changes it for the pieces after it too, so
-`bart check` points that out. (A Markdown project only uses `lang`, the document's language, and `doctype`,
-which matters to `htmlbook` and PDF builds.)
+attribute can use the ones above it, and the `[front]` title and author can use any of them. A piece that sets one of them itself changes it for the pieces after it too, so
+`bart check` points that out. (A Markdown project only uses `lang`, the document's language, `toc`
+and `toc-title`, and `doctype`, which matters to `htmlbook` and PDF builds.)
 
 ### Front and back matter
 

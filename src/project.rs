@@ -213,7 +213,10 @@ impl Project {
                 Piece { part, ..piece }
             })
             .collect();
-        let title = manifest.title.clone().unwrap_or_else(|| folder_name(root));
+        let title = match &manifest.title {
+            Some(title) => fmt.fill_in(title, &manifest.attributes),
+            None => folder_name(root),
+        };
         let statuses = Statuses::of_projects();
         let written = manifest.status.as_deref();
         let status = written.and_then(|s| statuses.parse(s));

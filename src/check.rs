@@ -290,7 +290,7 @@ fn findings_for(project: &Project) -> Vec<Finding> {
 
 /// Attribute references that a build of the whole project would leave as written.
 fn unresolved_references(project: &Project) -> Vec<Finding> {
-    let Ok(front) = build::front(project, false) else {
+    let Ok(front) = build::front(project, false, true) else {
         return Vec::new();
     };
     let built = project.pieces.iter().filter(|p| !p.excluded);

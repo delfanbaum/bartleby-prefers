@@ -113,6 +113,8 @@ pub struct Manifest {
     /// Extra document attributes for builds (`[front.attributes]`), in file order. A name
     /// ending in `!` unsets it.
     pub attributes: Vec<(String, String)>,
+    /// The `toc` attribute that `[front]` asks for, for a build of the whole project.
+    pub toc: Option<(String, String)>,
     /// Keys in `[front]` that nothing reads.
     pub unused_front: Vec<String>,
     /// Build defaults (`[build]`).
@@ -302,7 +304,6 @@ impl Manifest {
                 .and_then(|t| t.get(key))
         };
 
-        // `toc` is known, though it does nothing yet.
         const FRONT_KEYS: [&str; 4] = ["title", "author", "toc", "attributes"];
         let unused_front = front
             .and_then(Item::as_table_like)
@@ -312,6 +313,25 @@ impl Manifest {
             .filter(|key| !FRONT_KEYS.contains(&key.as_str()))
             .collect();
 
+        let attribute = |name: &str, item: &Item| match item.as_value() {
+            Some(Value::String(s)) => Some((name.to_string(), s.value().to_string())),
+            Some(Value::Integer(n)) => Some((name.to_string(), n.value().to_string())),
+            Some(Value::Boolean(b)) if *b.value() => Some((name.to_string(), String::new())),
+            Some(Value::Boolean(_)) => Some((format!("{name}!"), String::new())),
+            _ => None,
+        };
+        let toc = front_get("toc")
+            .map(|item| {
+                attribute("toc", item).ok_or_else(|| {
+                    field_err(
+                        "front.toc",
+                        "must be true, false or where to put it, like \"left\"",
+                    )
+                })
+            })
+            .transpose()?
+            .filter(|(name, _)| name == "toc");
+
         let attributes = match front_get("attributes") {
             None => vec![],
             Some(item) => {
@@ -320,17 +340,13 @@ impl Manifest {
                     .ok_or_else(|| field_err("front.attributes", "must be a table"))?;
                 table
                     .iter()
-                    .map(|(name, v)| match v.as_value() {
-                        Some(Value::String(s)) => Ok((name.to_string(), s.value().to_string())),
-                        Some(Value::Integer(n)) => Ok((name.to_string(), n.value().to_string())),
-                        Some(Value::Boolean(b)) if *b.value() => {
-                            Ok((name.to_string(), String::new()))
-                        }
-                        Some(Value::Boolean(_)) => Ok((format!("{name}!"), String::new())),
-                        _ => Err(field_err(
-                            "front.attributes",
-                            "values must be strings, numbers or true/false",
-                        )),
+                    .map(|(name, v)| {
+                        attribute(name, v).ok_or_else(|| {
+                            field_err(
+                                "front.attributes",
+                                "values must be strings, numbers or true/false",
+                            )
+                        })
                     })
                     .collect::<Result<_, _>>()?
             }
@@ -447,6 +463,7 @@ impl Manifest {
             title,
             author,
             attributes,
+            toc,
             unused_front,
             build,
             volksbuch,

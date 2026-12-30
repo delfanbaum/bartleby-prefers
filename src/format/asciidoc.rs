@@ -108,6 +108,14 @@ impl Format for AsciiDoc {
         references::unresolved(front, pieces)
     }
 
+    fn fill_in(&self, text: &str, attributes: &[(String, String)]) -> String {
+        let header: String = attributes
+            .iter()
+            .map(|(name, value)| attribute_line(name, value))
+            .collect();
+        references::fill_in(text, &header)
+    }
+
     fn extensions(&self) -> &'static [&'static str] {
         &["adoc", "asciidoc"]
     }

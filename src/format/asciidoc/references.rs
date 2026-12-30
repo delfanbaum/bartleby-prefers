@@ -33,13 +33,7 @@ pub(super) fn unresolved(
         };
         (None, issue)
     };
-    for name in names(front.author.as_deref().unwrap_or_default()) {
-        let message = format!(
-            "`{{{name}}}` in the [front] author stays as written; attributes don't work there"
-        );
-        found.push(in_manifest(message));
-    }
-    // An attribute can use the ones above it, and the title can use them all.
+    // An attribute can use the ones above it, and the title and author can use them all.
     let mut header = String::new();
     let mut check = |place: String, text: &str, header: &str| {
         for name in names(text).into_iter().filter(|n| !resolves(header, n)) {
@@ -53,6 +47,8 @@ pub(super) fn unresolved(
     }
     let title = front.title.as_deref().unwrap_or_default();
     check("the [front] title".to_string(), title, &header);
+    let author = front.author.as_deref().unwrap_or_default();
+    check("the [front] author".to_string(), author, &header);
 
     let mut walk = Walk {
         header: assemble(front, &[]),
@@ -131,8 +127,16 @@ impl Walk {
 /// Whether `{name}` is filled in below `header`. If the parser fails, it gets the benefit of the
 /// doubt: that's reported on its own.
 fn resolves(header: &str, name: &str) -> bool {
-    let reference = format!("{{{name}}}");
-    let text = format!("{}\n\n== x{reference}\n", header.trim_end());
+    match below(header, name) {
+        Some(text) => !text.contains(&format!("{{{name}}}")),
+        None => true,
+    }
+}
+
+/// What `{name}` comes out as below `header`, as plain text.
+fn below(header: &str, name: &str) -> Option<String> {
+    // The `x` makes it a heading even if there's nothing to fill in.
+    let text = format!("{}\n\n== x{{{name}}}\n", header.trim_end());
     let title = catch_unwind(AssertUnwindSafe(move || {
         let graph = Parser::new(PathBuf::new())
             .parse(Scanner::new(&text))
@@ -142,7 +146,40 @@ fn resolves(header: &str, name: &str) -> bool {
             _ => None,
         })
     }));
-    !matches!(title, Ok(Some(title)) if title.contains(&reference))
+    title.ok()??.strip_prefix('x').map(str::to_string)
+}
+
+/// Returns `text` with the references that `header` has something for filled in.
+pub(super) fn fill_in(text: &str, header: &str) -> String {
+    let mut out = String::new();
+    let mut done = 0;
+    for name in names(text) {
+        // `name` is a part of `text`, so this is where it is, and its braces are around it.
+        let at = name.as_ptr() as usize - text.as_ptr() as usize;
+        if let Some(value) = below(header, name) {
+            out.push_str(&text[done..at - 1]);
+            out.push_str(&value);
+            done = at + name.len() + 1;
+        }
+    }
+    out + &text[done..]
+}
+
+/// The attribute entries in `source`, as written.
+#[cfg(feature = "tui")]
+pub(super) fn entries(source: &str) -> String {
+    let lines = split_lines(source);
+    let mut out = String::new();
+    let mut end = 0;
+    for i in plain_lines(&lines).0 {
+        if i >= end
+            && let Some(entry) = read_entry(&lines, i)
+        {
+            end = entry.end;
+            out.push_str(&lines[i..end].concat());
+        }
+    }
+    out
 }
 
 /// The names in the `{name}` references of a line, leaving out escaped ones (`\{name}`) and ones
@@ -243,24 +280,34 @@ mod tests {
             ("nested", "in {place}"),
         ]);
         front.title = Some("To {place}, {nope}".into());
-        front.author = Some("{place}".into());
+        front.author = Some("{place} {gone}".into());
         let messages: Vec<_> = unresolved(&front, &[])
             .into_iter()
             .map(|(_, m)| m.message)
             .collect();
         assert_eq!(messages.len(), 3, "{messages:?}");
-        assert!(
-            messages[0].starts_with("`{place}` in the [front] author"),
-            "{messages:?}"
-        );
-        assert!(
-            messages[1].starts_with("`{place}` in the attribute `early`"),
-            "{messages:?}"
-        );
-        assert!(
-            messages[2].starts_with("`{nope}` in the [front] title"),
-            "{messages:?}"
-        );
+        for (message, start) in messages.iter().zip([
+            "`{place}` in the attribute `early`",
+            "`{nope}` in the [front] title",
+            "`{gone}` in the [front] author",
+        ]) {
+            assert!(message.starts_with(start), "{messages:?}");
+        }
+    }
+
+    #[test]
+    fn fills_in_what_is_set() {
+        let header = ":place: Rome\n:trip: to {place}\n:empty:\n";
+        for (text, filled) in [
+            ("In {place}, {place}", "In Rome, Rome"),
+            ("Going {trip}", "Going to Rome"),
+            ("a{empty}b", "ab"),
+            ("{nope} \\{place} {place}", "{nope} \\{place} Rome"),
+            ("é {place} é", "é Rome é"),
+            ("plain", "plain"),
+        ] {
+            assert_eq!(fill_in(text, header), filled);
+        }
     }
 
     #[test]

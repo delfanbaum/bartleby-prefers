@@ -24,6 +24,12 @@ reading `--json` is listed under **Breaking**, with what to do about it. New key
   manifest keys and `--json` keep their names.
 - **Changed: `s` in the TUI opens a list of statuses** instead of going to the next one, for pieces and
   projects. `s` or `j`/`k` move, and `enter` sets. Number keys still set one directly.
+- **Fixed: `toc = true` in `[front]` now makes a table of contents.** It was accepted before but did
+  nothing, so if a project already has it, its next build will have one. It works in Markdown projects
+  too.
+- **Fixed: `{name}` attributes** are filled in wherever a project's title shows, in the `[front]`
+  author, and in the headings the TUI's details panel lists. A build's file name comes from the
+  filled-in title.
 - **The TUI:** `?` lists the keys in the workspace view too. In both views the list names each status
   beside its number, and setting a status says which one was set.
 - **The TUI:** a board for pieces and for projects, with a column for each status. `H` and `L` move a

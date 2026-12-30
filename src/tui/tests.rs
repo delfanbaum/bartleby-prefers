@@ -1164,3 +1164,24 @@ fn a_project_can_have_its_own_word_for_pieces() {
         "{shown}"
     );
 }
+
+#[test]
+fn the_details_fill_in_attributes_in_headings() {
+    let f = Fixture::new();
+    let manifest = f.read("_book.toml").replace(
+        "[front.attributes]\n",
+        "[front.attributes]\nplace = \"Rome\"\n",
+    );
+    fs::write(f.novel().join("_book.toml"), manifest).unwrap();
+    fs::write(
+        f.novel().join("01-arrival.adoc"),
+        "= Arrival\n:who: Mara\n\n== {who} in {place}\n\nHere is {who}.\n\n:who: Sam\n\n== {who}, {nope}\n\nText.\n",
+    )
+    .unwrap();
+    let mut app = f.project();
+    press(&mut app, KeyCode::Enter);
+    let shown = screen(&mut app, 120, 30);
+    for part in ["Mara in Rome", "Sam, {nope}"] {
+        assert!(shown.contains(part), "{part}: {shown}");
+    }
+}

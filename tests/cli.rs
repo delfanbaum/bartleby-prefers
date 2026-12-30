@@ -1002,7 +1002,7 @@ fn front_attributes_reach_every_piece_with_or_without_the_front() {
     fs::write(dir.join("b.adoc"), "= Two\n\nThen {place}.\n").unwrap();
     for extra in [None, Some("--no-front")] {
         fx.bart(&dir).arg("build").args(extra).assert().success();
-        let html = fs::read_to_string(dir.join("build/to-place.html")).unwrap();
+        let html = fs::read_to_string(dir.join("build/to-rome.html")).unwrap();
         assert!(html.contains("First Rome."), "{html}");
         assert!(html.contains("Then Rome."), "{html}");
         assert!(!html.contains("id=\"_one\""), "{html}");
@@ -3232,4 +3232,120 @@ fn a_piece_can_be_called_something_else() {
 
     fs::write(&path, "piece_word = \"files\"\npieces = []\n").unwrap();
     assert!(run(&f.novel(), &["status"]).contains("must be the word for one"));
+}
+
+/// The `[front]` table of the novel, with `toc = true` in it already, with lines added.
+fn front(f: &Fixture, more: &str) {
+    let path = f.novel().join("_book.toml");
+    let manifest = fs::read_to_string(&path).unwrap();
+    assert!(manifest.contains("toc = true"));
+    fs::write(&path, manifest.replace("toc = true\n", more)).unwrap();
+}
+
+#[test]
+fn the_front_table_can_ask_for_a_table_of_contents() {
+    let f = Fixture::new();
+    let build = |args: &[&str], file: &str| {
+        f.bart(&f.novel())
+            .arg("build")
+            .args(args)
+            .assert()
+            .success();
+        fs::read_to_string(f.novel().join("build").join(file)).unwrap()
+    };
+    let has = |html: &str| html.contains("Table of Contents");
+    assert!(has(&build(&[], "the-salt-year.html")));
+    assert!(has(&build(
+        &["-f", "htmlbook"],
+        "the-salt-year.htmlbook.html"
+    )));
+    // It's the book's, so not for a piece on its own, nor without the title.
+    assert!(!has(&build(&["02-the-house.adoc"], "02-the-house.html")));
+    assert!(!has(&build(&["--no-front"], "the-salt-year.html")));
+
+    front(&f, "toc = false\n");
+    assert!(!has(&build(&[], "the-salt-year.html")));
+    // The document attributes have the last word.
+    let path = f.novel().join("_book.toml");
+    let manifest = fs::read_to_string(&path).unwrap();
+    let manifest = manifest
+        .replace("toc = false\n", "toc = true\n")
+        .replace("[front.attributes]\n", "[front.attributes]\ntoc = false\n");
+    fs::write(&path, manifest).unwrap();
+    assert!(!has(&build(&[], "the-salt-year.html")));
+}
+
+#[test]
+fn a_markdown_book_has_a_table_of_contents_too() {
+    let f = Fixture::new();
+    let dir = f.root.join("md");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("_book.toml"),
+        "format = \"markdown\"\ntype = \"novel\"\npieces = [\"a.md\", \"b.md\"]\n\
+         [front]\ntitle = \"Tides\"\ntoc = true\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("a.md"),
+        "# *Ebb* & [Flow](x.html)[^1]\n\nOut.\n\n## Low\n\n### Lower\n\n> # Said\n\n[^1]: Note.\n",
+    )
+    .unwrap();
+    fs::write(dir.join("b.md"), "---\ntitle: Silt\n---\n\nIn.\n").unwrap();
+    for (format, file, heading) in [
+        ("html", "tides.html", "<h2 id=\"section-1\">"),
+        (
+            "htmlbook",
+            "tides.htmlbook.html",
+            "<section data-type=\"chapter\" id=\"section-1\">",
+        ),
+    ] {
+        f.bart(&dir)
+            .args(["build", "-f", format])
+            .assert()
+            .success();
+        let html = fs::read_to_string(dir.join("build").join(file)).unwrap();
+        assert!(html.contains(heading), "{html}");
+        let nav = &html[html.find("<nav ").unwrap()..html.find("</nav>").unwrap()];
+        for part in [
+            "<li><a href=\"#section-1\"><em>Ebb</em> &amp; Flow</a>\n<ol>",
+            "<li><a href=\"#section-2\">Low</a></li>",
+            "<li><a href=\"#section-3\">Silt</a></li>",
+        ] {
+            assert!(nav.contains(part), "{part}: {nav}");
+        }
+        assert!(!nav.contains("Lower") && !nav.contains("Said"), "{nav}");
+        assert!(!html.contains("<!-- contents -->"), "{html}");
+        assert!(html.find("Tides</h1>") < html.find("<nav "), "{html}");
+    }
+}
+
+#[test]
+fn attributes_are_filled_in_wherever_the_title_and_author_show() {
+    let f = Fixture::new();
+    let path = f.novel().join("_book.toml");
+    let manifest = fs::read_to_string(&path).unwrap();
+    let manifest = manifest
+        .replace("title = \"The Salt Year\"", "title = \"A Year in {place}\"")
+        .replace("author = \"A. Writer\"", "author = \"{pen} Writer\"")
+        .replace(
+            "[front.attributes]\n",
+            "[front.attributes]\nplace = \"Rome\"\npen = \"B.\"\n",
+        );
+    fs::write(&path, manifest).unwrap();
+    assert_eq!(f.json(&f.novel(), &["status"])["title"], "A Year in Rome");
+    f.bart(&f.root)
+        .arg("status")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("A Year in Rome"));
+    f.bart(&f.novel()).arg("build").assert().success();
+    let html = fs::read_to_string(f.novel().join("build/a-year-in-rome.html")).unwrap();
+    assert!(
+        html.contains("<h1>A Year in Rome</h1>") && html.contains("B. Writer"),
+        "{html}"
+    );
+    let checked = f.bart(&f.novel()).arg("check").output().unwrap();
+    let checked = String::from_utf8_lossy(&checked.stdout).into_owned();
+    assert!(!checked.contains("stays as written"), "{checked}");
 }
