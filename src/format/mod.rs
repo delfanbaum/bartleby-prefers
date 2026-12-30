@@ -38,6 +38,16 @@ pub struct Metadata {
     pub target: Option<String>,
 }
 
+/// Something wrong, or probably wrong, in a piece's text.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Issue {
+    pub message: String,
+    /// The path of the included file it's in, or `None` for the piece itself.
+    pub file: Option<PathBuf>,
+    /// Its line in that file (from 1), if it has one.
+    pub line: Option<usize>,
+}
+
 /// What a format learns by parsing a piece.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Analysis {
@@ -48,7 +58,7 @@ pub struct Analysis {
     pub words: usize,
     /// Things that went wrong without stopping the parse, such as an include whose file is
     /// missing. `words` leaves out whatever they cover.
-    pub problems: Vec<String>,
+    pub problems: Vec<Issue>,
     /// The files those missing includes point to, relative to the piece's folder.
     pub missing_includes: Vec<PathBuf>,
 }
@@ -153,7 +163,7 @@ pub trait Format: Send + Sync {
     }
 
     /// Things in a piece that are probably not what the writer meant.
-    fn warnings(&self, _source: &str) -> Vec<String> {
+    fn warnings(&self, _source: &str) -> Vec<Issue> {
         Vec::new()
     }
 
@@ -164,13 +174,13 @@ pub trait Format: Send + Sync {
     }
 
     /// The references to document attributes that a build of `pieces` (each a path and its source,
-    /// in order) under `front` would leave as written. Each is a message and the index of the
-    /// piece it's in, or `None` for one in `front`.
+    /// in order) under `front` would leave as written. Each comes with the index of the piece it's
+    /// in, or `None` for one in `front`.
     fn unresolved_references(
         &self,
         _front: &BuildFront,
         _pieces: &[(&Path, &str)],
-    ) -> Vec<(Option<usize>, String)> {
+    ) -> Vec<(Option<usize>, Issue)> {
         Vec::new()
     }
 
@@ -197,6 +207,9 @@ pub trait Format: Send + Sync {
 
     /// Reads `bart`'s keys from the metadata block.
     fn read_metadata(&self, source: &str) -> Metadata;
+
+    /// The line (from 1) of the entry that `read_metadata` takes `key` from.
+    fn metadata_line(&self, source: &str, key: MetaKey) -> Option<usize>;
 
     /// Returns `source` with one metadata key set. Only the metadata block changes; every other
     /// byte is preserved. Fails rather than guess at a block it can't safely change.

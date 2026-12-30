@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::diff::normalize;
-use crate::format::{self, Format};
+use crate::format::{self, Format, Issue, MetaKey};
 use crate::manifest::{Manifest, Part, manifest_path};
 use crate::notes::{self, Note};
 use crate::status::Statuses;
@@ -33,6 +33,10 @@ pub enum ProblemKind {
 pub struct Problem {
     pub kind: ProblemKind,
     pub message: String,
+    /// The included file it's in, or `None` for the piece itself.
+    pub file: Option<PathBuf>,
+    /// Its line in that file (from 1), when it's known.
+    pub line: Option<usize>,
 }
 
 impl Problem {
@@ -40,6 +44,21 @@ impl Problem {
         Problem {
             kind,
             message: message.into(),
+            file: None,
+            line: None,
+        }
+    }
+
+    fn at_line(self, line: Option<usize>) -> Problem {
+        Problem { line, ..self }
+    }
+
+    fn from_issue(kind: ProblemKind, issue: Issue) -> Problem {
+        Problem {
+            kind,
+            message: issue.message,
+            file: issue.file,
+            line: issue.line,
         }
     }
 }
@@ -383,6 +402,14 @@ pub fn load_piece(
     piece
 }
 
+/// `path` as reports show it: relative to `root`, or whole if it's outside.
+pub(crate) fn relative(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root)
+        .unwrap_or(path)
+        .to_string_lossy()
+        .into_owned()
+}
+
 fn read_piece(
     root: &Path,
     file: &str,
@@ -435,10 +462,10 @@ fn read_piece(
         match statuses.parse(&raw) {
             Some(s) => piece.status = s.to_string(),
             None => {
-                piece.problems.push(Problem::new(
-                    ProblemKind::BadStatus,
-                    format!("unknown status `{raw}`"),
-                ));
+                let problem =
+                    Problem::new(ProblemKind::BadStatus, format!("unknown status `{raw}`"));
+                let line = fmt.metadata_line(&source, MetaKey::Status);
+                piece.problems.push(problem.at_line(line));
                 piece.unknown_status = Some(raw);
             }
         }
@@ -446,10 +473,14 @@ fn read_piece(
     if let Some(raw) = meta.target.filter(|t| !t.is_empty()) {
         match raw.replace([',', '_'], "").parse::<u64>() {
             Ok(n) => piece.target = Some(n),
-            Err(_) => piece.problems.push(Problem::new(
-                ProblemKind::BadTarget,
-                format!("target `{raw}` is not a whole number"),
-            )),
+            Err(_) => {
+                let problem = Problem::new(
+                    ProblemKind::BadTarget,
+                    format!("target `{raw}` is not a whole number"),
+                );
+                let line = fmt.metadata_line(&source, MetaKey::Target);
+                piece.problems.push(problem.at_line(line));
+            }
         }
     }
 
@@ -462,7 +493,7 @@ fn read_piece(
             piece.problems.extend(
                 a.problems
                     .into_iter()
-                    .map(|m| Problem::new(ProblemKind::Include, m)),
+                    .map(|issue| Problem::from_issue(ProblemKind::Include, issue)),
             );
         }
         Err(e) => {

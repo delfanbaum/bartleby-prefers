@@ -15,7 +15,7 @@ use crate::diff::normalize;
 use crate::history;
 use crate::manifest::Manifest;
 use crate::progress::as_optional_text;
-use crate::project::{Piece, Project};
+use crate::project::{Piece, Project, relative};
 use crate::write::{WriteOutcome, update_file};
 
 /// A "next time" note about a piece.
@@ -212,11 +212,7 @@ pub fn report(project: &Project) -> Result<Report> {
             let Ok(source) = fs::read_to_string(&path) else {
                 continue;
             };
-            let file = path
-                .strip_prefix(&root)
-                .unwrap_or(&path)
-                .to_string_lossy()
-                .into_owned();
+            let file = relative(&root, &path);
             todos.extend(
                 format
                     .todo_markers(&source, project.manifest.todo_marker())

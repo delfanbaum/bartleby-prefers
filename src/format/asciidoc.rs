@@ -29,7 +29,7 @@ use asciidocr::scanner::Scanner;
 #[cfg(feature = "tui")]
 use super::Section;
 use super::{
-    Analysis, BuildFront, Format, MetaKey, Metadata, OutlineRow, ProjectNotes, Rendered,
+    Analysis, BuildFront, Format, Issue, MetaKey, Metadata, OutlineRow, ProjectNotes, Rendered,
     TodoMarker, is_source,
 };
 use crate::config::OutputFormat;
@@ -104,7 +104,7 @@ impl Format for AsciiDoc {
         &self,
         front: &BuildFront,
         pieces: &[(&Path, &str)],
-    ) -> Vec<(Option<usize>, String)> {
+    ) -> Vec<(Option<usize>, Issue)> {
         references::unresolved(front, pieces)
     }
 
@@ -115,19 +115,17 @@ impl Format for AsciiDoc {
     fn read_metadata(&self, source: &str) -> Metadata {
         let lines = split_lines(source);
         let header = scan_header(&lines);
-        let get = |key: MetaKey| {
-            header
-                .entries
-                .iter()
-                .rev()
-                .find(|e| e.name == key.name())
-                .map(|e| e.value.clone())
-        };
+        let get = |key| header.entry(key).map(|e| e.value.clone());
         Metadata {
             status: get(MetaKey::Status),
             description: get(MetaKey::Description),
             target: get(MetaKey::Target),
         }
+    }
+
+    fn metadata_line(&self, source: &str, key: MetaKey) -> Option<usize> {
+        let header = scan_header(&split_lines(source));
+        header.entry(key).map(|e| e.start + 1)
     }
 
     fn set_metadata(&self, source: &str, key: MetaKey, value: &str) -> Result<String, String> {
@@ -208,7 +206,10 @@ impl Format for AsciiDoc {
         Ok(Analysis {
             title,
             words: graph.word_count(),
-            problems: unresolved.iter().map(describe_unresolved).collect(),
+            problems: unresolved
+                .iter()
+                .map(|include| unresolved_issue(path, include))
+                .collect(),
             missing_includes: unresolved.iter().map(unresolved_path).collect(),
         })
     }
@@ -499,13 +500,28 @@ fn describe_unresolved(include: &UnresolvedInclude) -> String {
     format!("include not found: {} ({place})", include.target)
 }
 
+/// A missing include somewhere in the piece at `path`.
+fn unresolved_issue(path: &Path, include: &UnresolvedInclude) -> Issue {
+    let file = include.files.split_last().map(|(file, outer)| {
+        let folder = path.parent().unwrap_or(Path::new(""));
+        folder.join(folder_of(outer)).join(file)
+    });
+    Issue {
+        message: describe_unresolved(include),
+        file,
+        line: Some(include.line),
+    }
+}
+
+/// The folder, relative to the piece's, of the last of `files`, each included by the one before.
+fn folder_of(files: &[String]) -> PathBuf {
+    let folders = files.iter().filter_map(|file| Path::new(file).parent());
+    folders.collect()
+}
+
 /// Where the parser looked: each target is relative to the folder of the file that has it.
 fn unresolved_path(include: &UnresolvedInclude) -> PathBuf {
-    let mut path: PathBuf = include
-        .files
-        .iter()
-        .filter_map(|file| Path::new(file).parent())
-        .collect();
+    let mut path = folder_of(&include.files);
     path.push(&include.target);
     path
 }
@@ -548,6 +564,13 @@ struct Header {
     entries: Vec<Entry>,
     /// Where a new entry goes, or `None` if the file has no header.
     insert_at: Option<usize>,
+}
+
+impl Header {
+    /// The entry that counts for `key`: the last one.
+    fn entry(&self, key: MetaKey) -> Option<&Entry> {
+        self.entries.iter().rev().find(|e| e.name == key.name())
+    }
 }
 
 /// Parses `:name: value`. Returns the name and the raw value text after it.
@@ -1074,8 +1097,16 @@ mod tests {
         assert_eq!(
             a.problems,
             [
-                "include not found: missing.adoc (line 3)",
-                "include not found: nested.adoc (line 2 of inc.adoc)",
+                Issue {
+                    message: "include not found: missing.adoc (line 3)".into(),
+                    file: None,
+                    line: Some(3),
+                },
+                Issue {
+                    message: "include not found: nested.adoc (line 2 of inc.adoc)".into(),
+                    file: Some(dir.path().join("inc.adoc")),
+                    line: Some(2),
+                },
             ]
         );
     }

@@ -202,7 +202,7 @@ bart outline         # a document listing each piece's title, description, statu
 
 `<piece>` is its file name, extension included, or a path to it. `bart help <command>` lists a
 command's options. `-C <dir>` runs as if started in `<dir>`. The commands that report something
-take `--json`.
+take `--json`, which gives the project's full path as `root`. Files are relative to it.
 
 ## The TUI
 
@@ -545,6 +545,9 @@ checks every project below. It looks for:
 It also notes, without failing, a Markdown `---` that turns text into a heading, a piece that
 changes one of the manifest's document attributes, a `{name}` that a build would leave as written, a
 key in `[front]` that isn't used, and a second manifest that's being ignored.
+
+With `--json`, a finding about one place in a piece has its `file` and `line`. The file can be one
+that the piece includes.
 
 Excluded pieces are not checked, so bad metadata in them is fine. The one note about an excluded
 piece is a missing file. In a terminal, `check` asks whether to remove that piece from the

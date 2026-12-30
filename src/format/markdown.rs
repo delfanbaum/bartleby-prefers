@@ -14,7 +14,7 @@ use toml_edit::DocumentMut;
 #[cfg(feature = "tui")]
 use super::Section;
 use super::{
-    Analysis, BuildFront, Format, MetaKey, Metadata, OutlineRow, ProjectNotes, Rendered,
+    Analysis, BuildFront, Format, Issue, MetaKey, Metadata, OutlineRow, ProjectNotes, Rendered,
     TodoMarker, after_marker,
 };
 use crate::config::OutputFormat;
@@ -89,6 +89,27 @@ impl Format for Markdown {
         }
     }
 
+    fn metadata_line(&self, source: &str, key: MetaKey) -> Option<usize> {
+        let (front, end) = split(source);
+        // Past the opening fence.
+        let start = source.find('\n')? + 1;
+        match front? {
+            FrontMatter::Yaml(text) => {
+                let named = |line| yaml_entry(line).is_some_and(|(k, _)| k == key.name());
+                let last = text.lines().enumerate().filter(|(_, l)| named(l)).last();
+                last.map(|(i, _)| line_of(source, start) + i)
+            }
+            FrontMatter::Toml(_) => {
+                let inside = &source[start..end];
+                let inside = &inside[..inside.rfind("+++")?];
+                // Only this kind of document knows where its keys are.
+                let doc = toml_edit::Document::parse(inside).ok()?;
+                let at = doc.get_key_value(key.name())?.0.span()?.start;
+                Some(line_of(source, start + at))
+            }
+        }
+    }
+
     fn set_metadata(&self, source: &str, key: MetaKey, value: &str) -> Result<String, String> {
         set(source, key, value)
     }
@@ -153,7 +174,7 @@ impl Format for Markdown {
             .collect()
     }
 
-    fn warnings(&self, source: &str) -> Vec<String> {
+    fn warnings(&self, source: &str) -> Vec<Issue> {
         let (_, start) = split(source);
         let body = &source[start..];
         Parser::new_ext(body, options())
@@ -173,11 +194,15 @@ impl Format for Markdown {
             })
             .map(|(_, range)| {
                 let under = start + range.start + body[range].trim_end().len();
-                format!(
-                    "line {}: `---` makes the text above it a heading; for a scene break, leave a \
-                     blank line before it",
-                    line_of(source, under.saturating_sub(1))
-                )
+                let line = line_of(source, under.saturating_sub(1));
+                Issue {
+                    message: format!(
+                        "line {line}: `---` makes the text above it a heading; for a scene break, \
+                         leave a blank line before it"
+                    ),
+                    file: None,
+                    line: Some(line),
+                }
             })
             .collect()
     }
@@ -669,6 +694,21 @@ mod tests {
         }
     }
 
+    #[test]
+    fn metadata_lines_are_found() {
+        let line = |source, key| Markdown.metadata_line(source, key);
+        // The last of a repeated YAML key is the one that counts.
+        let yaml = "\u{feff}---\r\nstatus: a\r\ntitle: T\r\nstatus: b\r\n---\r\n\r\ntarget: 1\r\n";
+        assert_eq!(line(yaml, MetaKey::Status), Some(4));
+        assert_eq!(line(yaml, MetaKey::Target), None);
+        let toml =
+            "+++\ntitle = \"\"\"\nstatus = 1\n\"\"\"\n\nstatus = 'b'\n[x]\ntarget = 1\n+++\n";
+        assert_eq!(line(toml, MetaKey::Status), Some(6));
+        assert_eq!(line(toml, MetaKey::Target), None);
+        assert_eq!(line("status: a\n", MetaKey::Status), None);
+        assert_eq!(line("", MetaKey::Status), None);
+    }
+
     fn set_to(source: &str, key: MetaKey, value: &str) -> String {
         Markdown.set_metadata(source, key, value).unwrap()
     }
@@ -771,7 +811,8 @@ mod tests {
     fn a_dashed_line_under_text_is_warned_about() {
         let warnings = Markdown.warnings("---\nstatus: done\n---\n\nOne.\n---\n\nTwo.\n\n---\n");
         assert_eq!(warnings.len(), 1, "{warnings:?}");
-        assert!(warnings[0].starts_with("line 6:"), "{warnings:?}");
+        assert!(warnings[0].message.starts_with("line 6:"), "{warnings:?}");
+        assert_eq!(warnings[0].line, Some(6));
         assert!(Markdown.warnings("## A heading\n\nText.\n").is_empty());
     }
 }

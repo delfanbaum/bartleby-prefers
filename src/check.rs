@@ -11,9 +11,11 @@ use anyhow::Result;
 use serde::Serialize;
 
 use crate::build;
+use crate::diff::normalize;
 use crate::edit;
+use crate::format::Issue;
 use crate::manifest::manifests_in;
-use crate::project::{ProblemKind, Project};
+use crate::project::{Piece, ProblemKind, Project, relative};
 use crate::volksbuch;
 use crate::workspace;
 use crate::write::SIDE_FILE_MARKER;
@@ -35,6 +37,12 @@ pub struct Finding {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub piece: Option<String>,
     pub message: String,
+    /// The file `line` is in, relative to the project root: the piece, or one it includes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    /// Where in `file` it is (from 1), when that's known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<usize>,
     /// The finding was fixed during this run (a missing excluded piece, taken out of the manifest).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub removed: bool,
@@ -47,8 +55,30 @@ impl Finding {
             code,
             piece: piece.map(str::to_string),
             message,
+            file: None,
+            line: None,
             removed: false,
         }
+    }
+
+    /// Says where in `piece` it is, or in `file` if that's a file it includes.
+    fn at(mut self, root: &Path, piece: &Piece, file: Option<&Path>, line: Option<usize>) -> Self {
+        if line.is_some() {
+            let path = file.unwrap_or(&piece.path);
+            let whole = |path: &Path| normalize(path).unwrap_or_else(|| path.to_path_buf());
+            self.file = Some(relative(&whole(root), &whole(path)));
+            self.line = line;
+        }
+        self
+    }
+
+    fn note_in(root: &Path, piece: &Piece, code: &'static str, issue: Issue) -> Self {
+        Finding::new(Severity::Note, code, Some(&piece.file), issue.message).at(
+            root,
+            piece,
+            issue.file.as_deref(),
+            issue.line,
+        )
     }
 
     fn error(code: &'static str, piece: Option<&str>, message: impl Into<String>) -> Self {
@@ -60,6 +90,8 @@ impl Finding {
 pub struct ProjectCheck {
     /// Path relative to where `check` was run ("." for the project itself).
     pub path: String,
+    /// The project's full path, which the findings' files are relative to.
+    pub root: String,
     pub findings: Vec<Finding>,
 }
 
@@ -88,7 +120,11 @@ pub fn check_project(root: &Path, path: String) -> ProjectCheck {
         Ok(project) => findings_for(&project),
         Err(e) => vec![Finding::error("cannot-load", None, e.to_string())],
     };
-    ProjectCheck { path, findings }
+    ProjectCheck {
+        path,
+        root: root.display().to_string(),
+        findings,
+    }
 }
 
 fn findings_for(project: &Project) -> Vec<Finding> {
@@ -137,12 +173,7 @@ fn findings_for(project: &Project) -> Vec<Finding> {
         }
         if let Ok(source) = std::fs::read_to_string(&piece.path) {
             for warning in project.format().warnings(&source) {
-                findings.push(Finding::new(
-                    Severity::Note,
-                    "accidental-heading",
-                    Some(&piece.file),
-                    warning,
-                ));
+                findings.push(Finding::note_in(root, piece, "accidental-heading", warning));
             }
             for name in overridden_attributes(project, &source) {
                 findings.push(Finding::new(
@@ -165,11 +196,8 @@ fn findings_for(project: &Project) -> Vec<Finding> {
                 ProblemKind::Include => "broken-include",
                 ProblemKind::Parse => "parse-error",
             };
-            findings.push(Finding::error(
-                code,
-                Some(&piece.file),
-                problem.message.clone(),
-            ));
+            let finding = Finding::error(code, Some(&piece.file), problem.message.clone());
+            findings.push(finding.at(root, piece, problem.file.as_deref(), problem.line));
         }
     }
 
@@ -262,9 +290,12 @@ fn unresolved_references(project: &Project) -> Vec<Finding> {
     let found = project.format().unresolved_references(&front, &sources);
     found
         .into_iter()
-        .map(|(index, message)| {
-            let piece = index.map(|i| read[i].0.file.as_str());
-            Finding::new(Severity::Note, "unresolved-attribute", piece, message)
+        .map(|(index, issue)| {
+            let code = "unresolved-attribute";
+            match index {
+                Some(i) => Finding::note_in(&project.root, read[i].0, code, issue),
+                None => Finding::new(Severity::Note, code, None, issue.message),
+            }
         })
         .collect()
 }
@@ -283,13 +314,6 @@ fn overridden_attributes<'a>(project: &'a Project, source: &str) -> Vec<&'a str>
         })
         .map(|(name, _)| bare(name))
         .collect()
-}
-
-fn relative(root: &Path, path: &Path) -> String {
-    path.strip_prefix(root)
-        .unwrap_or(path)
-        .to_string_lossy()
-        .into_owned()
 }
 
 fn is_side_file(name: &str) -> bool {

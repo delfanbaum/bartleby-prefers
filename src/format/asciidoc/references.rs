@@ -14,7 +14,7 @@ use super::{
     INCLUDE_DEPTH, assemble, attribute_line, included, is_line_comment, plain_lines, plain_text,
     read_entry, split_lines,
 };
-use crate::format::BuildFront;
+use crate::format::{BuildFront, Issue};
 
 /// Why a name isn't filled in.
 const UNSET: &str = "no such attribute is set by then";
@@ -24,20 +24,27 @@ const UNSET: &str = "no such attribute is set by then";
 pub(super) fn unresolved(
     front: &BuildFront,
     pieces: &[(&Path, &str)],
-) -> Vec<(Option<usize>, String)> {
+) -> Vec<(Option<usize>, Issue)> {
     let mut found = Vec::new();
+    let in_manifest = |message| {
+        let issue = Issue {
+            message,
+            ..Issue::default()
+        };
+        (None, issue)
+    };
     for name in names(front.author.as_deref().unwrap_or_default()) {
         let message = format!(
             "`{{{name}}}` in the [front] author stays as written; attributes don't work there"
         );
-        found.push((None, message));
+        found.push(in_manifest(message));
     }
     // An attribute can use the ones above it, and the title can use them all.
     let mut header = String::new();
     let mut check = |place: String, text: &str, header: &str| {
         for name in names(text).into_iter().filter(|n| !resolves(header, n)) {
             let message = format!("`{{{name}}}` in {place} stays as written: {UNSET}");
-            found.push((None, message));
+            found.push(in_manifest(message));
         }
     };
     for (key, value) in &front.attributes {
@@ -51,12 +58,12 @@ pub(super) fn unresolved(
         header: assemble(front, &[]),
         resolved: HashSet::new(),
         reported: HashSet::new(),
-        messages: Vec::new(),
+        issues: Vec::new(),
     };
     for (index, (path, source)) in pieces.iter().enumerate() {
         walk.reported.clear();
         walk.read(path, source, None, 0);
-        found.extend(walk.messages.drain(..).map(|m| (Some(index), m)));
+        found.extend(walk.issues.drain(..).map(|i| (Some(index), i)));
     }
     found
 }
@@ -69,10 +76,11 @@ struct Walk {
     resolved: HashSet<String>,
     /// Names already reported in this piece.
     reported: HashSet<String>,
-    messages: Vec<String>,
+    issues: Vec<Issue>,
 }
 
 impl Walk {
+    /// `file` is what an included file is called where it's included.
     fn read(&mut self, path: &Path, source: &str, file: Option<&str>, depth: usize) {
         let lines = split_lines(source);
         // The end of the last entry, which may take several lines.
@@ -94,12 +102,12 @@ impl Walk {
                 continue;
             }
             for name in names(lines[i]) {
-                self.check(name, i + 1, file);
+                self.check(name, i + 1, file.map(|name| (name, path)));
             }
         }
     }
 
-    fn check(&mut self, name: &str, line: usize, file: Option<&str>) {
+    fn check(&mut self, name: &str, line: usize, file: Option<(&str, &Path)>) {
         if self.resolved.contains(name) || self.reported.contains(name) {
             return;
         }
@@ -109,12 +117,14 @@ impl Walk {
         }
         self.reported.insert(name.to_string());
         let place = match file {
-            Some(file) => format!("line {line} of {file}"),
+            Some((file, _)) => format!("line {line} of {file}"),
             None => format!("line {line}"),
         };
-        self.messages.push(format!(
-            "`{{{name}}}` stays as written in a build: {UNSET} ({place})"
-        ));
+        self.issues.push(Issue {
+            message: format!("`{{{name}}}` stays as written in a build: {UNSET} ({place})"),
+            file: file.map(|(_, path)| path.to_path_buf()),
+            line: Some(line),
+        });
     }
 }
 
@@ -179,7 +189,7 @@ mod tests {
         let pieces: Vec<_> = sources.iter().map(|s| (Path::new("p.adoc"), *s)).collect();
         unresolved(front, &pieces)
             .into_iter()
-            .map(|(i, m)| (i, m.split('`').nth(1).unwrap().to_string()))
+            .map(|(i, m)| (i, m.message.split('`').nth(1).unwrap().to_string()))
             .collect()
     }
 
@@ -222,7 +232,7 @@ mod tests {
         let source = "In {place}.\n\n:place!:\n\nIn {place}.\n";
         let messages = unresolved(&front, &[(Path::new("p.adoc"), source)]);
         assert_eq!(messages.len(), 1, "{messages:?}");
-        assert!(messages[0].1.contains("(line 5)"), "{messages:?}");
+        assert!(messages[0].1.message.contains("(line 5)"), "{messages:?}");
     }
 
     #[test]
@@ -236,7 +246,7 @@ mod tests {
         front.author = Some("{place}".into());
         let messages: Vec<_> = unresolved(&front, &[])
             .into_iter()
-            .map(|(_, m)| m)
+            .map(|(_, m)| m.message)
             .collect();
         assert_eq!(messages.len(), 3, "{messages:?}");
         assert!(
@@ -261,8 +271,10 @@ mod tests {
         let messages = unresolved(&front(&[]), &[(&path, "include::in.adoc[]\n\n{inner}\n")]);
         assert_eq!(messages.len(), 1, "{messages:?}");
         assert!(
-            messages[0].1.contains("(line 3 of in.adoc)"),
+            messages[0].1.message.contains("(line 3 of in.adoc)"),
             "{messages:?}"
         );
+        assert_eq!(messages[0].1.file, Some(dir.path().join("in.adoc")));
+        assert_eq!(messages[0].1.line, Some(3));
     }
 }

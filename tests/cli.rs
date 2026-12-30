@@ -719,6 +719,77 @@ fn check_reports_errors_and_exits_1() {
 }
 
 #[test]
+fn check_json_says_where_findings_are() {
+    let f = Fixture::new();
+    let dir = f.root.join("prose/messy");
+    fs::create_dir_all(dir.join("scenes/more")).unwrap();
+    fs::write(
+        dir.join("scenes/s.adoc"),
+        "{gone}\n\ninclude::more/m.adoc[]\n",
+    )
+    .unwrap();
+    fs::write(dir.join("scenes/more/m.adoc"), "\ninclude::no.adoc[]\n").unwrap();
+    fs::write(
+        dir.join("broken.adoc"),
+        "= Broken\n\ninclude::nowhere.adoc[]\n\ninclude::scenes/s.adoc[]\n",
+    )
+    .unwrap();
+    // However the folder is named.
+    let (_, v) = check_json(&f, &dir.join("../messy"), &[]);
+    let places: Vec<_> = v["projects"][0]["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| !f["line"].is_null() || !f["file"].is_null())
+        .map(|f| {
+            (
+                f["code"].as_str().unwrap(),
+                f["piece"].as_str().unwrap(),
+                f["file"].as_str().unwrap(),
+                f["line"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        places,
+        [
+            ("unresolved-attribute", "broken.adoc", "scenes/s.adoc", 1),
+            ("unknown-status", "a.adoc", "a.adoc", 2),
+            ("bad-target", "a.adoc", "a.adoc", 3),
+            ("broken-include", "broken.adoc", "broken.adoc", 3),
+            ("broken-include", "broken.adoc", "scenes/more/m.adoc", 2),
+        ]
+    );
+}
+
+#[test]
+fn json_reports_say_where_the_project_is() {
+    let f = Fixture::new();
+    let is_novel = |v: &Value| {
+        let root = Path::new(v["root"].as_str().unwrap());
+        assert!(root.is_absolute(), "{v}");
+        assert_eq!(
+            root.canonicalize().unwrap(),
+            f.novel().canonicalize().unwrap()
+        );
+    };
+    for args in [
+        &["status"][..],
+        &["list"],
+        &["notes"],
+        &["todo"],
+        &["progress"],
+        &["outline"],
+        &["note", "01-arrival.adoc"],
+    ] {
+        is_novel(&f.json(&f.novel().join("scenes"), args));
+    }
+    is_novel(&check_json(&f, &f.novel(), &[]).1["projects"][0]);
+    is_novel(&check_json(&f, &f.root, &[]).1["projects"][2]);
+    is_novel(&f.json(&f.root, &["status"])["projects"][2]);
+}
+
+#[test]
 fn check_finds_nested_projects() {
     let f = Fixture::new();
     let (code, v) = check_json(&f, &f.novel(), &[]);

@@ -129,7 +129,7 @@ fn text_warnings(project: &Project, selected: &[usize]) -> Vec<String> {
         let piece = &project.pieces[i];
         let source = std::fs::read_to_string(&piece.path).unwrap_or_default();
         let found = project.format().warnings(&source).into_iter();
-        found.map(|w| format!("{}: {w}", piece.file))
+        found.map(|w| format!("{}: {}", piece.file, w.message))
     };
     selected.iter().flat_map(of).collect()
 }

@@ -618,7 +618,7 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
         } => {
             let project = load(&project_root(&location)?)?;
             if *json {
-                return print_json(&mut out, &build::outline_report(&project, *all));
+                return print_report(&mut out, &project, &build::outline_report(&project, *all));
             }
             if let Some(format) = format.filter(|f| f.is_pdf()) {
                 bail!("an outline can't be built as {}", format.name());
@@ -1183,6 +1183,19 @@ fn print_json(out: &mut impl Write, value: &impl Serialize) -> Result<()> {
     Ok(())
 }
 
+/// A report on one project, with the full path that the files in it are relative to.
+#[derive(Serialize)]
+struct Rooted<'a, T> {
+    root: String,
+    #[serde(flatten)]
+    report: &'a T,
+}
+
+fn print_report(out: &mut impl Write, project: &Project, report: &impl Serialize) -> Result<()> {
+    let root = project.root.display().to_string();
+    print_json(out, &Rooted { root, report })
+}
+
 /// Prints rows as left-aligned columns separated by two spaces.
 fn print_table(out: &mut impl Write, rows: &[Vec<String>]) -> Result<()> {
     let cols = rows.iter().map(|r| r.len()).max().unwrap_or(0);
@@ -1325,8 +1338,9 @@ struct ListReport<'a> {
 
 fn list(out: &mut impl Write, project: &Project, all: bool, json: bool) -> Result<()> {
     if json {
-        return print_json(
+        return print_report(
             out,
+            project,
             &ListReport {
                 project,
                 rollup: project.rollup(),
@@ -1402,7 +1416,7 @@ fn word_diff(
         warn_line!("warning: {warning}");
     }
     if json {
-        return print_json(out, &report);
+        return print_report(out, project, &report);
     }
     if report.pieces.is_empty() {
         writeln!(out, "No word count changes since the last commit.")?;
@@ -1742,7 +1756,7 @@ fn show_progress(
     let history = History::load(&project.root);
     let progress = progress::progress(project, &history, history::today(), since);
     if json {
-        return print_json(out, &progress);
+        return print_report(out, project, &progress);
     }
     writeln!(out, "{}", progress.title)?;
     writeln!(
@@ -1839,7 +1853,7 @@ fn show_notes(
         report.notes.clear();
     }
     if json {
-        return print_json(out, &report);
+        return print_report(out, project, &report);
     }
     if with_notes && !report.notes.is_empty() {
         writeln!(out, "Notes:\n\n{}\n", report.notes)?;
@@ -1908,8 +1922,9 @@ fn note(
         bail!("cannot read {}: {e}", piece.file);
     }
     if json {
-        return print_json(
+        return print_report(
             out,
+            project,
             &NoteReport {
                 file: &piece.file,
                 notes: &piece.notes,

@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use serde::Serialize;
+use serde::{Serialize, Serializer};
 
 use crate::history::{self, History};
 use crate::progress;
@@ -30,8 +30,14 @@ pub struct ProjectSummary {
     /// Set when the project could not be loaded at all (e.g. a broken manifest).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
-    #[serde(skip)]
+    /// The project's full path.
+    #[serde(serialize_with = "as_shown")]
     pub root: PathBuf,
+}
+
+/// Unlike a `PathBuf`'s own way, doesn't fail on one that isn't UTF-8.
+fn as_shown<S: Serializer>(path: &Path, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.collect_str(&path.display())
 }
 
 impl ProjectSummary {
