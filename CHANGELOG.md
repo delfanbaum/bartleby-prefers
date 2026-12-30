@@ -10,6 +10,9 @@ reading `--json` is listed under **Breaking**, with what to do about it. New key
 
 - **The TUI:** `?` lists the keys in the workspace view too. In both views the list names each status
   beside its number, and setting a status says which one was set.
+- **The TUI:** a board for pieces and for projects, with a column for each status. `H` and `L` move a
+  card to the previous or next one. `v` now goes through three views, and `view = "board"` or
+  `projects_view = "board"` in your config starts with it.
 - **The TUI:** the line of keys at the bottom always ends with `?` and `q`, however narrow the
   terminal.
 

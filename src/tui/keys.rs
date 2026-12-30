@@ -10,6 +10,7 @@ use ratatui::widgets::Paragraph;
 use super::App;
 use super::ui::{dialog, status_style};
 use crate::format::MetaKey;
+use crate::settings::{ProjectsView, View};
 use crate::status::Statuses;
 
 /// Number keys reach this many statuses.
@@ -81,16 +82,26 @@ fn statuses(app: &App) -> Statuses {
     }
 }
 
+/// What changes a status by moving a card, on a board.
+const SHIFT: (&str, &str) = ("H L", "to the previous or next status");
+
 /// The keys of the view on screen, around those for statuses.
 fn help(app: &App) -> [Vec<(&'static str, &'static str)>; 2] {
     if app.project.is_none() {
-        let moves = if app.project_cards { "h j k l" } else { "j k" };
+        let moves = match app.projects_view {
+            ProjectsView::Rows => "j k",
+            ProjectsView::Cards | ProjectsView::Board => "h j k l",
+        };
+        let mut before = vec![
+            (moves, "move"),
+            ("v", "rows, cards or board"),
+            ("enter", "open the project"),
+        ];
+        if app.projects_view == ProjectsView::Board {
+            before.push(SHIFT);
+        }
         return [
-            vec![
-                (moves, "move"),
-                ("v", "rows or cards"),
-                ("enter", "open the project"),
-            ],
+            before,
             vec![
                 ("d", "description"),
                 ("o", "add a dated note"),
@@ -109,9 +120,13 @@ fn help(app: &App) -> [Vec<(&'static str, &'static str)>; 2] {
     [
         vec![
             ("h j k l", "move"),
-            ("v", "table or cards"),
+            ("v", "cards, board or table"),
             ("m", "front and back matter"),
-            ("J K", "reorder"),
+            if app.view == View::Board {
+                SHIFT
+            } else {
+                ("J K", "reorder")
+            },
             ("e", "edit the piece"),
             ("p", "preview the piece"),
             ("enter", "piece details"),
@@ -152,9 +167,17 @@ pub(super) fn draw_help(frame: &mut Frame, app: &App) {
 pub(super) fn footer(app: &App, width: u16) -> String {
     const LAST: &str = "? more · q quit";
     let status = format!("s/{} status", numbers(&statuses(app)));
-    let keys: Vec<&str> = if app.project.is_some() {
+    let (view, board) = match app.project {
+        Some(_) => (app.view.next().name(), app.view == View::Board),
+        None => {
+            let view = app.projects_view;
+            (view.next().name(), view == ProjectsView::Board)
+        }
+    };
+    let view = format!("v {view}");
+    let mut keys: Vec<&str> = if app.project.is_some() {
         vec![
-            if app.cards { "v table" } else { "v cards" },
+            view.as_str(),
             "p preview",
             "n notes",
             "e edit",
@@ -166,11 +189,7 @@ pub(super) fn footer(app: &App, width: u16) -> String {
         ]
     } else {
         vec![
-            if app.project_cards {
-                "v rows"
-            } else {
-                "v cards"
-            },
+            view.as_str(),
             "enter open",
             &status,
             "o note",
@@ -178,6 +197,9 @@ pub(super) fn footer(app: &App, width: u16) -> String {
             "r reload",
         ]
     };
+    if board {
+        keys.insert(1, "H/L move");
+    }
     let mut line = String::new();
     for key in keys {
         let longer = format!("{line}{key} · ");

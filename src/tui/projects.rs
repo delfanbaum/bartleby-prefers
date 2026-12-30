@@ -1,5 +1,5 @@
-//! The workspace view: every project with its status, description and newest note, as rows or as
-//! a grid of cards.
+//! The workspace view: every project with its status, description and newest note, as rows, as a
+//! grid of cards or on a board.
 
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode;
@@ -8,6 +8,7 @@ use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Paragraph, Row, Table};
 
+use super::board;
 use super::cards::{GAP, card, columns};
 use super::keys;
 use super::notes_view::wrap;
@@ -20,6 +21,7 @@ use crate::manifest::manifest_names;
 use crate::notes::Note;
 use crate::project::Project;
 use crate::report::{self, ProjectSummary, TreeRow};
+use crate::settings::ProjectsView;
 use crate::status::Statuses;
 use crate::write::WriteOutcome;
 
@@ -96,7 +98,7 @@ impl App {
     }
 }
 
-pub(super) fn draw(frame: &mut Frame, area: Rect, ws: &mut WorkspaceView, cards: bool) {
+pub(super) fn draw(frame: &mut Frame, area: Rect, ws: &mut WorkspaceView, view: ProjectsView) {
     if ws.rows.is_empty() {
         let names = manifest_names().join(" or ");
         let lines = vec![
@@ -104,10 +106,12 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, ws: &mut WorkspaceView, cards:
             Line::from(format!("A project is a folder with a {names} file.")).dim(),
         ];
         frame.render_widget(Paragraph::new(lines), area);
-    } else if cards {
-        draw_cards(frame, area, ws);
     } else {
-        draw_rows(frame, area, ws);
+        match view {
+            ProjectsView::Rows => draw_rows(frame, area, ws),
+            ProjectsView::Cards => draw_cards(frame, area, ws),
+            ProjectsView::Board => board::draw_projects(frame, area, ws),
+        }
     }
 }
 
@@ -125,6 +129,21 @@ fn status_color(p: &ProjectSummary) -> Style {
     status_style(index.unwrap_or(0), statuses.len())
 }
 
+/// The color of a project's box: its status's, or red if something's wrong.
+pub(super) fn border_style(p: &ProjectSummary) -> Style {
+    if p.error.is_some() || p.unknown_status.is_some() {
+        Style::new().red()
+    } else {
+        status_color(p)
+    }
+}
+
+/// `prose/` for `prose/the-salt-year`, or `./` for a project right in the workspace.
+pub(super) fn folder(path: &str) -> String {
+    let parent = path.rsplit_once(['/', '\\']).map_or("", |(p, _)| p);
+    format!("{}/", if parent.is_empty() { "." } else { parent })
+}
+
 /// `12-28`, or the whole date if it's from another year.
 fn day(note: &Note) -> String {
     match note.date {
@@ -137,7 +156,7 @@ fn day(note: &Note) -> String {
 }
 
 /// The note under its date, wrapped to `width` with its text lined up.
-fn note_lines(note: &Note, width: usize) -> Vec<Line<'static>> {
+pub(super) fn note_lines(note: &Note, width: usize) -> Vec<Line<'static>> {
     let day = day(note);
     let indent = if day.is_empty() { 0 } else { day.len() + 2 };
     wrap(&note.text, width.saturating_sub(indent))
@@ -265,20 +284,17 @@ impl Band {
 /// The grid: each folder's name, then its projects, `across` to a strip.
 pub(super) fn bands(ws: &WorkspaceView, across: usize) -> Vec<Band> {
     let mut bands = Vec::new();
-    let mut folder = "";
+    let mut current = String::new();
     for (row, tree) in ws.rows.iter().enumerate() {
         let TreeRow::Project { index, .. } = tree else {
             continue;
         };
-        let path = &ws.report.projects[*index].path;
-        let parent = path
-            .rsplit_once(['/', '\\'])
-            .map_or("", |(parent, _)| parent);
-        if parent != folder {
-            folder = parent;
-            let name = if parent.is_empty() { "." } else { parent };
-            bands.push(Band::Folder(format!("{name}/")));
+        let name = folder(&ws.report.projects[*index].path);
+        // Projects right in the workspace come first, and need no heading.
+        if name != current && !(current.is_empty() && name == "./") {
+            bands.push(Band::Folder(name.clone()));
         }
+        current = name;
         match bands.last_mut() {
             Some(Band::Cards(rows)) if rows.len() < across => rows.push(row),
             _ => bands.push(Band::Cards(vec![row])),
@@ -335,7 +351,7 @@ fn draw_cards(frame: &mut Frame, area: Rect, ws: &mut WorkspaceView) {
 }
 
 /// At most `rows` of `lines`, with a `…` if that leaves some out.
-fn cut(mut lines: Vec<Line<'static>>, rows: usize, width: usize) -> Vec<Line<'static>> {
+pub(super) fn cut(mut lines: Vec<Line<'static>>, rows: usize, width: usize) -> Vec<Line<'static>> {
     if lines.len() > rows {
         lines.truncate(rows);
         if let Some(last) = lines.last_mut() {
@@ -354,11 +370,7 @@ fn cut(mut lines: Vec<Line<'static>>, rows: usize, width: usize) -> Vec<Line<'st
 
 fn draw_card(frame: &mut Frame, area: Rect, p: &ProjectSummary, selected: bool) {
     let mut title = vec![format!(" {} ", p.title).bold()];
-    let style = if p.error.is_some() || p.unknown_status.is_some() {
-        Style::new().red()
-    } else {
-        status_color(p)
-    };
+    let style = border_style(p);
     if p.error.is_none() {
         title.extend([status_span(p), Span::raw(" ")]);
     }

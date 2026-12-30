@@ -4,6 +4,7 @@ use ratatui::style::{Color, Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Cell, Clear, Padding, Paragraph, Row, Table, Wrap};
 
+use super::board;
 use super::cards;
 use super::edit_loop::Review;
 use super::field::Field;
@@ -17,6 +18,7 @@ use crate::history::{self, History};
 use crate::progress::{self, Progress};
 use crate::project::{Piece, Rollup};
 use crate::report;
+use crate::settings::View;
 use crate::status::Statuses;
 
 pub(super) fn draw(frame: &mut Frame, app: &mut App) {
@@ -124,15 +126,17 @@ fn draw_views(frame: &mut Frame, app: &mut App) {
         && let Some((progress, line)) = progress
     {
         draw_project_header(frame, header, pv, line);
-        if app.cards && !pv.visible().is_empty() {
-            cards::draw(frame, body, pv, &progress);
-        } else {
-            draw_project(frame, body, pv, &progress);
+        match app.view {
+            View::Cards if !pv.visible().is_empty() => cards::draw(frame, body, pv, &progress),
+            View::Board if !pv.visible().is_empty() => {
+                board::draw_pieces(frame, body, pv, &progress);
+            }
+            _ => draw_project(frame, body, pv, &progress),
         }
         draw_piece_detail(frame, detail, pv);
     } else if let Some(ws) = app.workspace.as_mut() {
         draw_workspace_header(frame, header, ws);
-        projects::draw(frame, body, ws, app.project_cards);
+        projects::draw(frame, body, ws, app.projects_view);
         draw_workspace_detail(frame, detail, ws);
     }
     draw_footer(frame, footer, app);

@@ -99,8 +99,18 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, pv: &mut ProjectView, progress
     }
 }
 
+/// ` 3  ! Tide `, with the mark only if it has a problem.
+pub(super) fn piece_title(number: &str, piece: &Piece) -> Vec<Span<'static>> {
+    let mut title = vec![Span::from(format!(" {number}  "))];
+    if !piece.problems.is_empty() {
+        title.push("! ".red().bold());
+    }
+    title.push(format!("{} ", piece.title).bold());
+    title
+}
+
 /// `█████░░░░░`
-fn bar(words: usize, target: u64) -> String {
+pub(super) fn bar(words: usize, target: u64) -> String {
     let filled = (words as f64 / target as f64 * 10.0).round().min(10.0) as usize;
     format!("{}{}", "█".repeat(filled), "░".repeat(10 - filled))
 }
@@ -124,12 +134,7 @@ fn draw_card(
             ),
         ),
     };
-    let mut title = vec![Span::from(format!(" {number}  "))];
-    if !piece.problems.is_empty() {
-        title.push("! ".red().bold());
-    }
-    title.push(format!("{} ", piece.title).bold());
-
+    let title = piece_title(number, piece);
     let inner = card(frame, area, title, style, selected, piece.excluded);
 
     let [description, _, next, _, state, words] = Layout::vertical([

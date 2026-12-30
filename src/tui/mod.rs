@@ -1,5 +1,6 @@
 //! The TUI: a workspace overview and a project view.
 
+mod board;
 mod cards;
 mod detail;
 mod edit_loop;
@@ -48,6 +49,7 @@ pub(crate) struct WorkspaceView {
     /// How many cards fit across, and the first strip of the grid on screen. Set by drawing.
     pub columns: usize,
     pub top_band: usize,
+    pub board: board::Scroll,
 }
 
 pub(crate) struct ProjectView {
@@ -59,6 +61,7 @@ pub(crate) struct ProjectView {
     /// How many cards fit across, and the first row of them on screen. Set by drawing.
     pub columns: usize,
     pub top_row: usize,
+    pub board: board::Scroll,
 }
 
 /// What a dialog is asking for.
@@ -114,10 +117,10 @@ pub(crate) struct App {
     /// `None` when bart was started inside a project.
     pub workspace: Option<WorkspaceView>,
     pub project: Option<ProjectView>,
-    /// Whether projects show their pieces as cards instead of a table.
-    pub cards: bool,
-    /// Whether a workspace shows its projects as cards instead of rows.
-    pub project_cards: bool,
+    /// How projects show their pieces.
+    pub view: View,
+    /// How a workspace shows its projects.
+    pub projects_view: ProjectsView,
     pub modal: Option<Modal>,
     pub screen: Option<Screen>,
     /// Something that needs the terminal, for the run loop to do.
@@ -131,8 +134,8 @@ impl App {
         let mut app = App {
             workspace: None,
             project: None,
-            cards: settings::get().view.unwrap_or_default() == View::Cards,
-            project_cards: settings::get().projects_view.unwrap_or_default() == ProjectsView::Cards,
+            view: settings::get().view.unwrap_or_default(),
+            projects_view: settings::get().projects_view.unwrap_or_default(),
             modal: None,
             screen: None,
             action: None,
@@ -204,6 +207,8 @@ impl App {
         self.message = None;
         if self.screen.is_some() {
             self.handle_screen_key(key);
+        } else if self.handle_board_key(key.code) {
+            // It was a key that works differently there.
         } else if self.project.is_some() {
             self.handle_project_key(key);
         } else {
@@ -224,7 +229,7 @@ impl App {
             return;
         };
         // In the grid, left and right move between cards, so only enter opens one.
-        if self.project_cards {
+        if self.projects_view == ProjectsView::Cards {
             match key.code {
                 KeyCode::Left | KeyCode::Char('h') => return ws.step(-1),
                 KeyCode::Right | KeyCode::Char('l') => return ws.step(1),
@@ -234,7 +239,7 @@ impl App {
             }
         }
         match key.code {
-            KeyCode::Char('v') => self.project_cards = !self.project_cards,
+            KeyCode::Char('v') => self.projects_view = self.projects_view.next(),
             KeyCode::Char('s' | '1'..='9') => self.set_project_status(key.code),
             KeyCode::Char('?') => self.modal = Some(Modal::Help),
             KeyCode::Char('d') => self.ask_about_project(Asking::ProjectDescription),
@@ -262,12 +267,11 @@ impl App {
     }
 
     fn handle_project_key(&mut self, key: KeyEvent) {
-        let cards = self.cards;
         let Some(pv) = self.project.as_mut() else {
             return;
         };
         // In the grid, left and right move between cards, so only esc and backspace go back.
-        if cards {
+        if self.view == View::Cards {
             let across = pv.columns.max(1) as isize;
             let step = match key.code {
                 KeyCode::Left | KeyCode::Char('h') => Some(-1),
@@ -281,7 +285,7 @@ impl App {
             }
         }
         match key.code {
-            KeyCode::Char('v') => self.cards = !cards,
+            KeyCode::Char('v') => self.view = self.view.next(),
             KeyCode::Char('m') => {
                 let r = pv.project.rollup();
                 if r.front + r.back == 0 {
@@ -433,6 +437,7 @@ impl WorkspaceView {
             state: TableState::default(),
             columns: 1,
             top_band: 0,
+            board: board::Scroll::default(),
         };
         ws.select_first();
         ws
@@ -532,6 +537,7 @@ impl ProjectView {
             matter: false,
             columns: 1,
             top_row: 0,
+            board: board::Scroll::default(),
         };
         view.select_near(0);
         view

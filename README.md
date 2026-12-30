@@ -223,13 +223,14 @@ take `--json`, which gives the project's full path as `root`. Files are relative
 In the TUI, `j`/`k` move, `enter` opens a project and `esc` goes back.
 
 The workspace view shows each project's [status, description and newest note](#what-a-projects-up-to),
-with its counts, as rows or as cards. `v` switches between them, and `projects_view = "cards"` in
-your config starts with the cards. For the selected project, `s` cycles its status (number keys set
+with its counts, as rows, as cards or on a [board](#the-board). `v` switches between them, and
+`projects_view = "cards"` (or `"board"`) in your config starts there. For the selected project, `s` cycles its status (number keys set
 it directly), `d` edits the description and `o` adds a dated note. `?` lists the keys, and the
 statuses by number.
 
-The project view is a grid of cards with each piece's description and newest note, or a table;
-`v` switches between them, and `view = "table"` in your config starts with the table. In cards,
+The project view is a grid of cards with each piece's description and newest note, a
+[board](#the-board) or a table. `v` switches between them, and `view = "board"` (or `"table"`) in
+your config starts there. In cards,
 `h j k l` move around the grid. `?` lists the keys:
 
 - `e` opens the piece in your editor. When you quit it, a dialog shows the words you added and
@@ -252,6 +253,18 @@ The project view is a grid of cards with each piece's description and newest not
 - `m` shows or hides the front and back matter.
 - `J`/`K` reorder, `s` cycles status (number keys set it directly), `d` edits the description,
   `t` edits the target, `r` reloads and `q` quits.
+
+### The board
+
+Both views have a board: a column for each status, with a small card for each piece or project.
+`h`/`l` move between columns and `j`/`k` within one. `H`/`L` move the selected card to the previous
+or next status. Pieces stay in the book's order in each column, and `J`/`K` don't reorder them here.
+
+As in the summary at the top, a project's column counts leave out excluded pieces and front and back
+matter, even when their cards are showing. A column with more cards than fit says how many are out of
+sight, and `‹` and `›` mean there are more columns that way.
+
+### Typing
 
 Anything you type goes in a dialog. The arrow keys, `home` and `end` move the cursor, `ctrl-w`
 deletes a word and `ctrl-u` clears the text. `enter` saves, so the text is always one paragraph.
@@ -726,8 +739,8 @@ a project's, which is `bart init`), commented, to
 start from (the same as [config.example.toml](config.example.toml)), and `bart config` shows each
 setting and where it comes from.
 
-It sets your editor, the format new projects start in, the TUI's starting views (cards or
-table for a project, rows or cards for a workspace),
+It sets your editor, the format new projects start in, the TUI's starting views (cards,
+board or table for a project; rows, cards or board for a workspace),
 the author for new projects, the statuses, build defaults, the names a project file can have,
 the notes file, the sketches and reference folders and the to-do marker. The command line wins
 over a project's own file, which wins over this one. A project can't set the editor or the
