@@ -1,0 +1,31 @@
+# Changelog
+
+What's new in each release of `bart`, newest first.
+
+From 0.2.0 on, a change that could break an existing project file, notes file, config or script
+reading `--json` is listed under **Breaking**, with what to do about it. New keys can appear in
+`--json` output at any time, so ignore the ones you don't know.
+
+## Unreleased
+
+This will be 0.2.0, the first public release. It sums up what `bart` does, rather than what
+changed in each 0.1 version.
+
+- **Projects:** a folder of AsciiDoc or Markdown files and a `_book.toml` that keeps them in order,
+  with front and back matter. `bart new` starts one and `bart init` adopts a folder.
+- **Pieces:** a status, description and word target in each file. Add, remove, reorder, rename and
+  exclude them, with every other byte of the file left as it was.
+- **Workspaces:** every project under a folder, with its own status (active, hold, review or done),
+  description and newest dated note, as rows or cards.
+- **The TUI:** cards or a table of pieces, a preview, a details panel, notes and to-dos, and an
+  editing session that ends by asking for a status and a note.
+- **Counting:** words by piece, status and project, progress by day and week, the pace a deadline
+  needs, and changes since the last git commit.
+- **Notes:** project notes, to-dos (`TODO:` comments included) and dated "next time" notes, in a
+  plain file.
+- **Building:** HTML and HTMLBook, DOCX for AsciiDoc projects, PDF and print-ready chapbooks with
+  `volksbuch`, and an outline.
+- **Checking:** `bart check` finds missing and unlisted files, unknown statuses, broken includes and
+  more.
+- **For scripts and editors:** `--json` on the commands that report something, and
+  `bart set --stdin`.
