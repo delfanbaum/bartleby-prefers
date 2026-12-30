@@ -22,6 +22,7 @@ It's still early (0.1.x), and things may change.
 - [Counting and progress](#counting-and-progress)
 - [Checking and building](#checking-and-building)
 - [Configuration](#configuration)
+- [Neovim](#neovim)
 - [Safe writes and open files](#safe-writes-and-open-files)
 - [Smaller builds](#smaller-builds)
 
@@ -722,6 +723,24 @@ over a project's own file, which wins over this one. A project can't set the edi
 
 Changing your statuses also changes existing projects that don't list their own. `bart init`
 writes a list that isn't the default into the project, so it reads the same for everyone.
+
+## Neovim
+
+This repository is also a Neovim plugin, which needs Neovim 0.10 or later and `bart` on your
+`PATH`. With [lazy.nvim](https://lazy.folke.io):
+
+```lua
+{ "delfanbaum/bartleby-prefers" }
+```
+
+- `:Bart pieces` picks a piece to open, and `:Bart todo` lists the open to-dos.
+- `:Bart status <value>` sets the current piece's status, and `:Bart note <text>` adds a "next time"
+  note about it.
+- `:Bart diff` shows how its word count has changed since the last commit (`:Bart! diff` for every
+  piece), and `:Bart check` shows what's wrong as diagnostics.
+
+`:help bart` has the rest, including a word count for your statusline. The plugin and `bart` are
+released together, so update both at once.
 
 ## Safe writes and open files
 

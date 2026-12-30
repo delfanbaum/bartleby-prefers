@@ -24,5 +24,8 @@ test_project/
 # bart write lock
 .bart.lock
 
+# made by Neovim from the plugin's help
+/doc/tags
+
 # private notes
 notes/
