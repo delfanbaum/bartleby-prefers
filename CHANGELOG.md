@@ -6,7 +6,7 @@ From 0.2.0 on, a change that could break an existing project file, notes file, c
 reading `--json` is listed under **Breaking**, with what to do about it. New keys can appear in
 `--json` output at any time, so ignore the ones you don't know.
 
-## 0.2.1 (unreleased)
+## 0.2.1 (2026-12-30)
 
 **Changed**
 
@@ -44,6 +44,10 @@ reading `--json` is listed under **Breaking**, with what to do about it. New key
 - `{name}` attributes are filled in wherever a project's title shows, in the `[front]` author, and in
   the headings the TUI's details panel lists. A build's file name comes from the filled-in title, so
   `To {place}` builds `to-rome.html`, not `to-place.html`.
+- Apostrophes, dashes and the like in an AsciiDoc piece's title show as themselves in lists, not as
+  codes (`Mara&#8217;s`).
+- A change to a manifest with Windows line endings keeps them, instead of rewriting every line.
+- A path with `..` in it, as in `bart -C ../other`, no longer finds a project in the folder it leaves.
 - The line of keys at the bottom of the TUI always ends with `?` and `q`, however narrow the terminal.
 
 ## 0.2.0 (2026-12-30)

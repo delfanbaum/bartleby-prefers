@@ -156,7 +156,7 @@ pub fn workspace_report(root: &Path) -> WorkspaceReport {
             match Project::load(&dir) {
                 Ok(p) => ProjectSummary::of(&p, rel),
                 Err(e) => ProjectSummary {
-                    dead_letter: workspace::in_dead_letters(Path::new(&rel)),
+                    dead_letter: workspace::is_dead_letter(root, &dir),
                     words_today: None,
                     title: dir
                         .file_name()

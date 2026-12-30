@@ -3349,3 +3349,99 @@ fn attributes_are_filled_in_wherever_the_title_and_author_show() {
     let checked = String::from_utf8_lossy(&checked.stdout).into_owned();
     assert!(!checked.contains("stays as written"), "{checked}");
 }
+
+/// A folder with a manifest, one piece and notes.
+fn small_project(dir: &Path, manifest: &str) {
+    fs::create_dir_all(dir).unwrap();
+    fs::write(dir.join("_book.toml"), manifest).unwrap();
+    fs::write(dir.join("a.adoc"), "= Mara's\n\nText.\n").unwrap();
+    fs::write(dir.join("_notes.adoc"), "= Notes\n").unwrap();
+}
+
+#[test]
+fn punctuation_and_spaces_in_attributes_come_out_as_text() {
+    let f = Fixture::new();
+    let dir = f.root.join("who");
+    small_project(
+        &dir,
+        "pieces = [\"a.adoc\"]\n[front]\ntitle = \"{who}'s{sp}{what}\"\n\
+         author = \"{who}{nbsp}Jr.\"\n[front.attributes]\nwho = \"Tim O'Brien\"\n\
+         what = \"Wait... (C)\"\n",
+    );
+    let status = f.json(&dir, &["status"]);
+    let title = status["title"].as_str().unwrap();
+    assert!(title.starts_with("Tim O'Brien's Wait… ©"), "{title}");
+    assert_eq!(f.json(&dir, &["list"])["pieces"][0]["title"], "Mara's");
+    f.bart(&dir).arg("build").assert().success();
+    let html = fs::read_to_string(dir.join("build/tim-o-brien-s-wait.html")).unwrap();
+    let author = "<meta name=\"author\" content=\"Tim O'Brien Jr.\">";
+    assert!(html.contains(author), "{html}");
+    assert!(!html.contains("author2"), "{html}");
+}
+
+#[test]
+fn the_table_of_contents_setting_must_be_one_line() {
+    let f = Fixture::new();
+    let dir = f.root.join("lines");
+    small_project(
+        &dir,
+        "pieces = [\"a.adoc\"]\n[front]\ntitle = \"T\"\ntoc = \"left\\n\\nInjected\"\n",
+    );
+    f.bart(&dir)
+        .arg("build")
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("must be one line"));
+}
+
+#[test]
+fn a_path_with_dots_out_of_the_dead_letters_folder_is_not_in_it() {
+    let f = Fixture::new();
+    let dead = f.root.join("shelf/dead-letters/old");
+    small_project(&dead, "pieces = [\"a.adoc\"]\n");
+    small_project(&f.root.join("shelf/alive"), "pieces = [\"a.adoc\"]\n");
+    let status = |dir: &str| {
+        let output = f.bart(&dead).args(["-C", dir, "status"]).output().unwrap();
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert!(status(".").contains("dead letter"));
+    let alive = status("../../alive");
+    assert!(
+        alive.contains("alive") && !alive.contains("dead letter"),
+        "{alive}"
+    );
+}
+
+#[test]
+fn a_dead_letter_with_a_mistake_in_it_stays_hidden() {
+    let f = Fixture::new();
+    let shelf = f.root.join("shelf");
+    small_project(
+        &shelf.join("gone"),
+        "pieces = [\"a.adoc\"]\ndead_letter = true\nformat = \"docx\"\n",
+    );
+    let report = f.json(&shelf, &["status"]);
+    assert_eq!(report["projects"][0]["dead_letter"], true);
+    assert!(report["projects"][0]["error"].is_string());
+    f.bart(&shelf)
+        .arg("status")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("docx").not());
+}
+
+#[test]
+fn windows_line_endings_in_a_manifest_are_kept() {
+    let f = Fixture::new();
+    let dir = f.root.join("windows");
+    let before = "\u{feff}pieces = [\r\n  \"a.adoc\",\r\n]\r\n# Mine\r\ntype = \"novel\"\r\n";
+    small_project(&dir, before);
+    let read = || fs::read_to_string(dir.join("_book.toml")).unwrap();
+    f.bart(&dir).arg("dead-letter").assert().success();
+    assert_eq!(read(), format!("{before}dead_letter = true\r\n"));
+    f.bart(&dir).arg("redeliver").assert().success();
+    f.bart(&dir).args(["add", "b.adoc"]).assert().success();
+    let after = read();
+    assert!(after.contains("  \"b.adoc\",\r\n"), "{after:?}");
+    assert_eq!(after.matches('\n').count(), after.matches("\r\n").count());
+}

@@ -496,8 +496,55 @@ fn plain_text(inlines: &[Inline]) -> Option<String> {
         .iter()
         .map(|i| i.extract_values_to_string())
         .collect();
+    let text = with_characters(&text);
     let text = text.trim();
     (!text.is_empty()).then(|| text.to_string())
+}
+
+/// Returns `text` with its character references (`&#8212;`) as the characters. The parser makes
+/// them of plain punctuation, so an apostrophe goes back to the one that was typed.
+fn with_characters(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find('&') {
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        let found = rest.split_once(';').and_then(|(reference, after)| {
+            let character = match &reference[1..] {
+                "amp" => '&',
+                "lt" => '<',
+                "gt" => '>',
+                "quot" => '"',
+                "apos" => '\'',
+                "nbsp" => '\u{a0}',
+                number => {
+                    let number = number.strip_prefix('#')?;
+                    let code = match number.strip_prefix(['x', 'X']) {
+                        Some(hex) => u32::from_str_radix(hex, 16),
+                        None => number.parse(),
+                    };
+                    char::from_u32(code.ok()?).filter(|c| !c.is_control())?
+                }
+            };
+            Some((character, after))
+        });
+        match found {
+            Some((character, after)) => {
+                match character {
+                    '\u{2019}' => out.push('\''),
+                    // Only there to let a line break.
+                    '\u{200b}' => {}
+                    c => out.push(c),
+                }
+                rest = after;
+            }
+            None => {
+                out.push('&');
+                rest = &rest[1..];
+            }
+        }
+    }
+    out + rest
 }
 
 fn describe_unresolved(include: &UnresolvedInclude) -> String {
@@ -833,6 +880,18 @@ mod tests {
 
     fn read(src: &str) -> Metadata {
         AsciiDoc.read_metadata(src)
+    }
+
+    #[test]
+    fn character_references_become_characters() {
+        for (text, expected) in [
+            ("Mara&#8217;s &#8212; &#xe9;&#8230;&#8203;", "Mara's — é…"),
+            ("R&amp;D & é &c; &", "R&D & é &c; &"),
+            ("&#10; &#99999999; &#; &", "&#10; &#99999999; &#; &"),
+            ("&amp;#8212;", "&#8212;"),
+        ] {
+            assert_eq!(with_characters(text), expected);
+        }
     }
 
     #[cfg(feature = "tui")]

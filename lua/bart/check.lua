@@ -64,7 +64,9 @@ function M.show()
     end
     vim.diagnostic.reset(M.namespace)
     if #report.projects == 0 then
-      vim.notify("bart: no projects in " .. dir, vim.log.levels.WARN)
+      local skipped = (report.dead_letters_skipped or 0) > 0
+      local what = skipped and "only dead letters" or "no projects"
+      vim.notify("bart: " .. what .. " in " .. dir, vim.log.levels.WARN)
       return
     end
     if report.errors + report.notes == 0 then

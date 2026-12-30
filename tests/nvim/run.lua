@@ -479,6 +479,19 @@ local tests = {
     eq(#lines, 2)
   end },
 
+  { "says when there are only dead letters to check", function()
+    local shelf = tmp .. "/shelf" .. count
+    vim.fn.mkdir(shelf .. "/gone", "p")
+    vim.fn.writefile({ "dead_letter = true", "pieces = []" }, shelf .. "/gone/_book.toml")
+    vim.cmd.enew()
+    local back = vim.fn.getcwd()
+    vim.cmd.cd(vim.fn.fnameescape(shelf))
+    local ok, said = pcall(message, "Bart check")
+    vim.cmd.cd(vim.fn.fnameescape(back))
+    assert(ok, said)
+    has(said, "only dead letters in ")
+  end },
+
   { "completes what can be done to a project", function()
     edit("a.adoc")
     eq(vim.fn.getcompletion("Bart project ", "cmdline"), { "description", "note", "status" })

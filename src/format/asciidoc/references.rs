@@ -135,8 +135,8 @@ fn resolves(header: &str, name: &str) -> bool {
 
 /// What `{name}` comes out as below `header`, as plain text.
 fn below(header: &str, name: &str) -> Option<String> {
-    // The `x` makes it a heading even if there's nothing to fill in.
-    let text = format!("{}\n\n== x{{{name}}}\n", header.trim_end());
+    // The `x`s make it a heading even if there's nothing to fill in, and keep spaces at its ends.
+    let text = format!("{}\n\n== x{{{name}}}x\n", header.trim_end());
     let title = catch_unwind(AssertUnwindSafe(move || {
         let graph = Parser::new(PathBuf::new())
             .parse(Scanner::new(&text))
@@ -146,7 +146,8 @@ fn below(header: &str, name: &str) -> Option<String> {
             _ => None,
         })
     }));
-    title.ok()??.strip_prefix('x').map(str::to_string)
+    let title = title.ok()??;
+    Some(title.strip_prefix('x')?.strip_suffix('x')?.to_string())
 }
 
 /// Returns `text` with the references that `header` has something for filled in.
@@ -297,7 +298,7 @@ mod tests {
 
     #[test]
     fn fills_in_what_is_set() {
-        let header = ":place: Rome\n:trip: to {place}\n:empty:\n";
+        let header = ":place: Rome\n:trip: to {place}\n:empty:\n:who: O'Brien\n:what: R&D -- (C)\n";
         for (text, filled) in [
             ("In {place}, {place}", "In Rome, Rome"),
             ("Going {trip}", "Going to Rome"),
@@ -305,6 +306,8 @@ mod tests {
             ("{nope} \\{place} {place}", "{nope} \\{place} Rome"),
             ("é {place} é", "é Rome é"),
             ("plain", "plain"),
+            ("to{sp}{place}", "to Rome"),
+            ("{who}'s {what}", "O'Brien's R&D — ©"),
         ] {
             assert_eq!(fill_in(text, header), filled);
         }

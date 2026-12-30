@@ -1,7 +1,7 @@
 //! Command-line interface.
 
 use std::io::{IsTerminal, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
@@ -410,6 +410,12 @@ impl Cli {
         };
         if !dir.is_dir() {
             bail!("{} is not a directory", dir.display());
+        }
+        // The folders above it are looked at by name, so a `..` has to go.
+        if dir.components().any(|c| c == Component::ParentDir)
+            && let Ok(resolved) = dir.canonicalize()
+        {
+            return Ok(resolved);
         }
         Ok(std::path::absolute(&dir)?)
     }
