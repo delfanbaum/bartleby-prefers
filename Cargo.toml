@@ -42,7 +42,7 @@ unicode-width = { version = "0.2", optional = true }
 
 # `bart preview` cleans up after Ctrl-C.
 [target.'cfg(unix)'.dependencies]
-signal-hook = { version = "0.3", default-features = false }
+signal-hook = { version = "0.4", default-features = false }
 
 [dev-dependencies]
 assert_cmd = "2"
