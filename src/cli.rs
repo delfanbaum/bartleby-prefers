@@ -131,13 +131,19 @@ pub enum Command {
         /// Don't ask whether to remove missing excluded pieces from the manifest
         #[arg(long)]
         no_input: bool,
+        /// Check the dead letters below this folder too
+        #[arg(long)]
+        with_dead_letters: bool,
     },
     /// Show the workspace overview, or a summary of the current project
     #[command(visible_alias = "st")]
     Status {
-        /// Print machine-readable JSON
+        /// Print machine-readable JSON (always with the dead letters)
         #[arg(long)]
         json: bool,
+        /// Show the workspace's dead letters too
+        #[arg(long)]
+        with_dead_letters: bool,
     },
     /// List the pieces in the current project
     List {
@@ -290,6 +296,13 @@ pub enum Command {
         /// The piece: its manifest entry, a path to it, or its file name
         piece: String,
     },
+    /// Put the project out of sight in its workspace. No file moves or is deleted
+    ///
+    /// The workspace overview and `bart check` leave it out, unless asked for
+    /// --with-dead-letters. Its status stays as it was, and every command still works in it.
+    DeadLetter,
+    /// Bring a dead letter back into its workspace
+    Redeliver,
     /// Build the project (or chosen pieces) into one document
     Build {
         /// Pieces to build (default: every piece that isn't excluded). Output keeps manifest order
@@ -431,9 +444,18 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
             let setup = setup(title, author, kind, target, format, exclude)?;
             initialize(&mut out, &start, setup, *yes)
         }
-        Command::Check { json, no_input } => run_check(&mut out, &location, *json, *no_input),
-        Command::Status { json } => match &location {
-            Location::Workspace(root) => workspace_status(&mut out, root, *json),
+        Command::Check {
+            json,
+            no_input,
+            with_dead_letters,
+        } => run_check(&mut out, &location, *json, *no_input, *with_dead_letters),
+        Command::Status {
+            json,
+            with_dead_letters,
+        } => match &location {
+            Location::Workspace(root) => {
+                workspace_status(&mut out, root, *json, *with_dead_letters)
+            }
             Location::Project(root) => project_status(&mut out, &load(root)?, *json),
         },
         Command::List { all, json } => {
@@ -588,6 +610,11 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
             let excluded = matches!(command, Command::Exclude { .. });
             let mut project = load(&project_root(&location)?)?;
             exclude(&mut out, &mut project, &start, piece, excluded)
+        }
+        Command::DeadLetter | Command::Redeliver => {
+            let dead = matches!(command, Command::DeadLetter);
+            let mut project = load(&project_root(&location)?)?;
+            set_dead_letter(&mut out, &mut project, dead)
         }
         Command::Build {
             pieces,
@@ -1090,18 +1117,32 @@ struct CheckReport<'a> {
     projects: &'a [ProjectCheck],
     errors: usize,
     notes: usize,
+    /// How many dead letters weren't checked.
+    dead_letters_skipped: usize,
 }
 
 fn plural(n: usize, word: &str) -> String {
     format!("{n} {word}{}", if n == 1 { "" } else { "s" })
 }
 
-fn run_check(out: &mut impl Write, location: &Location, json: bool, no_input: bool) -> Result<()> {
+fn run_check(
+    out: &mut impl Write,
+    location: &Location,
+    json: bool,
+    no_input: bool,
+    with_dead_letters: bool,
+) -> Result<()> {
+    let mut skipped = 0;
     let (targets, grouped): (Vec<(PathBuf, String)>, bool) = match location {
         Location::Project(root) => (vec![(root.clone(), ".".to_string())], false),
         Location::Workspace(root) => {
             let projects = workspace::discover(root)
                 .into_iter()
+                .filter(|dir| {
+                    let skip = !with_dead_letters && workspace::is_dead_letter(root, dir);
+                    skipped += usize::from(skip);
+                    !skip
+                })
                 .map(|dir| {
                     let rel = dir
                         .strip_prefix(root)
@@ -1139,10 +1180,11 @@ fn run_check(out: &mut impl Write, location: &Location, json: bool, no_input: bo
                 projects: &checks,
                 errors,
                 notes,
+                dead_letters_skipped: skipped,
             },
         )?;
     } else {
-        if grouped && checks.is_empty() {
+        if grouped && checks.is_empty() && skipped == 0 {
             writeln!(out, "No projects found.")?;
         }
         for c in checks.iter().filter(|c| !c.findings.is_empty()) {
@@ -1178,6 +1220,10 @@ fn run_check(out: &mut impl Write, location: &Location, json: bool, no_input: bo
                 plural(errors, "error"),
                 plural(notes, "note")
             )?;
+        }
+        if skipped > 0 {
+            let count = report::dead_letter_count(skipped);
+            writeln!(out, "Skipped {count} (--with-dead-letters checks them).")?;
         }
     }
     if errors > 0 {
@@ -1265,7 +1311,12 @@ fn rollup_cells(r: &Rollup, target: Option<u64>) -> Vec<String> {
     ]
 }
 
-fn workspace_status(out: &mut impl Write, root: &Path, json: bool) -> Result<()> {
+fn workspace_status(
+    out: &mut impl Write,
+    root: &Path,
+    json: bool,
+    with_dead_letters: bool,
+) -> Result<()> {
     let ws = report::workspace_report(root);
     if json {
         return print_json(out, &ws);
@@ -1279,17 +1330,15 @@ fn workspace_status(out: &mut impl Write, root: &Path, json: bool) -> Result<()>
         )?;
         return Ok(());
     }
-    writeln!(
-        out,
-        "{}: {} project{}, {} words",
-        root.display(),
-        ws.projects.len(),
-        if ws.projects.len() == 1 { "" } else { "s" },
-        report::thousands(ws.words)
-    )?;
+    writeln!(out, "{}: {}", root.display(), ws.summary().join(", "))?;
+    let dead = ws.dead_letters();
+    if dead > 0 && !with_dead_letters {
+        let count = report::dead_letter_count(dead);
+        writeln!(out, "{count} not shown (--with-dead-letters shows them)")?;
+    }
     writeln!(out)?;
     let mut rows = Vec::new();
-    for row in report::tree_rows(&ws.projects) {
+    for row in report::tree_rows(&ws.projects, with_dead_letters) {
         match row {
             TreeRow::Folder { name, depth } => {
                 rows.push(vec![format!("{}{name}/", "  ".repeat(depth))]);
@@ -1300,7 +1349,8 @@ fn workspace_status(out: &mut impl Write, root: &Path, json: bool) -> Result<()>
                 match &p.error {
                     Some(e) => cells.push(format!("error: {e}")),
                     None => {
-                        cells.push(p.shown_status());
+                        let dead = if p.dead_letter { " (dead letter)" } else { "" };
+                        cells.push(format!("{}{dead}", p.shown_status()));
                         cells.push(p.kind.clone().unwrap_or_else(|| "-".into()));
                         cells.extend(rollup_cells(&p.rollup, p.target));
                         if let Some(n) = p.words_this_week.filter(|n| *n != 0) {
@@ -1321,7 +1371,12 @@ fn project_status(out: &mut impl Write, project: &Project, json: bool) -> Result
         return print_json(out, &summary);
     }
     let r = &summary.rollup;
-    writeln!(out, "{} [{}]", project.title, summary.shown_status())?;
+    let dead = if summary.dead_letter {
+        "  dead letter"
+    } else {
+        ""
+    };
+    writeln!(out, "{} [{}]{dead}", project.title, summary.shown_status())?;
     if let Some(description) = &project.description {
         writeln!(out, "{description}")?;
     }
@@ -1777,9 +1832,43 @@ fn edit_piece(
             side_files = true;
         }
     }
+    out.flush()?;
+    if edit::can_redeliver(&project)
+        && ask_yes(&format!(
+            "{} is a dead letter. Redeliver it, or would you prefer not to?",
+            project.title
+        ))
+    {
+        set_dead_letter(out, &mut project, false)?;
+    }
     if side_files {
         out.flush()?;
         std::process::exit(3);
+    }
+    Ok(())
+}
+
+/// `bart dead-letter` and `bart redeliver`.
+fn set_dead_letter(out: &mut impl Write, project: &mut Project, dead: bool) -> Result<()> {
+    let in_folder = workspace::in_dead_letters(&project.root);
+    if !dead && in_folder {
+        bail!(edit::IN_DEAD_LETTERS);
+    }
+    let was = project.manifest.dead_letter;
+    let outcome = edit::set_dead_letter(project, dead)?;
+    if matches!(outcome, WriteOutcome::SideFile { .. }) {
+        warn_line!("{}", edit::describe(&outcome, "dead letter"));
+        std::process::exit(3);
+    }
+    let title = &project.title;
+    match (dead, was == dead) {
+        (true, true) => writeln!(out, "{title} is already a dead letter.")?,
+        (true, false) => writeln!(
+            out,
+            "{title} is now a dead letter. `bart redeliver` brings it back."
+        )?,
+        (false, true) => writeln!(out, "{title} isn't a dead letter.")?,
+        (false, false) => writeln!(out, "Redelivered {title}.")?,
     }
     Ok(())
 }

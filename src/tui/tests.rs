@@ -963,3 +963,133 @@ fn a_broken_project_stays_put_on_the_board() {
     assert_eq!(f.read("_book.toml"), "pieces = 3\n");
     assert!(screen(&mut app, 80, 40).contains("error:"));
 }
+
+/// Whether the workspace on screen has this text, at the usual size.
+fn shows(app: &mut App, text: &str) -> bool {
+    screen(app, 92, 40).contains(text)
+}
+
+#[test]
+fn x_makes_a_dead_letter_and_d_shows_it_dimmed() {
+    let f = Fixture::new();
+    for views in ["", "v", "vv"] {
+        let mut app = f.workspace();
+        keys(&mut app, views);
+        press(&mut app, KeyCode::End);
+        while !app
+            .workspace
+            .as_ref()
+            .unwrap()
+            .selected()
+            .unwrap()
+            .root
+            .ends_with("the-salt-year")
+        {
+            keys(&mut app, "j");
+        }
+        keys(&mut app, "x");
+        assert!(f.read("_book.toml").contains("dead_letter = true"));
+        assert!(shows(&mut app, "made a dead letter"));
+        keys(&mut app, "k");
+        assert!(!shows(&mut app, "The Salt Year"));
+        assert!(shows(&mut app, "2 projects  ·  1 dead letter (D)"));
+        assert!(app.workspace.as_ref().unwrap().selected().is_some());
+
+        keys(&mut app, "D");
+        assert!(shows(&mut app, "The Salt Year") && shows(&mut app, "1 dead letter shown (D)"));
+        let mut terminal = Terminal::new(TestBackend::new(92, 40)).unwrap();
+        terminal.draw(|frame| ui::draw(frame, &mut app)).unwrap();
+        let buffer = terminal.backend().buffer();
+        let dim = |text: &str| {
+            let cells = buffer.content().windows(text.len());
+            let mut found = cells.filter(|w| {
+                w.iter()
+                    .map(|c| c.symbol())
+                    .eq(text.split("").filter(|s| !s.is_empty()))
+            });
+            let cell = &found.next().unwrap()[0];
+            cell.modifier.contains(ratatui::style::Modifier::DIM)
+        };
+        assert!(dim("The Salt Year"), "{views}");
+        assert!(!dim("Small Hours"), "{views}");
+
+        press(&mut app, KeyCode::End);
+        while !app
+            .workspace
+            .as_ref()
+            .unwrap()
+            .selected()
+            .unwrap()
+            .root
+            .ends_with("the-salt-year")
+        {
+            keys(&mut app, "j");
+        }
+        keys(&mut app, "x");
+        assert!(f.read("_book.toml").contains("dead_letter = false"));
+        assert!(shows(&mut app, "3 projects") && !shows(&mut app, "(D)"));
+    }
+}
+
+#[test]
+fn a_dead_letters_folder_is_out_of_sight_and_x_cannot_change_that() {
+    let f = Fixture::new();
+    copy_dir(&f.novel(), &f.tmp.path().join("dead-letters/old-novel"));
+    let before =
+        fs::read_to_string(f.tmp.path().join("dead-letters/old-novel/_book.toml")).unwrap();
+    let mut app = f.workspace();
+    assert!(shows(&mut app, "3 projects  ·  1 dead letter (D)"));
+    assert!(!shows(&mut app, "dead-letters/"));
+    keys(&mut app, "Dgx");
+    assert!(shows(&mut app, "move it out of there"));
+    let after = fs::read_to_string(f.tmp.path().join("dead-letters/old-novel/_book.toml")).unwrap();
+    assert_eq!(before, after);
+}
+
+#[test]
+fn a_workspace_of_only_dead_letters_says_so() {
+    let f = Fixture::new();
+    let mut app = f.workspace();
+    keys(&mut app, "xxx");
+    for layout in ["", "v", "v"] {
+        keys(&mut app, layout);
+        assert!(shows(&mut app, "Every project here is a dead letter."));
+        // Nothing is selected, so nothing happens.
+        keys(&mut app, "jklhLHsxdo");
+        press(&mut app, KeyCode::Enter);
+        assert!(app.project.is_none() && app.modal.is_none());
+    }
+    keys(&mut app, "D");
+    assert!(shows(&mut app, "The Salt Year"));
+}
+
+#[test]
+fn editing_a_dead_letter_asks_whether_to_redeliver_it() {
+    let f = Fixture::new();
+    let manifest = format!("dead_letter = true\n{}", f.read("_book.toml"));
+    fs::write(f.novel().join("_book.toml"), &manifest).unwrap();
+    let mut app = f.project();
+    assert!(screen(&mut app, 100, 24).contains("novel  dead letter"));
+    for close in [KeyCode::Esc, KeyCode::Enter] {
+        app.edit_piece(0, write_more);
+        assert!(matches!(app.modal, Some(Modal::Review(_))));
+        press(&mut app, close);
+        assert!(screen(&mut app, 100, 24).contains("I would prefer not to"));
+        // An extra enter isn't an answer.
+        press(&mut app, KeyCode::Enter);
+        assert!(app.modal.is_some());
+        keys(&mut app, "n");
+        assert!(app.modal.is_none());
+        assert_eq!(f.read("_book.toml"), manifest);
+    }
+    app.edit_piece(0, write_more);
+    press(&mut app, KeyCode::Esc);
+    keys(&mut app, "y");
+    assert!(app.modal.is_none());
+    assert!(f.read("_book.toml").contains("dead_letter = false"));
+    assert!(screen(&mut app, 100, 24).contains("The Salt Year: redelivered."));
+    // It's not one any more, so it isn't asked again.
+    app.edit_piece(0, write_more);
+    press(&mut app, KeyCode::Esc);
+    assert!(app.modal.is_none());
+}

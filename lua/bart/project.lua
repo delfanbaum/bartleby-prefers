@@ -177,12 +177,17 @@ function M.pick()
     if not report.projects then
       return require("bart.pieces").show(report.root)
     end
-    if #report.projects == 0 then
-      vim.notify("bart: no projects in " .. dir, vim.log.levels.WARN)
+    -- Dead letters stay out of sight here too.
+    local projects = vim.tbl_filter(function(project)
+      return not project.dead_letter
+    end, report.projects)
+    if #projects == 0 then
+      local what = #report.projects > 0 and "only dead letters" or "no projects"
+      vim.notify("bart: " .. what .. " in " .. dir, vim.log.levels.WARN)
       return
     end
-    local lines, items = project_lines(report.projects), {}
-    for n, project in ipairs(report.projects) do
+    local lines, items = project_lines(projects), {}
+    for n, project in ipairs(projects) do
       items[n] = { root = project.root, line = lines[n] }
     end
     vim.ui.select(items, {

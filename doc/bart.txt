@@ -70,7 +70,7 @@ COMMANDS                                                        *bart-commands*
 :Bart projects  Choose from the projects below the current directory, each with
                 its status and newest note (or description), then choose one of
                 its pieces to open. Uses |vim.ui.select()|. Inside a project,
-                goes straight to its pieces.
+                goes straight to its pieces. Leaves out dead letters.
 
 :Bart check     Show what `bart check` finds as |diagnostics|, and list it all in
                 the |quickfix| window. Problems that aren't about a file that

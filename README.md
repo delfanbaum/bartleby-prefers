@@ -209,6 +209,9 @@ bart rename <piece> <new-name>          # or into a folder: part-one/
 bart exclude <piece>                    # leave it out of counts and builds
 bart include <piece>                    # put it back
 
+bart dead-letter                        # put the project out of sight (see Dead letters)
+bart redeliver                          # bring it back
+
 bart build           # build the project into build/ (html by default)
 bart preview         # show a chapbook in the browser as you write (see Chapbooks)
 bart outline         # a document listing each piece's title, description, status and count
@@ -223,9 +226,12 @@ take `--json`, which gives the project's full path as `root`. Files are relative
 In the TUI, `j`/`k` move, `enter` opens a project and `esc` goes back.
 
 The workspace view shows each project's [status, description and newest note](#what-a-projects-up-to),
-with its counts, as rows, as cards or on a [board](#the-board). `v` switches between them, and
+with its counts, and the words you've written today and this week across all of them (not a lifetime
+total: if you'd like one, [open an issue](https://github.com/delfanbaum/bartleby-prefers/issues/new)).
+It comes as rows, as cards or on a [board](#the-board). `v` switches between them, and
 `projects_view = "cards"` (or `"board"`) in your config starts there. For the selected project, `s` cycles its status (number keys set
-it directly), `d` edits the description and `o` adds a dated note. `?` lists the keys, and the
+it directly), `d` edits the description and `o` adds a dated note. `x` makes it a
+[dead letter](#dead-letters), and `D` shows or hides those. `?` lists the keys, and the
 statuses by number.
 
 The project view is a grid of cards with each piece's description and newest note, a
@@ -405,6 +411,30 @@ pieces. Notes about the project as a whole are dated, and go in the
 does `bart status` in a project. Set them in the TUI's workspace view, or with
 `bart set --project` (which takes `--target` too) and `bart note --project "..."`.
 
+### Dead letters
+
+Finished, abandoned, or best not thought about: a project you don't want to see any more can be a
+dead letter. It leaves the workspace view, `bart status` and `bart check`, and its words leave the
+workspace's totals. No file moves, its status stays as it was, and everything still works in it.
+`bart` never makes one by itself.
+
+Press `x` in the workspace view, or run `bart dead-letter` in the project. Either sets this in its
+manifest:
+
+```toml
+dead_letter = true
+```
+
+`D` shows the dead letters, dimmed, among the rest, and hides them again.
+`bart status --with-dead-letters` and `bart check --with-dead-letters` take them in too.
+`bart status --json` always lists them, with `"dead_letter": true`.
+
+To bring one back, press `x` again or run `bart redeliver`. After you edit a piece of one, `bart`
+asks whether you'd like to redeliver it, or would prefer not to.
+
+If you'd rather keep them in a folder, any project inside one called `dead-letters`, at any depth in
+the workspace, is a dead letter too. Move it out to bring it back.
+
 ## Working with pieces
 
 ### Adding pieces
@@ -577,7 +607,8 @@ so anything written since that record is included, even if some of it is older t
 If you write outside `bart edit`, run it at the end of a session to keep the days apart.
 Renaming a piece keeps its history.
 
-`bart status` also shows each project's words this week, without adding to the log.
+`bart status` also shows each project's words this week, and in a workspace the words today and this
+week across all of them, without adding to the log.
 
 Add a deadline to the manifest, beside `target`, to see the words a day it takes:
 

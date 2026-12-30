@@ -169,8 +169,14 @@ impl App {
             return;
         };
         match key.code {
-            KeyCode::Esc => self.modal = None,
-            KeyCode::Enter => self.save_review(),
+            KeyCode::Esc => {
+                self.modal = None;
+                self.ask_to_redeliver();
+            }
+            KeyCode::Enter => {
+                self.save_review();
+                self.ask_to_redeliver();
+            }
             KeyCode::Tab => review.status = (review.status + 1) % count,
             KeyCode::BackTab => review.status = (review.status + count - 1) % count,
             // Until the note is started, a number picks a status.
@@ -181,6 +187,40 @@ impl App {
                 }
             }
             _ => review.note.handle_key(key),
+        }
+    }
+
+    /// After a session in a dead letter, asks whether it still is one.
+    fn ask_to_redeliver(&mut self) {
+        let pv = self.project.as_ref();
+        if pv.is_some_and(|pv| edit::can_redeliver(&pv.project)) {
+            self.modal = Some(Modal::Redeliver);
+        }
+    }
+
+    /// Only a `y` redelivers it: an extra `enter` after the last dialog isn't an answer.
+    pub(super) fn handle_redeliver_key(&mut self, key: KeyEvent) {
+        match key.code {
+            KeyCode::Char('y') => {}
+            KeyCode::Char('n') | KeyCode::Esc => {
+                self.modal = None;
+                return;
+            }
+            _ => return,
+        }
+        self.modal = None;
+        let Some(pv) = self.project.as_mut() else {
+            return;
+        };
+        match edit::set_dead_letter(&mut pv.project, false) {
+            Err(e) => self.warn(format!("{e:#}")),
+            Ok(outcome @ WriteOutcome::SideFile { .. }) => {
+                self.warn(edit::describe_short(&outcome, "dead letter"))
+            }
+            Ok(_) => {
+                let title = pv.project.title.clone();
+                self.info(format!("{title}: redelivered."));
+            }
         }
     }
 

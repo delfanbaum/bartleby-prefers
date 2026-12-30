@@ -5,7 +5,10 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::manifest::manifests_in;
+use crate::manifest::{Manifest, manifest_path, manifests_in};
+
+/// Every project in a folder of this name is a dead letter.
+const DEAD_LETTERS: &str = "dead-letters";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Location {
@@ -17,6 +20,19 @@ pub enum Location {
 
 pub fn is_project(dir: &Path) -> bool {
     !manifests_in(dir).is_empty()
+}
+
+/// Whether the project at `path` is somewhere inside a `dead-letters` folder.
+pub fn in_dead_letters(path: &Path) -> bool {
+    path.parent()
+        .is_some_and(|p| p.components().any(|c| c.as_os_str() == DEAD_LETTERS))
+}
+
+/// Whether the project at `dir` is a dead letter in the workspace at `root`: by its folder, or
+/// because its manifest says so.
+pub fn is_dead_letter(root: &Path, dir: &Path) -> bool {
+    in_dead_letters(dir.strip_prefix(root).unwrap_or(dir))
+        || Manifest::load(&manifest_path(dir)).is_ok_and(|m| m.dead_letter)
 }
 
 /// Walks up from `start` to the nearest manifest. Without one, `start` is the workspace.
@@ -81,6 +97,14 @@ mod tests {
     use super::*;
     const MANIFEST_NAME: &str = crate::manifest::DEFAULT_MANIFESTS[0];
     use std::fs;
+
+    #[test]
+    fn only_whats_inside_the_folder_is_a_dead_letter() {
+        assert!(in_dead_letters(Path::new("dead-letters/a")));
+        assert!(in_dead_letters(Path::new("prose/dead-letters/old/a")));
+        assert!(!in_dead_letters(Path::new("prose/dead-letters")));
+        assert!(!in_dead_letters(Path::new("prose/a")));
+    }
 
     fn touch_manifest(dir: &Path) {
         fs::create_dir_all(dir).unwrap();

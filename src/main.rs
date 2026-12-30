@@ -48,5 +48,11 @@ fn run_bare(cli: &Cli) -> anyhow::Result<()> {
 /// Without the TUI, `bart` with no command is `bart status`.
 #[cfg(not(feature = "tui"))]
 fn run_bare(cli: &Cli) -> anyhow::Result<()> {
-    cli::run(cli, &cli::Command::Status { json: false })
+    cli::run(
+        cli,
+        &cli::Command::Status {
+            json: false,
+            with_dead_letters: false,
+        },
+    )
 }

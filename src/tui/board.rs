@@ -352,7 +352,14 @@ pub(super) fn draw_projects(frame: &mut Frame, area: Rect, ws: &mut WorkspaceVie
             let p = &projects[*index];
             let title = vec![format!(" {} ", p.title).bold()];
             let style = projects::border_style(p);
-            let inner = card(frame, area, title, style, selected == Some(row), false);
+            let inner = card(
+                frame,
+                area,
+                title,
+                style,
+                selected == Some(row),
+                p.dead_letter,
+            );
             let width = usize::from(inner.width);
             let folder = first_line(&projects::folder(&p.path), width).dim();
             let lines = match &p.error {

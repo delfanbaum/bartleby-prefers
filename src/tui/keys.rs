@@ -105,6 +105,8 @@ fn help(app: &App) -> [Vec<(&'static str, &'static str)>; 2] {
             vec![
                 ("d", "description"),
                 ("o", "add a dated note"),
+                ("x", "make a dead letter, or redeliver it"),
+                ("D", "show or hide the dead letters"),
                 ("r", "reload"),
                 ("?", "this list"),
                 ("q esc", "quit"),

@@ -1,6 +1,8 @@
 //! The workspace view: every project with its status, description and newest note, as rows, as a
 //! grid of cards or on a board.
 
+use std::path::Path;
+
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::{Constraint, Rect};
@@ -23,6 +25,7 @@ use crate::project::Project;
 use crate::report::{self, ProjectSummary, TreeRow};
 use crate::settings::ProjectsView;
 use crate::status::Statuses;
+use crate::workspace;
 use crate::write::WriteOutcome;
 
 const CARD_WIDTH: u16 = 44;
@@ -71,6 +74,26 @@ impl App {
         }
     }
 
+    /// Makes the selected project a dead letter, or redelivers it.
+    pub(super) fn toggle_dead_letter(&mut self) {
+        let Some(p) = self.selected_project() else {
+            return;
+        };
+        if workspace::in_dead_letters(Path::new(&p.path)) {
+            return self.warn(format!("{}: {}.", p.title, edit::IN_DEAD_LETTERS));
+        }
+        let dead = !p.dead_letter;
+        let done = if dead {
+            "made a dead letter (D shows or hides them)"
+        } else {
+            "redelivered"
+        };
+        self.change_project("dead letter", done, |p| edit::set_dead_letter(p, dead));
+        if let Some(ws) = self.workspace.as_mut() {
+            ws.update_rows();
+        }
+    }
+
     /// Makes one change to the selected project, and brings what's shown of it up to date.
     fn change_project(
         &mut self,
@@ -99,7 +122,13 @@ impl App {
 }
 
 pub(super) fn draw(frame: &mut Frame, area: Rect, ws: &mut WorkspaceView, view: ProjectsView) {
-    if ws.rows.is_empty() {
+    if ws.rows.is_empty() && !ws.report.projects.is_empty() {
+        let lines = vec![
+            Line::from("Every project here is a dead letter."),
+            Line::from("Press D to show them.").dim(),
+        ];
+        frame.render_widget(Paragraph::new(lines), area);
+    } else if ws.rows.is_empty() {
         let names = manifest_names().join(" or ");
         let lines = vec![
             Line::from("No projects found here."),
@@ -203,6 +232,9 @@ fn row_lines(p: &ProjectSummary, width: usize) -> Vec<Line<'static>> {
     if let Some(kind) = &p.kind {
         title.push(format!("  {kind}").dim());
     }
+    if p.dead_letter {
+        title.push("  dead letter".dim());
+    }
     let week = p.words_this_week.map(report::signed).unwrap_or_default();
     let words = words(p);
     let pieces = report::piece_count(&p.rollup);
@@ -242,7 +274,13 @@ fn draw_rows(frame: &mut Frame, area: Rect, ws: &mut WorkspaceView) {
                 })
                 .collect();
             let height = lines.len() as u16;
+            let dim = if ws.report.projects[*index].dead_letter {
+                Style::new().dim()
+            } else {
+                Style::new()
+            };
             Row::new([Text::from(lines)])
+                .style(dim)
                 .height(height)
                 .bottom_margin(1)
         }
@@ -374,7 +412,7 @@ fn draw_card(frame: &mut Frame, area: Rect, p: &ProjectSummary, selected: bool) 
     if p.error.is_none() {
         title.extend([status_span(p), Span::raw(" ")]);
     }
-    let inner = card(frame, area, title, style, selected, false);
+    let inner = card(frame, area, title, style, selected, p.dead_letter);
     let width = usize::from(inner.width);
     if let Some(e) = &p.error {
         let lines = wrap(&format!("error: {e}"), width);

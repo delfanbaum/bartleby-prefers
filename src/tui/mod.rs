@@ -44,6 +44,8 @@ pub fn run(location: Location) -> Result<()> {
 pub(crate) struct WorkspaceView {
     pub root: PathBuf,
     pub report: WorkspaceReport,
+    /// Whether the dead letters are shown with the rest.
+    pub dead_letters: bool,
     pub rows: Vec<TreeRow>,
     pub state: TableState,
     /// How many cards fit across, and the first strip of the grid on screen. Set by drawing.
@@ -96,6 +98,8 @@ pub(crate) enum Modal {
     Review(Review),
     /// Asking for the name of a piece to add.
     Add(Field),
+    /// Asking whether to bring back a dead letter that was just worked on.
+    Redeliver,
     /// Typing a new to-do, or a new note.
     Jot { todo: bool, field: Field },
     /// The list of keys. Any key closes it.
@@ -143,7 +147,7 @@ impl App {
             quit: false,
         };
         match location {
-            Location::Workspace(root) => app.workspace = Some(WorkspaceView::load(root)),
+            Location::Workspace(root) => app.workspace = Some(WorkspaceView::load(root, false)),
             Location::Project(root) => {
                 app.project = Some(ProjectView::new(Project::load(&root)?));
             }
@@ -198,6 +202,7 @@ impl App {
             Some(Modal::Review(_)) => return self.handle_review_key(key),
             Some(Modal::Add(_)) => return self.handle_add_key(key),
             Some(Modal::Jot { .. }) => return self.handle_jot_key(key),
+            Some(Modal::Redeliver) => return self.handle_redeliver_key(key),
             Some(Modal::Help) => {
                 self.modal = None;
                 return;
@@ -241,6 +246,13 @@ impl App {
         match key.code {
             KeyCode::Char('v') => self.projects_view = self.projects_view.next(),
             KeyCode::Char('s' | '1'..='9') => self.set_project_status(key.code),
+            KeyCode::Char('x') => self.toggle_dead_letter(),
+            KeyCode::Char('D') => {
+                if ws.report.dead_letters() == 0 {
+                    return self.info("There are no dead letters here. x makes one.");
+                }
+                ws.show_dead_letters(!ws.dead_letters);
+            }
             KeyCode::Char('?') => self.modal = Some(Modal::Help),
             KeyCode::Char('d') => self.ask_about_project(Asking::ProjectDescription),
             KeyCode::Char('o') => self.ask_about_project(Asking::ProjectNote),
@@ -427,12 +439,13 @@ impl App {
 }
 
 impl WorkspaceView {
-    fn load(root: PathBuf) -> WorkspaceView {
+    fn load(root: PathBuf, dead_letters: bool) -> WorkspaceView {
         let report = report::workspace_report(&root);
-        let rows = report::tree_rows(&report.projects);
+        let rows = report::tree_rows(&report.projects, dead_letters);
         let mut ws = WorkspaceView {
             root,
             report,
+            dead_letters,
             rows,
             state: TableState::default(),
             columns: 1,
@@ -445,13 +458,32 @@ impl WorkspaceView {
 
     fn reload(&mut self) {
         let selected = self.selected_root();
-        *self = WorkspaceView::load(std::mem::take(&mut self.root));
+        *self = WorkspaceView::load(std::mem::take(&mut self.root), self.dead_letters);
         if let Some(root) = selected
             && let Some(row) = self.rows.iter().position(|r| {
                 matches!(r, TreeRow::Project { index, .. } if self.report.projects[*index].root == root)
             })
         {
             self.state.select(Some(row));
+        }
+    }
+
+    fn show_dead_letters(&mut self, show: bool) {
+        self.dead_letters = show;
+        self.update_rows();
+    }
+
+    /// Lays the rows out again, keeping the selection, or the next project if it's now hidden.
+    pub(super) fn update_rows(&mut self) {
+        let selected = self.selected_index().unwrap_or(0);
+        self.rows = report::tree_rows(&self.report.projects, self.dead_letters);
+        let next = self
+            .rows
+            .iter()
+            .position(|r| matches!(r, TreeRow::Project { index, .. } if *index >= selected));
+        match next {
+            Some(row) => self.state.select(Some(row)),
+            None => self.select_last(),
         }
     }
 

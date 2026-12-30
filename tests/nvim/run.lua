@@ -445,6 +445,8 @@ local tests = {
     local shelf = tmp .. "/shelf" .. count
     vim.fn.mkdir(shelf .. "/other", "p")
     vim.fn.writefile({ "pieces = 3" }, shelf .. "/other/_book.toml")
+    vim.fn.mkdir(shelf .. "/gone", "p")
+    vim.fn.writefile({ "dead_letter = true", "pieces = []" }, shelf .. "/gone/_book.toml")
     assert(vim.uv.fs_rename(book, shelf .. "/mine"))
     local back = vim.fn.getcwd()
     vim.cmd.cd(vim.fn.fnameescape(shelf))
@@ -464,6 +466,7 @@ local tests = {
     assert(ok, err)
     has(lines[1], "mine   Test Book  review  2026-12-28  with Sam")
     has(lines[2], "other  other      error ")
+    eq(#lines, 2)
   end },
 
   { "completes what can be done to a project", function()

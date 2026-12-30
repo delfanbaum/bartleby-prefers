@@ -3106,3 +3106,93 @@ fn check_reports_a_status_a_project_cannot_have() {
     );
     assert_eq!(f.json(&f.novel(), &["status"])["unknown_status"], "paused");
 }
+
+#[test]
+fn dead_letters_are_left_out_until_asked_for() {
+    let f = Fixture::new();
+    let before = fs::read_to_string(f.novel().join("_book.toml")).unwrap();
+    let run = |dir: &Path, args: &[&str]| {
+        let out = f.bart(dir).args(args).output().unwrap();
+        assert!(out.status.success(), "{args:?}: {out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    assert!(run(&f.novel(), &["redeliver"]).contains("isn't a dead letter"));
+    assert_eq!(
+        fs::read_to_string(f.novel().join("_book.toml")).unwrap(),
+        before
+    );
+    assert!(run(&f.novel(), &["dead-letter"]).contains("The Salt Year is now a dead letter."));
+    assert!(run(&f.novel(), &["dead-letter"]).contains("already"));
+    assert!(run(&f.novel(), &["status"]).contains("The Salt Year [active]  dead letter"));
+
+    let shown = run(&f.root, &["status"]);
+    assert!(
+        shown.contains("2 projects\n1 dead letter not shown"),
+        "{shown}"
+    );
+    assert!(!shown.contains("The Salt Year"), "{shown}");
+    let shown = run(&f.root, &["status", "--with-dead-letters"]);
+    assert!(shown.contains("active (dead letter)"), "{shown}");
+
+    // Scripts still see it, marked, but its words aren't in the total.
+    let v = f.json(&f.root, &["status"]);
+    let dead: Vec<bool> = v["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["dead_letter"].as_bool().unwrap())
+        .collect();
+    assert_eq!(dead, [false, false, true]);
+    assert_eq!(v["words"], 18);
+
+    assert!(run(&f.novel(), &["redeliver"]).contains("Redelivered The Salt Year."));
+    assert!(run(&f.root, &["status"]).contains("The Salt Year"));
+}
+
+#[test]
+fn a_workspace_check_skips_dead_letters() {
+    let f = Fixture::new();
+    let messy = f.root.join("prose/messy");
+    f.bart(&messy).arg("dead-letter").assert().success();
+    let check = |dir: &Path, args: &[&str]| {
+        let out = f.bart(dir).arg("check").args(args).output().unwrap();
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let shown = check(&f.root, &[]);
+    assert!(!shown.contains("prose/messy"), "{shown}");
+    assert!(shown.contains("Skipped 1 dead letter ("), "{shown}");
+    let shown = check(&f.root, &["--with-dead-letters"]);
+    assert!(
+        shown.contains("prose/messy") && !shown.contains("Skipped"),
+        "{shown}"
+    );
+    let out = f.bart(&f.root).args(["check", "--json"]).output().unwrap();
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["dead_letters_skipped"], 1);
+    assert_eq!(v["projects"].as_array().unwrap().len(), 2);
+    // In the project itself, it's checked as ever.
+    assert!(check(&messy, &[]).contains("missing.adoc"));
+}
+
+#[test]
+fn a_dead_letters_folder_needs_no_flag() {
+    let f = Fixture::new();
+    let dead = f.root.join("prose/dead-letters/the-salt-year");
+    copy_dir(&f.novel(), &dead);
+    f.bart(&f.root)
+        .arg("status")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("1 dead letter not shown"));
+    f.bart(&dead)
+        .arg("redeliver")
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("move it out"));
+    // Started in the folder itself, there's nothing to hide from.
+    f.bart(dead.parent().unwrap())
+        .arg("status")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("The Salt Year"));
+}

@@ -8,6 +8,17 @@ reading `--json` is listed under **Breaking**, with what to do about it. New key
 
 ## 0.2.1 (unreleased)
 
+- **Changed: the workspace has no lifetime word total any more.** The top of the workspace view and of
+  `bart status` shows the words written today and this week across your projects instead. Each project
+  still shows its own count, and `bart status --json` still has the total, as `words`. If you miss it,
+  please open an issue.
+- **Dead letters:** put a project you're done with, or have given up on, out of sight. `x` in the
+  workspace view or `bart dead-letter` does it, `D` shows them dimmed, and `x` or `bart redeliver`
+  brings one back. Any project inside a folder called `dead-letters` is one too, so if you already
+  have such a folder, its projects are now hidden and left out of totals.
+- **Dead letters:** `bart status` and `bart check` leave them out of a workspace unless you add
+  `--with-dead-letters`. `bart status --json` always lists them, with `dead_letter` set.
+- **For scripts:** `bart status --json` has `words_today` for each project with a progress log.
 - **The TUI:** `?` lists the keys in the workspace view too. In both views the list names each status
   beside its number, and setting a status says which one was set.
 - **The TUI:** a board for pieces and for projects, with a column for each status. `H` and `L` move a

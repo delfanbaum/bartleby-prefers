@@ -20,6 +20,7 @@ use crate::project::{Piece, Rollup};
 use crate::report;
 use crate::settings::View;
 use crate::status::Statuses;
+use crate::workspace;
 
 pub(super) fn draw(frame: &mut Frame, app: &mut App) {
     if app.screen.is_some() {
@@ -74,6 +75,18 @@ fn draw_modal(frame: &mut Frame, app: &mut App) {
         Some(Modal::Jot { todo, field }) => {
             let title = if *todo { "New to-do" } else { "New note" };
             draw_prompt(frame, title, field, 3, "enter save · esc cancel");
+        }
+        Some(Modal::Redeliver) => {
+            let title = pv.map_or("", |pv| pv.project.title.as_str());
+            let title = format!("{title} is a dead letter");
+            let inner = dialog(frame, &title, TYPING_WIDTH, 3);
+            let keys = "y I would prefer to · n I would prefer not to";
+            let lines = vec![
+                Line::from("Redeliver it to the workspace?"),
+                Line::default(),
+                Line::from(keys).dim(),
+            ];
+            frame.render_widget(Paragraph::new(lines), inner);
         }
         Some(Modal::Help) => keys::draw_help(frame, app),
         None => {}
@@ -295,29 +308,19 @@ fn selected_style() -> Style {
 }
 
 fn draw_workspace_header(frame: &mut Frame, area: Rect, ws: &WorkspaceView) {
-    let n = ws.report.projects.len();
-    let week: Vec<i64> = ws
-        .report
-        .projects
-        .iter()
-        .filter_map(|p| p.words_this_week)
-        .collect();
-    let week = if week.is_empty() {
-        String::new()
-    } else {
-        format!(" · {} this week", report::signed(week.iter().sum()))
-    };
+    let mut summary = ws.report.summary();
+    let dead = ws.report.dead_letters();
+    if dead > 0 {
+        let shown = if ws.dead_letters { " shown" } else { "" };
+        summary.push(format!("{}{shown} (D)", report::dead_letter_count(dead)));
+    }
     let text = vec![
         Line::from(vec![
             "bart".bold(),
             "  workspace  ".dim(),
             Span::raw(ws.root.display().to_string()),
         ]),
-        Line::from(format!(
-            "{n} project{} · {} words{week}",
-            if n == 1 { "" } else { "s" },
-            report::thousands(ws.report.words)
-        )),
+        Line::from(summary.join("  ·  ")),
     ];
     frame.render_widget(
         Paragraph::new(text).block(Block::new().borders(Borders::BOTTOM)),
@@ -353,6 +356,9 @@ fn draw_project_header(frame: &mut Frame, area: Rect, pv: &ProjectView, progress
     let mut title = vec![Span::raw(p.title.clone()).bold()];
     if let Some(kind) = &p.kind {
         title.push(format!("  {kind}").dim());
+    }
+    if p.manifest.dead_letter || workspace::in_dead_letters(&p.root) {
+        title.push("  dead letter".dim());
     }
     let mut stats: Vec<Span> = vec![Span::raw(format!("{}  ·  ", report::piece_count(&r)))];
     stats.extend(tally_spans(&r, true));

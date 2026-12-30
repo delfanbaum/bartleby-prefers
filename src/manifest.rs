@@ -79,6 +79,8 @@ pub struct Manifest {
     pub kind: Option<String>,
     /// The project's own status (`status = "hold"`), as written.
     pub status: Option<String>,
+    /// Whether the project is out of sight in its workspace (`dead_letter`).
+    pub dead_letter: bool,
     /// What the project is, in a line or so (`description`).
     pub description: Option<String>,
     /// Source format (`format = "asciidoc"`). Defaults to AsciiDoc.
@@ -250,6 +252,13 @@ impl Manifest {
             }
         };
 
+        let dead_letter = match doc.get("dead_letter") {
+            None => false,
+            Some(item) => item
+                .as_bool()
+                .ok_or_else(|| field_err("dead_letter", "must be true or false"))?,
+        };
+
         let deadline = match doc.get("deadline") {
             None => None,
             Some(item) => {
@@ -408,6 +417,7 @@ impl Manifest {
             own_statuses: doc.contains_key("statuses"),
             kind: get_str(doc.get("type"), "type")?,
             status: get_str(doc.get("status"), "status")?.filter(|s| !s.trim().is_empty()),
+            dead_letter,
             // Shown as one paragraph, however it's laid out in the file.
             description: get_str(doc.get("description"), "description")?
                 .map(|d| d.split_whitespace().collect::<Vec<_>>().join(" "))
@@ -1015,6 +1025,15 @@ doctype = "book"
         assert_eq!(m.title.as_deref(), Some("T"));
         let out = with_value(&out, "description", "").unwrap();
         assert_eq!(Manifest::parse(&out, "x").unwrap().description, None);
+    }
+
+    #[test]
+    fn reads_whether_its_a_dead_letter() {
+        let dead = |text: &str| Manifest::parse(text, "x").map(|m| m.dead_letter);
+        assert!(!dead("").unwrap());
+        assert!(dead("dead_letter = true\n").unwrap());
+        assert!(!dead("dead_letter = false\n").unwrap());
+        assert!(dead("dead_letter = \"yes\"\n").is_err());
     }
 
     #[test]

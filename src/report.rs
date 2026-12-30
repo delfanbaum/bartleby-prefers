@@ -39,6 +39,11 @@ pub struct ProjectSummary {
     pub project_statuses: [&'static str; 4],
     #[serde(flatten)]
     pub rollup: Rollup,
+    /// Whether it's out of sight: its manifest says so, or it's in a `dead-letters` folder.
+    pub dead_letter: bool,
+    /// Net words written today, for a project with a progress log.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub words_today: Option<i64>,
     /// Net words written since Monday, for a project with a progress log.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub words_this_week: Option<i64>,
@@ -56,8 +61,19 @@ fn as_shown<S: Serializer>(path: &Path, serializer: S) -> Result<S::Ok, S::Error
 }
 
 impl ProjectSummary {
+    /// `path` is relative to the workspace, or "." outside one.
     pub fn of(project: &Project, path: String) -> Self {
+        let place = match path.as_str() {
+            "." => project.root.as_path(),
+            path => Path::new(path),
+        };
+        let history = History::load(&project.root);
+        let since = |start| {
+            // Read from the log without adding to it.
+            (!history.is_empty()).then(|| progress::change_since(project, &history, start))
+        };
         ProjectSummary {
+            dead_letter: project.manifest.dead_letter || workspace::in_dead_letters(place),
             path,
             title: project.title.clone(),
             kind: project.kind.clone(),
@@ -69,7 +85,8 @@ impl ProjectSummary {
             statuses: project.manifest.statuses.iter().map(String::from).collect(),
             project_statuses: PROJECT_STATUSES,
             rollup: project.rollup(),
-            words_this_week: words_this_week(project),
+            words_today: since(history::today()),
+            words_this_week: since(progress::week_start(history::today())),
             error: None,
             root: project.root.clone(),
         }
@@ -86,18 +103,41 @@ impl ProjectSummary {
     }
 }
 
-/// Read from the log without adding to it.
-fn words_this_week(project: &Project) -> Option<i64> {
-    let history = History::load(&project.root);
-    let start = progress::week_start(history::today());
-    (!history.is_empty()).then(|| progress::change_since(project, &history, start))
-}
-
 #[derive(Debug, Clone, Serialize)]
 pub struct WorkspaceReport {
     pub root: String,
     pub projects: Vec<ProjectSummary>,
+    /// Those of every project that isn't a dead letter.
     pub words: usize,
+}
+
+impl WorkspaceReport {
+    fn living(&self) -> impl Iterator<Item = &ProjectSummary> {
+        self.projects.iter().filter(|p| !p.dead_letter)
+    }
+
+    pub fn dead_letters(&self) -> usize {
+        self.projects.iter().filter(|p| p.dead_letter).count()
+    }
+
+    /// `5 projects`, then the words written today and this week if there's a log to tell from.
+    /// Leaves out the dead letters.
+    pub fn summary(&self) -> Vec<String> {
+        let n = self.living().count();
+        let mut parts = vec![format!("{n} project{}", if n == 1 { "" } else { "s" })];
+        let total = |change: fn(&ProjectSummary) -> Option<i64>| {
+            let changes: Vec<i64> = self.living().filter_map(change).collect();
+            (!changes.is_empty()).then(|| signed(changes.iter().sum()))
+        };
+        parts.extend(total(|p| p.words_today).map(|n| format!("today {n}")));
+        parts.extend(total(|p| p.words_this_week).map(|n| format!("this week {n}")));
+        parts
+    }
+}
+
+/// `1 dead letter`
+pub fn dead_letter_count(n: usize) -> String {
+    format!("{n} dead letter{}", if n == 1 { "" } else { "s" })
 }
 
 pub fn workspace_report(root: &Path) -> WorkspaceReport {
@@ -111,6 +151,8 @@ pub fn workspace_report(root: &Path) -> WorkspaceReport {
             match Project::load(&dir) {
                 Ok(p) => ProjectSummary::of(&p, rel),
                 Err(e) => ProjectSummary {
+                    dead_letter: workspace::in_dead_letters(Path::new(&rel)),
+                    words_today: None,
                     title: dir
                         .file_name()
                         .map(|n| n.to_string_lossy().into_owned())
@@ -132,7 +174,8 @@ pub fn workspace_report(root: &Path) -> WorkspaceReport {
             }
         })
         .collect();
-    let words = projects.iter().map(|p| p.rollup.words).sum();
+    let living = projects.iter().filter(|p| !p.dead_letter);
+    let words = living.map(|p| p.rollup.words).sum();
     WorkspaceReport {
         root: root.display().to_string(),
         projects,
@@ -154,11 +197,14 @@ pub enum TreeRow {
     },
 }
 
-/// Lays projects out as a tree following their folders.
-pub fn tree_rows(projects: &[ProjectSummary]) -> Vec<TreeRow> {
+/// Lays projects out as a tree following their folders, with or without the dead letters.
+pub fn tree_rows(projects: &[ProjectSummary], dead_letters: bool) -> Vec<TreeRow> {
     let mut rows = Vec::new();
     let mut open: Vec<String> = Vec::new();
     for (index, p) in projects.iter().enumerate() {
+        if p.dead_letter && !dead_letters {
+            continue;
+        }
         let parts: Vec<&str> = p
             .path
             .split(['/', '\\'])
@@ -304,6 +350,8 @@ mod tests {
             statuses: vec![],
             project_statuses: PROJECT_STATUSES,
             rollup: Rollup::default(),
+            dead_letter: false,
+            words_today: None,
             words_this_week: None,
             error: None,
             root: PathBuf::new(),
@@ -329,7 +377,7 @@ mod tests {
             summary("prose/b"),
             summary("prose/x/c"),
         ];
-        let rows = tree_rows(&ps);
+        let rows = tree_rows(&ps, false);
         let f = |n: &str, d| TreeRow::Folder {
             name: n.into(),
             depth: d,

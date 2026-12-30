@@ -31,9 +31,13 @@ pub(super) fn card(
     selected: bool,
     dim: bool,
 ) -> Rect {
+    let mut plain = Style::reset();
+    if dim {
+        plain = plain.add_modifier(Modifier::DIM);
+    }
     let mut block = Block::bordered()
         .border_style(border)
-        .title(Line::from(title).style(Style::reset()))
+        .title(Line::from(title).style(plain))
         .padding(ratatui::widgets::Padding::horizontal(1));
     if selected {
         block = block
