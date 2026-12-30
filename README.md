@@ -38,13 +38,17 @@ What docs follow have been written by the LLM.
 You need Rust, which [rustup](https://rustup.rs) installs. Then:
 
 ```
-git clone https://github.com/delfanbaum/bartleby-prefers.git
-cd bartleby-prefers
-cargo install --path .
+cargo install bartleby-prefers
 ```
 
-That puts `bart` in `~/.cargo/bin`, which rustup adds to your `PATH`. To update, `git pull` and
-run the install again.
+That puts `bart` in `~/.cargo/bin`, which rustup adds to your `PATH`. To update, run it again. The
+[changelog](CHANGELOG.md) says what's new.
+
+To install the latest from this repository instead:
+
+```
+cargo install --git https://github.com/delfanbaum/bartleby-prefers
+```
 
 ### Shell completions
 
@@ -52,7 +56,7 @@ Completions for bash, zsh and fish know your commands, pieces and statuses. They
 feature, because the part of `clap_complete` they use isn't stable yet:
 
 ```
-cargo install --path . --features completions
+cargo install bartleby-prefers --features completions
 ```
 
 Then add the line for your shell:
