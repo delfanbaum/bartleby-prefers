@@ -9,7 +9,7 @@ description = "A terminal project manager for long-form writing kept in plain te
 license = "MIT"
 repository = "https://github.com/delfanbaum/bartleby-prefers"
 # The Neovim plugin is installed from the repository, not from the crate.
-exclude = ["/.github", "/CLAUDE.md", "/lua", "/plugin", "/doc", "/tests/nvim"]
+exclude = ["/.github", "/CLAUDE.md", "/.luacheckrc", "/lua", "/plugin", "/doc", "/tests/nvim"]
 
 [lib]
 name = "bart"

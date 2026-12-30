@@ -29,7 +29,8 @@ local function new_book()
   assert(copied.code == 0, copied.stderr)
   sh("git", "init", "-q")
   sh("git", "add", ".")
-  sh("git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "start")
+  local as = { "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false" }
+  sh("git", unpack(vim.list_extend(as, { "commit", "-qm", "start" })))
 end
 
 local messages = {}
