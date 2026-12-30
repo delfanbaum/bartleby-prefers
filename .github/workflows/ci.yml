@@ -27,6 +27,8 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal -c clippy -c rustfmt
           rustup default stable
+      # Compiled dependencies, kept from one run to the next.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets --all-features -- -D warnings
       - run: cargo test --locked
@@ -43,6 +45,8 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
+      # Compiled dependencies, kept from one run to the next.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Lint
         run: |
           sudo apt-get update -q && sudo apt-get install -qy lua-check
@@ -53,7 +57,8 @@ jobs:
           curl -fsSL https://github.com/neovim/neovim/releases/download/stable/nvim-linux-x86_64.tar.gz \
             | tar xz -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/nvim-linux-x86_64/bin" >> "$GITHUB_PATH"
-      - run: cargo build --locked
+      # The plugin only uses the command line, so this leaves out the TUI.
+      - run: cargo build --locked --no-default-features
       - run: PATH="$PWD/target/debug:$PATH" nvim --clean --headless -l tests/nvim/run.lua
 
   wasm:
@@ -66,6 +71,8 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal --target wasm32-wasip1
           rustup default stable
+      # Compiled dependencies, kept from one run to the next.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo build --locked --no-default-features --target wasm32-wasip1
 
   oldest-rust:
@@ -80,4 +87,6 @@ jobs:
           version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
           rustup toolchain install "$version" --profile minimal
           rustup default "$version"
+      # Compiled dependencies, kept from one run to the next.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo check --locked --all-targets --all-features
