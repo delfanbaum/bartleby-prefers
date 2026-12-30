@@ -1,13 +1,16 @@
 [package]
-name = "bart"
+# `bart` was taken on crates.io. The library and the command are still called that.
+name = "bartleby-prefers"
 version = "0.1.19"
 edition = "2024"
 # The oldest Rust that builds it. Raise it when something newer is used.
 rust-version = "1.89"
 description = "A terminal project manager for long-form writing kept in plain text"
 license = "MIT"
+repository = "https://github.com/delfanbaum/bartleby-prefers"
 
 [lib]
+name = "bart"
 path = "src/lib.rs"
 
 [[bin]]

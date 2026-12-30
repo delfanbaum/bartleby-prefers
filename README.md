@@ -30,8 +30,8 @@ It's still early (0.1.x), and things may change.
 You need Rust, which [rustup](https://rustup.rs) installs. Then:
 
 ```
-git clone https://github.com/delfanbaum/bart.git
-cd bart
+git clone https://github.com/delfanbaum/bartleby-prefers.git
+cd bartleby-prefers
 cargo install --path .
 ```
 
