@@ -20,7 +20,7 @@ local function counts(project)
     words = words .. " / " .. diff.thousands(project.target)
   end
   local parts = {
-    ("%d piece%s"):format(project.pieces, project.pieces == 1 and "" or "s"),
+    ("%d %s"):format(project.pieces, project.piece_word[project.pieces == 1 and "one" or "many"]),
     words .. " words",
   }
   if project.words_this_week then

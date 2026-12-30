@@ -140,7 +140,7 @@ pub fn pages(project: &Project, job: &Job, scratch: &Path) -> Result<Rendered> {
         .filter(|&i| !project.pieces[i].excluded)
         .collect();
     if selected.is_empty() {
-        bail!("there are no pieces to show");
+        bail!("there are no {} to show", project.manifest.piece_word.many);
     }
     let paths = paths(project, &selected)?;
     let paths: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
@@ -288,7 +288,7 @@ fn select(project: &Project, request: &BuildRequest) -> Result<Vec<usize>> {
         chosen.dedup();
     }
     if chosen.is_empty() {
-        bail!("there are no pieces to build");
+        bail!("there are no {} to build", project.manifest.piece_word.many);
     }
     Ok(chosen)
 }

@@ -10,7 +10,9 @@ use crate::history::{self, History};
 use crate::notes::Note;
 use crate::progress;
 use crate::project::{Project, Rollup};
+use crate::settings;
 use crate::status::PROJECT_STATUSES;
+use crate::word::Word;
 use crate::workspace;
 
 #[derive(Debug, Clone, Serialize)]
@@ -35,6 +37,8 @@ pub struct ProjectSummary {
     /// The project's statuses, in order. JSON readers needn't keep the order of the maps' keys.
     /// Empty when the project could not be loaded.
     pub statuses: Vec<String>,
+    /// What the project calls its pieces.
+    pub piece_word: Word,
     /// The statuses a project itself can have, in order.
     pub project_statuses: [&'static str; 4],
     #[serde(flatten)]
@@ -83,6 +87,7 @@ impl ProjectSummary {
             note: project.notes.last().cloned(),
             target: project.target,
             statuses: project.manifest.statuses.iter().map(String::from).collect(),
+            piece_word: project.manifest.piece_word.clone(),
             project_statuses: PROJECT_STATUSES,
             rollup: project.rollup(),
             words_today: since(history::today()),
@@ -165,6 +170,7 @@ pub fn workspace_report(root: &Path) -> WorkspaceReport {
                     note: None,
                     target: None,
                     statuses: vec![],
+                    piece_word: settings::get().piece_word.clone().unwrap_or_default(),
                     project_statuses: PROJECT_STATUSES,
                     rollup: Rollup::default(),
                     words_this_week: None,
@@ -279,8 +285,8 @@ pub fn status_breakdown(r: &Rollup) -> String {
         .join(" · ")
 }
 
-pub fn piece_count(r: &Rollup) -> String {
-    let base = format!("{} piece{}", r.pieces, if r.pieces == 1 { "" } else { "s" });
+pub fn piece_count(r: &Rollup, word: &Word) -> String {
+    let base = word.count(r.pieces);
     let others = [
         (r.excluded, "excluded"),
         (r.front, "front"),
@@ -348,6 +354,7 @@ mod tests {
             note: None,
             target: None,
             statuses: vec![],
+            piece_word: Word::default(),
             project_statuses: PROJECT_STATUSES,
             rollup: Rollup::default(),
             dead_letter: false,

@@ -89,7 +89,8 @@ impl App {
         // The piece may have moved, or be gone: stay on it, or near where it was.
         pv.replace(finished.project, index.or(pv.state.selected()));
         let Some(index) = index else {
-            return self.warn(format!("{} is no longer a piece.", session.file()));
+            let word = pv.project.manifest.piece_word.a();
+            return self.warn(format!("{} is no longer {word}.", session.file()));
         };
         match status {
             Err(e) => return self.warn(format!("{e:#}")),

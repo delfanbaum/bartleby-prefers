@@ -229,8 +229,8 @@ The workspace view shows each project's [status, description and newest note](#w
 with its counts, and the words you've written today and this week across all of them (not a lifetime
 total: if you'd like one, [open an issue](https://github.com/delfanbaum/bartleby-prefers/issues/new)).
 It comes as rows, as cards or on a [board](#the-board). `v` switches between them, and
-`projects_view = "cards"` (or `"board"`) in your config starts there. For the selected project, `s` cycles its status (number keys set
-it directly), `d` edits the description and `o` adds a dated note. `x` makes it a
+`projects_view = "cards"` (or `"board"`) in your config starts there. For the selected project, `s` opens a list of statuses (number
+keys set one directly), `d` edits the description and `o` adds a dated note. `x` makes it a
 [dead letter](#dead-letters), and `D` shows or hides those. `?` lists the keys, and the
 statuses by number.
 
@@ -257,7 +257,7 @@ your config starts there. In cards,
   `enter` opens your editor at the item, `f` narrows to the selected piece and `d` shows done ones.
 - `a` adds a piece after the selected one, and `x` excludes it or includes it again.
 - `m` shows or hides the front and back matter.
-- `J`/`K` reorder, `s` cycles status (number keys set it directly), `d` edits the description,
+- `J`/`K` reorder, `s` opens a list of statuses (number keys set one directly), `d` edits the description,
   `t` edits the target, `r` reloads and `q` quits.
 
 ### The board
@@ -390,10 +390,26 @@ The list replaces the defaults, so include any of them you want to keep. Put it 
 
 - The first status is what a piece with no status counts as.
 - A status that isn't in the list is flagged (`check` reports it) and counts as the first.
-- Breakdowns follow the list's order, and so does `s` in the TUI. Number keys set the first
-  nine.
+- Breakdowns follow the list's order, and so does the list `s` opens in the TUI. Number keys set the
+  first nine.
 
 Removing or renaming a status doesn't change any piece: `bart check` shows which ones to update.
+
+### Calling pieces something else
+
+If "piece" isn't the word for what's in your project, choose another, above the first `[table]` in
+the manifest:
+
+```toml
+piece_word = "file"     # or "chapter", "poem", "essay"...
+```
+
+`bart` then says "12 files", "add a file" and so on, in the TUI, in what it prints and in Neovim. Give
+the word for one, and `bart` makes the plural, or give both: `["opus", "opera"]`. Set it in your
+[config](#configuration) for every project that doesn't have its own.
+
+It only changes what's shown. The manifest's `pieces` list, the commands, their help and `--json`
+keep their names.
 
 ### What a project's up to
 
@@ -772,7 +788,7 @@ setting and where it comes from.
 
 It sets your editor, the format new projects start in, the TUI's starting views (cards,
 board or table for a project; rows, cards or board for a workspace),
-the author for new projects, the statuses, build defaults, the names a project file can have,
+the author for new projects, the statuses, what to call a piece, build defaults, the names a project file can have,
 the notes file, the sketches and reference folders and the to-do marker. The command line wins
 over a project's own file, which wins over this one. A project can't set the editor or the
 `volksbuch` command, since that would let a downloaded project run any command.

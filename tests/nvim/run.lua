@@ -252,6 +252,16 @@ local tests = {
     end)
   end },
 
+  { "finds the including piece whatever pieces are called", function()
+    local manifest = book .. "/_book.toml"
+    local before = table.concat(vim.fn.readfile(manifest), "\n") .. "\n"
+    write("_book.toml", 'piece_word = "essay"\n' .. before)
+    edit("scenes/s.adoc")
+    local text = message("Bart note from an essay")
+    write("_book.toml", before)
+    has(text, "Added a note about b.adoc")
+  end },
+
   { "adds a note about the piece that includes a file", function()
     edit("scenes/s.adoc")
     has(message("Bart note from here"), "Added a note about b.adoc")

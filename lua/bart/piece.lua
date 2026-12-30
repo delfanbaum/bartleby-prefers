@@ -35,7 +35,8 @@ end
 --- lists it; nil if there's no such piece, or `err` is about something else
 function M.parent(path, err, done)
   local real = vim.uv.fs_realpath(path)
-  if not real or not err:find("is not a piece in", 1, true) then
+  -- A project can have its own word for a piece.
+  if not real or not err:find("is not an? .- in ") then
     return done()
   end
   cli.json(vim.fs.dirname(path), { "list" }, function(list)

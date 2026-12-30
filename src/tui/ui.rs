@@ -12,6 +12,7 @@ use super::keys;
 use super::notes_view;
 use super::preview;
 use super::projects;
+use super::status_picker;
 use super::{App, Asking, Modal, ProjectView, Screen, WorkspaceView};
 use crate::format::MetaKey;
 use crate::history::{self, History};
@@ -62,12 +63,14 @@ fn draw_modal(frame: &mut Frame, app: &mut App) {
             let hint = "enter save · esc cancel · ctrl-u clear";
             draw_prompt(frame, &title, &mut input.field, rows, hint);
         }
+        Some(Modal::Status(picker)) => status_picker::draw(frame, picker),
         Some(Modal::Add(name)) => {
+            let word = pv.map_or(String::new(), |pv| pv.project.manifest.piece_word.a());
             let title = pv
                 .and_then(|pv| pv.state.selected())
                 .and_then(piece)
-                .map_or("Add a piece".to_string(), |p| {
-                    format!("Add a piece after {}", p.file)
+                .map_or(format!("Add {word}"), |p| {
+                    format!("Add {word} after {}", p.file)
                 });
             let hint = "a new name makes the file · enter add · esc cancel";
             draw_prompt(frame, &title, name, 1, hint);
@@ -100,11 +103,11 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
     let keys = match (app.screen.as_mut(), app.project.as_ref()) {
         (Some(Screen::Preview(view)), Some(pv)) => {
             preview::draw(frame, body, pv, view);
-            preview::keys(view)
+            preview::keys(view, &pv.project.manifest.piece_word)
         }
         (Some(Screen::Notes(view)), Some(pv)) => {
             notes_view::draw(frame, body, pv, view);
-            notes_view::KEYS
+            notes_view::keys(&pv.project.manifest.piece_word)
         }
         _ => return,
     };
@@ -334,7 +337,8 @@ fn draw_workspace_detail(frame: &mut Frame, area: Rect, ws: &WorkspaceView) {
         .map(|p| {
             let mut spans = vec![Span::raw(p.root.display().to_string()).dim()];
             if p.rollup.uncounted > 0 {
-                spans.push(format!("  {} piece(s) could not be counted", p.rollup.uncounted).red());
+                let count = p.piece_word.count(p.rollup.uncounted);
+                spans.push(format!("  {count} could not be counted").red());
             }
             Line::from(spans)
         })
@@ -360,7 +364,10 @@ fn draw_project_header(frame: &mut Frame, area: Rect, pv: &ProjectView, progress
     if p.manifest.dead_letter || workspace::in_dead_letters(&p.root) {
         title.push("  dead letter".dim());
     }
-    let mut stats: Vec<Span> = vec![Span::raw(format!("{}  ·  ", report::piece_count(&r)))];
+    let mut stats: Vec<Span> = vec![Span::raw(format!(
+        "{}  ·  ",
+        report::piece_count(&r, &p.manifest.piece_word)
+    ))];
     stats.extend(tally_spans(&r, true));
     stats.push(Span::raw(format!(
         "·  words {}",
@@ -426,7 +433,10 @@ fn draw_project(frame: &mut Frame, area: Rect, pv: &mut ProjectView, progress: &
     if visible.is_empty() {
         frame.render_widget(
             Paragraph::new(vec![
-                Line::from("This project has no pieces yet."),
+                Line::from(format!(
+                    "This project has no {} yet.",
+                    pv.project.manifest.piece_word.many
+                )),
                 Line::from("Press a to add one.").dim(),
             ]),
             area,

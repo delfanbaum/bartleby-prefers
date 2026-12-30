@@ -167,7 +167,10 @@ fn build(pv: &ProjectView, index: usize, view: &Preview, width: usize) -> Panel 
         panel.item(Target::Todo(item), lines, Vec::new());
     }
     if panel.lines.is_empty() {
-        panel.text("Nothing noted about this piece yet.");
+        panel.text(&format!(
+            "Nothing noted about this {} yet.",
+            pv.project.manifest.piece_word.one
+        ));
     }
     panel
 }

@@ -20,10 +20,9 @@ const KEY_WIDTH: usize = 11;
 /// The width of what they do.
 const WHAT_WIDTH: usize = 41;
 
-/// The status a key picks: `s` the one after `current`, and a number the one in that place.
-pub(super) fn picked_status(key: KeyCode, statuses: &Statuses, current: &str) -> Option<String> {
+/// The status a number key picks: the one in that place.
+pub(super) fn picked_status(key: KeyCode, statuses: &Statuses) -> Option<String> {
     match key {
-        KeyCode::Char('s') => Some(statuses.next(current).to_string()),
         KeyCode::Char(c @ '1'..='9') => statuses.get((c as u8 - b'1') as usize).map(String::from),
         _ => None,
     }
@@ -86,56 +85,62 @@ fn statuses(app: &App) -> Statuses {
 const SHIFT: (&str, &str) = ("H L", "to the previous or next status");
 
 /// The keys of the view on screen, around those for statuses.
-fn help(app: &App) -> [Vec<(&'static str, &'static str)>; 2] {
+fn help(app: &App) -> [Vec<(&'static str, String)>; 2] {
     if app.project.is_none() {
         let moves = match app.projects_view {
             ProjectsView::Rows => "j k",
             ProjectsView::Cards | ProjectsView::Board => "h j k l",
         };
         let mut before = vec![
-            (moves, "move"),
-            ("v", "rows, cards or board"),
-            ("enter", "open the project"),
+            (moves, "move".to_string()),
+            ("v", "rows, cards or board".to_string()),
+            ("enter", "open the project".to_string()),
         ];
         if app.projects_view == ProjectsView::Board {
-            before.push(SHIFT);
+            before.push((SHIFT.0, SHIFT.1.to_string()));
         }
         return [
             before,
             vec![
-                ("d", "description"),
-                ("o", "add a dated note"),
-                ("x", "make a dead letter, or redeliver it"),
-                ("D", "show or hide the dead letters"),
-                ("r", "reload"),
-                ("?", "this list"),
-                ("q esc", "quit"),
+                ("d", "description".to_string()),
+                ("o", "add a dated note".to_string()),
+                ("x", "make a dead letter, or redeliver it".to_string()),
+                ("D", "show or hide the dead letters".to_string()),
+                ("r", "reload".to_string()),
+                ("?", "this list".to_string()),
+                ("q esc", "quit".to_string()),
             ],
         ];
     }
-    let mut after = vec![("d", "description"), ("t", "target"), ("r", "reload")];
+    let word = app.piece_word();
+    let one = &word.one;
+    let mut after = vec![
+        ("d", "description".to_string()),
+        ("t", "target".to_string()),
+        ("r", "reload".to_string()),
+    ];
     // There's nowhere to go back to when bart was started in the project.
     if app.workspace.is_some() {
-        after.push(("esc", "back"));
+        after.push(("esc", "back".to_string()));
     }
-    after.extend([("?", "this list"), ("q", "quit")]);
+    after.extend([("?", "this list".to_string()), ("q", "quit".to_string())]);
     [
         vec![
-            ("h j k l", "move"),
-            ("v", "cards, board or table"),
-            ("m", "front and back matter"),
+            ("h j k l", "move".to_string()),
+            ("v", "cards, board or table".to_string()),
+            ("m", "front and back matter".to_string()),
             if app.view == View::Board {
-                SHIFT
+                (SHIFT.0, SHIFT.1.to_string())
             } else {
-                ("J K", "reorder")
+                ("J K", "reorder".to_string())
             },
-            ("e", "edit the piece"),
-            ("p", "preview the piece"),
-            ("enter", "piece details"),
-            ("a", "add a piece"),
-            ("x", "exclude or include"),
-            ("n", "notes and to-dos"),
-            ("E", "edit the notes file"),
+            ("e", format!("edit the {one}")),
+            ("p", format!("preview the {one}")),
+            ("enter", format!("{one} details")),
+            ("a", format!("add {}", word.a())),
+            ("x", "exclude or include".to_string()),
+            ("n", "notes and to-dos".to_string()),
+            ("E", "edit the notes file".to_string()),
         ],
         after,
     ]
@@ -150,13 +155,16 @@ pub(super) fn draw_help(frame: &mut Frame, app: &App) {
     };
     let statuses = statuses(app);
     let [before, after] = help(app);
-    let mut lines: Vec<Line> = before.iter().map(|(k, w)| row(k, Line::from(*w))).collect();
-    lines.push(row("s", Line::from("next status")));
+    let mut lines: Vec<Line> = before
+        .iter()
+        .map(|(k, w)| row(k, Line::from(w.clone())))
+        .collect();
+    lines.push(row("s", Line::from("choose a status")));
     let mut key = numbers(&statuses);
     for names in status_lines(&statuses) {
         lines.push(row(&std::mem::take(&mut key), names));
     }
-    lines.extend(after.iter().map(|(k, w)| row(k, Line::from(*w))));
+    lines.extend(after.iter().map(|(k, w)| row(k, Line::from(w.clone()))));
 
     // The border and padding take 4.
     let width = (KEY_WIDTH + WHAT_WIDTH) as u16 + 4;

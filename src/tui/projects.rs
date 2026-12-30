@@ -53,11 +53,7 @@ impl App {
 
     /// Sets the selected project's status to the one `key` picks.
     pub(super) fn set_project_status(&mut self, key: KeyCode) {
-        let Some(p) = self.selected_project() else {
-            return;
-        };
-        let current = p.status.as_deref().unwrap_or_default();
-        if let Some(status) = keys::picked_status(key, &Statuses::of_projects(), current) {
+        if let Some(status) = keys::picked_status(key, &Statuses::of_projects()) {
             self.set_project(MetaKey::Status, &status);
         }
     }
@@ -237,7 +233,7 @@ fn row_lines(p: &ProjectSummary, width: usize) -> Vec<Line<'static>> {
     }
     let week = p.words_this_week.map(report::signed).unwrap_or_default();
     let words = words(p);
-    let pieces = report::piece_count(&p.rollup);
+    let pieces = report::piece_count(&p.rollup, &p.piece_word);
     let mut lines = ends(
         Line::from(title),
         format!("{pieces} · {words}  {week:>6}"),
@@ -423,8 +419,7 @@ fn draw_card(frame: &mut Frame, area: Rect, p: &ProjectSummary, selected: bool) 
     let description = p.description.iter().flat_map(|d| wrap(d, width));
     let note = p.note.iter().flat_map(|n| note_lines(n, width));
     let week = p.words_this_week.map(report::signed).unwrap_or_default();
-    let n = p.rollup.pieces;
-    let pieces = format!("{n} piece{}", if n == 1 { "" } else { "s" });
+    let pieces = p.piece_word.count(p.rollup.pieces);
     let words = words(p);
 
     let mut lines = cut(description.map(Line::from).collect(), 2, width);

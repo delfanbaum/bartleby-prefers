@@ -313,9 +313,14 @@ impl Project {
             .collect();
         match by_name.as_slice() {
             [i] => Ok(*i),
-            [] => Err(format!("`{query}` is not a piece in {}", self.title)),
+            [] => Err(format!(
+                "`{query}` is not {} in {}",
+                self.manifest.piece_word.a(),
+                self.title
+            )),
             _ => Err(format!(
-                "`{query}` matches more than one piece; use its full path"
+                "`{query}` matches more than one {}; use its full path",
+                self.manifest.piece_word.one
             )),
         }
     }

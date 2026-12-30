@@ -3196,3 +3196,40 @@ fn a_dead_letters_folder_needs_no_flag() {
         .success()
         .stdout(predicate::str::contains("The Salt Year"));
 }
+
+#[test]
+fn a_piece_can_be_called_something_else() {
+    let f = Fixture::new();
+    let config = f.state.join("config.toml");
+    fs::write(&config, "piece_word = \"file\"\n").unwrap();
+    let run = |dir: &Path, args: &[&str]| {
+        let out = f.bart(dir).args(args).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr)
+    };
+    let shown = run(&f.novel(), &["status"]);
+    assert!(shown.contains("files:   4 files (+1 excluded)"), "{shown}");
+    assert!(run(&f.novel(), &["set", "nope", "-s", "done"]).contains("`nope` is not a file in"));
+
+    // The project's own word wins, and the names of keys and commands stay.
+    let path = f.novel().join("_book.toml");
+    let manifest = fs::read_to_string(&path).unwrap();
+    fs::write(&path, format!("piece_word = \"story\"\n{manifest}")).unwrap();
+    let shown = run(&f.root, &["status"]);
+    assert!(
+        shown.contains("4 stories (+1 excluded)") && shown.contains("2 files"),
+        "{shown}"
+    );
+    let v = f.json(&f.novel(), &["list"]);
+    assert_eq!(v["piece_word"]["many"], "stories");
+    assert_eq!(v["pieces"].as_array().unwrap().len(), 5);
+    let shown = run(&f.novel(), &["config"]);
+    assert!(shown.contains("story, stories"), "{shown}");
+
+    // A new project gets the global one, so that it reads the same for everyone.
+    run(&f.root, &["new", "fresh", "-y"]);
+    let manifest = fs::read_to_string(f.root.join("fresh/_book.toml")).unwrap();
+    assert!(manifest.contains("piece_word = \"file\""), "{manifest}");
+
+    fs::write(&path, "piece_word = \"files\"\npieces = []\n").unwrap();
+    assert!(run(&f.novel(), &["status"]).contains("must be the word for one"));
+}

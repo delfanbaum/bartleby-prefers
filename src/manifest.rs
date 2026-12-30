@@ -14,6 +14,7 @@ use crate::format;
 use crate::settings::{self, Names};
 use crate::status::Statuses;
 use crate::volksbuch::Volksbuch;
+use crate::word::Word;
 
 /// The names a manifest can have unless the global config says otherwise. `init` creates the
 /// first.
@@ -87,6 +88,10 @@ pub struct Manifest {
     pub format: Option<String>,
     /// The statuses a piece can have (`statuses`), or the default three.
     pub statuses: Statuses,
+    /// What the project calls its pieces (`piece_word`).
+    pub piece_word: Word,
+    /// Whether that is the project's own, not the global or default one.
+    pub own_piece_word: bool,
     /// Whether the statuses are the project's own, not the global or default ones.
     pub own_statuses: bool,
     /// The project's own names for things, over the global ones.
@@ -252,6 +257,11 @@ impl Manifest {
             }
         };
 
+        let own_word = doc
+            .get("piece_word")
+            .map(|item| Word::parse(item).map_err(|m| field_err("piece_word", &m)))
+            .transpose()?;
+
         let dead_letter = match doc.get("dead_letter") {
             None => false,
             Some(item) => item
@@ -414,6 +424,10 @@ impl Manifest {
 
         Ok(Manifest {
             names,
+            own_piece_word: own_word.is_some(),
+            piece_word: own_word
+                .or_else(|| settings::get().piece_word.clone())
+                .unwrap_or_default(),
             own_statuses: doc.contains_key("statuses"),
             kind: get_str(doc.get("type"), "type")?,
             status: get_str(doc.get("status"), "status")?.filter(|s| !s.trim().is_empty()),

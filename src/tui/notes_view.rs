@@ -15,6 +15,7 @@ use super::field::Field;
 use super::{App, Modal, ProjectView, Screen};
 use crate::edit;
 use crate::notes::{self, Item, Report};
+use crate::word::Word;
 use crate::write::WriteOutcome;
 
 /// Below this width the to-dos go under the notes.
@@ -196,7 +197,10 @@ impl App {
             return;
         };
         if item.number.is_none() {
-            return self.info("This one is a comment: remove it from the piece to clear it.");
+            let word = self.piece_word().one;
+            return self.info(format!(
+                "This one is a comment: remove it from the {word} to clear it."
+            ));
         }
         if item.done {
             return self.info("Already done. To reopen it, edit the notes file.");
@@ -508,5 +512,9 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, pv: &ProjectView, view: &mut N
     frame.render_widget(Paragraph::new(shown), text);
 }
 
-pub(super) const KEYS: &str =
-    "tab pane · space tick · a to-do · o note · enter open · f this piece · d done · esc back";
+pub(super) fn keys(word: &Word) -> String {
+    format!(
+        "tab pane · space tick · a to-do · o note · enter open · f this {} · d done · esc back",
+        word.one
+    )
+}

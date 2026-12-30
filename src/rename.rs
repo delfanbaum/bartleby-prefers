@@ -45,7 +45,12 @@ pub fn rename(project: &mut Project, index: usize, target: &str, cwd: &Path) -> 
     let root = project.root.clone();
     let _lock = ProjectLock::acquire(&root)?;
     let old = project.pieces[index].file.clone();
-    let from = normalize(&root.join(&old)).context("the piece's path leaves the file system")?;
+    let from = normalize(&root.join(&old)).with_context(|| {
+        format!(
+            "the {}'s path leaves the file system",
+            project.manifest.piece_word.one
+        )
+    })?;
     if !from.is_file() {
         bail!("{old} is missing, so there is nothing to rename");
     }
@@ -69,12 +74,22 @@ pub fn shelve(project: &mut Project, index: usize) -> Result<Renamed> {
     let root = project.root.clone();
     let _lock = ProjectLock::acquire(&root)?;
     let old = project.pieces[index].file.clone();
-    let from = normalize(&root.join(&old)).context("the piece's path leaves the file system")?;
+    let from = normalize(&root.join(&old)).with_context(|| {
+        format!(
+            "the {}'s path leaves the file system",
+            project.manifest.piece_word.one
+        )
+    })?;
     if !from.is_file() {
         bail!("{old} is missing, so there is nothing to move");
     }
     let name = from.file_name().and_then(|n| n.to_str());
-    let name = name.context("the piece's name is not valid UTF-8")?;
+    let name = name.with_context(|| {
+        format!(
+            "the {}'s name is not valid UTF-8",
+            project.manifest.piece_word.one
+        )
+    })?;
     let sketches = project.manifest.sketches_dir();
     let new = format!("{sketches}/{name}");
     let to = normalize(&root.join(&new)).context("bad project path")?;
@@ -82,7 +97,8 @@ pub fn shelve(project: &mut Project, index: usize) -> Result<Renamed> {
         bail!("{old} is already in {sketches}/");
     }
     if to.symlink_metadata().is_ok() {
-        bail!("{new} already exists; rename the piece first. Nothing was changed.");
+        let word = &project.manifest.piece_word.one;
+        bail!("{new} already exists; rename the {word} first. Nothing was changed.");
     }
     let (updated, mut warnings) = relocate(project, &old, &from, &to, |manifest| {
         without_piece(manifest, &old)
@@ -233,7 +249,12 @@ fn destination(
     // A folder keeps the file name.
     if cwd.join(&target).is_dir() || target.ends_with('/') {
         let name = from.file_name().and_then(|n| n.to_str());
-        let name = name.context("the piece's name is not valid UTF-8")?;
+        let name = name.with_context(|| {
+            format!(
+                "the {}'s name is not valid UTF-8",
+                project.manifest.piece_word.one
+            )
+        })?;
         target = format!("{}/{name}", target.trim_end_matches('/'));
     }
     let extension = from.extension().and_then(|e| e.to_str());

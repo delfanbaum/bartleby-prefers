@@ -19,6 +19,11 @@ reading `--json` is listed under **Breaking**, with what to do about it. New key
 - **Dead letters:** `bart status` and `bart check` leave them out of a workspace unless you add
   `--with-dead-letters`. `bart status --json` always lists them, with `dead_letter` set.
 - **For scripts:** `bart status --json` has `words_today` for each project with a progress log.
+- **Your own word for pieces:** `piece_word = "file"` (or "chapter", "poem"...) in a project's manifest
+  or your config changes what `bart` calls them, in the TUI, printed output and Neovim. Commands,
+  manifest keys and `--json` keep their names.
+- **Changed: `s` in the TUI opens a list of statuses** instead of going to the next one, for pieces and
+  projects. `s` or `j`/`k` move, and `enter` sets. Number keys still set one directly.
 - **The TUI:** `?` lists the keys in the workspace view too. In both views the list names each status
   beside its number, and setting a status says which one was set.
 - **The TUI:** a board for pieces and for projects, with a column for each status. `H` and `L` move a

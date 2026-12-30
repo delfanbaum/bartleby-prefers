@@ -29,6 +29,7 @@ use crate::session::{self, Session};
 use crate::settings;
 use crate::volksbuch::{self, Flip};
 use crate::warn_line;
+use crate::word::Word;
 use crate::workspace::{self, Location};
 use crate::write::WriteOutcome;
 
@@ -564,7 +565,13 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
                     let verb = if piece.created { "Created" } else { "Found" };
                     warn_line!("{verb} {}.", piece.file);
                 }
-                warn_line!("{}", edit::describe(&done.outcome, "list of pieces"));
+                warn_line!(
+                    "{}",
+                    edit::describe(
+                        &done.outcome,
+                        &format!("list of {}", project.manifest.piece_word.many)
+                    )
+                );
                 std::process::exit(3);
             }
             for piece in &done.pieces {
@@ -793,6 +800,20 @@ fn show_config(out: &mut impl Write, location: &Location, create: bool) -> Resul
             source(global.statuses.is_some())
         },
     );
+    let own = project.as_ref().is_some_and(|p| p.manifest.own_piece_word);
+    let word = match &project {
+        Some(project) => project.manifest.piece_word.clone(),
+        None => global.piece_word.clone().unwrap_or_default(),
+    };
+    row(
+        "piece_word",
+        format!("{}, {}", word.one, word.many),
+        if own {
+            "project"
+        } else {
+            source(global.piece_word.is_some())
+        },
+    );
     let mine = project
         .as_ref()
         .map(|p| p.manifest.build.clone())
@@ -910,7 +931,7 @@ fn report_build(out: &mut impl Write, project: &Project, done: &build::BuildOutp
         out,
         "Wrote {} ({}).",
         shown.display(),
-        plural(done.pieces.len(), "piece")
+        project.manifest.piece_word.count(done.pieces.len())
     )?;
     Ok(())
 }
@@ -1051,9 +1072,11 @@ fn new_project(
         defaults.sketches_dir(),
         defaults.reference_dir()
     )?;
+    let word = settings::get().piece_word.clone().unwrap_or_default();
     writeln!(
         out,
-        "To add a first piece, run `bart add <name>` in that folder, or press a in the TUI."
+        "To add a first {}, run `bart add <name>` in that folder, or press a in the TUI.",
+        word.one
     )?;
     Ok(())
 }
@@ -1063,15 +1086,15 @@ fn initialize(out: &mut impl Write, dir: &Path, mut setup: init::Setup, yes: boo
     init::check(dir, &setup)?;
     ask_setup(out, &mut setup, yes)?;
     let done = init::init(dir, &setup)?;
-    let n = done.pieces.len();
+    let word = settings::get().piece_word.clone().unwrap_or_default();
     write!(
         out,
-        "Created {} with {n} piece{}",
+        "Created {} with {}",
         manifest_path(dir)
             .file_name()
             .unwrap_or_default()
             .to_string_lossy(),
-        if n == 1 { "" } else { "s" }
+        word.count(done.pieces.len())
     )?;
     if done.excluded > 0 {
         write!(out, " ({} excluded)", done.excluded)?;
@@ -1091,8 +1114,8 @@ fn initialize(out: &mut impl Write, dir: &Path, mut setup: init::Setup, yes: boo
     if added > 0 {
         writeln!(
             out,
-            "Added status, description and target entries to {added} piece{}.",
-            if added == 1 { "" } else { "s" }
+            "Added status, description and target entries to {}.",
+            word.count(added)
         )?;
     }
     let mut side_files = false;
@@ -1303,9 +1326,9 @@ fn print_table(out: &mut impl Write, rows: &[Vec<String>]) -> Result<()> {
     Ok(())
 }
 
-fn rollup_cells(r: &Rollup, target: Option<u64>) -> Vec<String> {
+fn rollup_cells(r: &Rollup, word: &Word, target: Option<u64>) -> Vec<String> {
     vec![
-        report::piece_count(r),
+        report::piece_count(r, word),
         report::status_breakdown(r),
         report::count_against(r.words, target),
     ]
@@ -1352,7 +1375,7 @@ fn workspace_status(
                         let dead = if p.dead_letter { " (dead letter)" } else { "" };
                         cells.push(format!("{}{dead}", p.shown_status()));
                         cells.push(p.kind.clone().unwrap_or_else(|| "-".into()));
-                        cells.extend(rollup_cells(&p.rollup, p.target));
+                        cells.extend(rollup_cells(&p.rollup, &p.piece_word, p.target));
                         if let Some(n) = p.words_this_week.filter(|n| *n != 0) {
                             cells.push(format!("{} this week", report::signed(n)));
                         }
@@ -1386,7 +1409,10 @@ fn project_status(out: &mut impl Write, project: &Project, json: bool) -> Result
     if let Some(kind) = &project.kind {
         writeln!(out, "type:    {kind}")?;
     }
-    writeln!(out, "pieces:  {}", report::piece_count(r))?;
+    let word = &project.manifest.piece_word;
+    // The labels line up, unless the word is a long one.
+    let label = format!("{}:", word.many);
+    writeln!(out, "{label:<8} {}", report::piece_count(r, word))?;
     writeln!(out, "status:  {}", report::status_breakdown(r))?;
     writeln!(
         out,
@@ -1429,6 +1455,7 @@ fn print_problems(out: &mut impl Write, project: &Project) -> Result<()> {
 struct ListReport<'a> {
     #[serde(flatten)]
     project: &'a Project,
+    piece_word: &'a Word,
     rollup: Rollup,
 }
 
@@ -1439,6 +1466,7 @@ fn list(out: &mut impl Write, project: &Project, all: bool, json: bool) -> Resul
             project,
             &ListReport {
                 project,
+                piece_word: &project.manifest.piece_word,
                 rollup: project.rollup(),
             },
         );
@@ -1494,7 +1522,7 @@ fn list(out: &mut impl Write, project: &Project, all: bool, json: bool) -> Resul
     writeln!(
         out,
         "{} · {} · {}",
-        report::piece_count(&r),
+        report::piece_count(&r, &project.manifest.piece_word),
         report::status_breakdown(&r),
         report::count_against(r.words, project.target)
     )?;
@@ -1557,7 +1585,7 @@ fn word_diff(
     let caveat = if report.complete {
         ""
     } else {
-        " (not counting pieces marked !)"
+        " (not counting those marked !)"
     };
     writeln!(out)?;
     writeln!(
@@ -1687,7 +1715,13 @@ fn remove(
 
     let outcome = edit::remove_piece(project, index)?;
     if matches!(outcome, WriteOutcome::SideFile { .. }) {
-        warn_line!("{}", edit::describe(&outcome, "list of pieces"));
+        warn_line!(
+            "{}",
+            edit::describe(
+                &outcome,
+                &format!("list of {}", project.manifest.piece_word.many)
+            )
+        );
         std::process::exit(3);
     }
     let kept = if present {
@@ -1776,7 +1810,11 @@ fn edit_piece(
     let mut project = finished.project;
     let file = session.file();
     let Some(index) = finished.index else {
-        writeln!(out, "{file} is no longer a piece.")?;
+        writeln!(
+            out,
+            "{file} is no longer {}.",
+            project.manifest.piece_word.a()
+        )?;
         return Ok(());
     };
     let piece = &project.pieces[index];
@@ -2110,7 +2148,7 @@ fn exclude(
             writeln!(
                 out,
                 "{file} is now {verb}. {} · {}",
-                report::piece_count(&r),
+                report::piece_count(&r, &project.manifest.piece_word),
                 report::count_against(r.words, project.target)
             )?;
         }

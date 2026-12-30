@@ -279,7 +279,10 @@ fn findings_for(project: &Project) -> Vec<Finding> {
         findings.push(Finding::error(
             "swap-file",
             Some(&name),
-            "left over from a change made while the piece was open; reconcile it by hand",
+            format!(
+                "left over from a change made while the {} was open; reconcile it by hand",
+                project.manifest.piece_word.one
+            ),
         ));
     }
     findings

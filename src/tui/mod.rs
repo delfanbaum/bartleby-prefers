@@ -10,6 +10,7 @@ mod notes_view;
 mod pieces;
 mod preview;
 mod projects;
+mod status_picker;
 mod ui;
 
 #[cfg(test)]
@@ -27,6 +28,7 @@ use self::edit_loop::{Action, Review};
 use self::field::Field;
 use self::notes_view::NotesView;
 use self::preview::Preview;
+use self::status_picker::StatusPicker;
 
 use crate::edit;
 use crate::format::MetaKey;
@@ -34,6 +36,7 @@ use crate::manifest::{Part, Place};
 use crate::project::Project;
 use crate::report::{self, ProjectSummary, TreeRow, WorkspaceReport};
 use crate::settings::{self, ProjectsView, View};
+use crate::word::Word;
 use crate::workspace::Location;
 
 pub fn run(location: Location) -> Result<()> {
@@ -94,6 +97,8 @@ impl Input {
 pub(crate) enum Modal {
     /// Editing a description or target, or adding a note about a project.
     Input(Input),
+    /// Choosing a status for a piece or a project.
+    Status(StatusPicker),
     /// Asking how an editing session went.
     Review(Review),
     /// Asking for the name of a piece to add.
@@ -158,6 +163,13 @@ impl App {
         Ok(app)
     }
 
+    /// What the project on screen calls its pieces.
+    fn piece_word(&self) -> Word {
+        let pv = self.project.as_ref();
+        pv.map(|pv| pv.project.manifest.piece_word.clone())
+            .unwrap_or_default()
+    }
+
     fn run(&mut self, terminal: &mut DefaultTerminal) -> Result<()> {
         while !self.quit {
             terminal.draw(|frame| ui::draw(frame, self))?;
@@ -200,6 +212,7 @@ impl App {
         match self.modal {
             Some(Modal::Input(_)) => return self.handle_input_key(key),
             Some(Modal::Review(_)) => return self.handle_review_key(key),
+            Some(Modal::Status(_)) => return self.handle_status_key(key),
             Some(Modal::Add(_)) => return self.handle_add_key(key),
             Some(Modal::Jot { .. }) => return self.handle_jot_key(key),
             Some(Modal::Redeliver) => return self.handle_redeliver_key(key),
@@ -245,7 +258,8 @@ impl App {
         }
         match key.code {
             KeyCode::Char('v') => self.projects_view = self.projects_view.next(),
-            KeyCode::Char('s' | '1'..='9') => self.set_project_status(key.code),
+            KeyCode::Char('s') => self.pick_status(),
+            KeyCode::Char('1'..='9') => self.set_project_status(key.code),
             KeyCode::Char('x') => self.toggle_dead_letter(),
             KeyCode::Char('D') => {
                 if ws.report.dead_letters() == 0 {
@@ -326,11 +340,11 @@ impl App {
                 }
                 Err(e) => self.warn(e.to_string()),
             },
-            KeyCode::Char('s' | '1'..='9') => {
+            KeyCode::Char('s') => self.pick_status(),
+            KeyCode::Char('1'..='9') => {
                 let statuses = &pv.project.manifest.statuses;
                 if let Some(i) = pv.state.selected()
-                    && let Some(status) =
-                        keys::picked_status(key.code, statuses, &pv.project.pieces[i].status)
+                    && let Some(status) = keys::picked_status(key.code, statuses)
                 {
                     self.set(i, MetaKey::Status, &status);
                 }

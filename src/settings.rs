@@ -14,6 +14,7 @@ use crate::config::{BuildConfig, OutputFormat};
 use crate::format;
 use crate::status::Statuses;
 use crate::volksbuch::Personal;
+use crate::word::Word;
 
 /// What `bart config --init` writes.
 pub const EXAMPLE: &str = include_str!("../config.example.toml");
@@ -85,6 +86,8 @@ pub struct Settings {
     pub view: Option<View>,
     pub projects_view: Option<ProjectsView>,
     pub author: Option<String>,
+    /// What to call pieces, in projects that don't say.
+    pub piece_word: Option<Word>,
     /// The format new projects start in, by name.
     pub format: Option<String>,
     pub statuses: Option<Statuses>,
@@ -284,6 +287,10 @@ pub fn parse(source: &str) -> Result<Settings> {
     settings.statuses = names(root, "statuses")?
         .map(|list| Statuses::new(list).map_err(|m| anyhow!("`statuses` {m}")))
         .transpose()?;
+    settings.piece_word = root
+        .get("piece_word")
+        .map(|item| Word::parse(item).map_err(|m| anyhow!("`piece_word` {m}")))
+        .transpose()?;
     settings.manifests = names(root, "manifests")?.map(check_manifests).transpose()?;
     if let Some(item) = root.get("build") {
         let build = item
@@ -316,6 +323,7 @@ pub fn parse(source: &str) -> Result<Settings> {
         "author",
         "format",
         "statuses",
+        "piece_word",
         "manifests",
         "build",
         "volksbuch",
@@ -392,6 +400,7 @@ mod tests {
             "view = \"grid\"",
             "projects_view = \"table\"",
             "statuses = []",
+            "piece_word = \"files\"",
             "manifests = []",
             "manifests = [\"a/b.toml\"]",
             "statuses = \"done\"",

@@ -52,6 +52,10 @@ manifests = ["_book.toml", "_project.toml"]
 # A project with its own `statuses` uses those instead.
 statuses = ["drafting", "revision", "done"]
 
+# What to call a piece, wherever bart shows the word: "file", "chapter", "poem"... For an
+# unusual plural, give both: ["opus", "opera"]. A project can have its own.
+# piece_word = "piece"
+
 # --- Builds --------------------------------------------------------------
 # The same table as [build] in _book.toml.
 

@@ -95,11 +95,14 @@ fn plan(project: &Project, target: &str, title: Option<&str>, cwd: &Path) -> Res
     let (path, file) = piece_path(project, target, cwd, extension)?;
     let notes = project.manifest.notes_file();
     if path.file_name().is_some_and(|n| n == notes) {
-        bail!("{notes} is the project's notes file, not a piece");
+        bail!(
+            "{notes} is the project's notes file, not {}",
+            project.manifest.piece_word.a()
+        );
     }
     let listed = project.pieces.iter().any(|p| same_file(&p.path, &path));
     if listed || project.manifest.lists(&file) {
-        bail!("{file} is already a piece");
+        bail!("{file} is already {}", project.manifest.piece_word.a());
     }
 
     if path.symlink_metadata().is_ok() {
@@ -215,7 +218,10 @@ pub(crate) fn piece_path(
     if parts.iter().any(|p| p.starts_with('.') || *p == "build")
         || entry.contains(&format!(".{SIDE_FILE_MARKER}."))
     {
-        bail!("{entry} is somewhere bart doesn't keep pieces");
+        bail!(
+            "{entry} is somewhere bart doesn't keep {}",
+            project.manifest.piece_word.many
+        );
     }
     let mut folder = path.parent();
     while let Some(dir) = folder.filter(|d| *d != root) {

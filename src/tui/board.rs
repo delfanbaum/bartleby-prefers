@@ -121,7 +121,10 @@ impl App {
             KeyCode::Char('H') => -1,
             KeyCode::Char('L') => 1,
             KeyCode::Char('J' | 'K') if pieces => {
-                self.info("Pieces can't be reordered on the board. Press v for the table.");
+                let word = self.piece_word().many;
+                self.info(format!(
+                    "You can't reorder {word} on the board. Press v for the table."
+                ));
                 return true;
             }
             _ => {
