@@ -16,6 +16,7 @@ use crate::edit;
 use crate::format::Issue;
 use crate::manifest::manifests_in;
 use crate::project::{Piece, ProblemKind, Project, relative};
+use crate::status::Statuses;
 use crate::volksbuch;
 use crate::workspace;
 use crate::write::SIDE_FILE_MARKER;
@@ -150,6 +151,16 @@ fn findings_for(project: &Project) -> Vec<Finding> {
             "unused-front-key",
             None,
             format!("`{key}` in [front] isn't used; document attributes go in [front.attributes]"),
+        ));
+    }
+    if let Some(raw) = &project.unknown_status {
+        findings.push(Finding::error(
+            "unknown-status",
+            None,
+            format!(
+                "the project's status, `{raw}`, is not one it can have (use {})",
+                Statuses::of_projects().choices()
+            ),
         ));
     }
     findings.extend(unresolved_references(project));

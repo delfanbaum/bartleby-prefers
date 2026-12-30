@@ -1,9 +1,9 @@
-//! Changes to pieces. Every change goes through `write::update_file`.
+//! Changes to pieces and projects. Every change goes through `write::update_file`.
 
-use anyhow::{Result as AnyResult, bail};
+use anyhow::Result as AnyResult;
 
 use crate::format::MetaKey;
-use crate::manifest::{Place, manifest_path, reordered, with_excluded, without_piece};
+use crate::manifest::{Place, manifest_path, reordered, with_excluded, with_value, without_piece};
 use crate::notes;
 use crate::project::Project;
 use crate::status::Statuses;
@@ -76,21 +76,50 @@ pub fn meta_change(
 }
 
 /// Adds a "next time" note about piece `index` to the project notes file, then
-/// reloads that piece. Line breaks
-/// in `note` become spaces.
+/// reloads that piece.
 pub fn add_note(project: &mut Project, index: usize, note: &str) -> AnyResult<WriteOutcome> {
-    let note = note
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ");
-    if note.is_empty() {
-        bail!("the note is empty");
-    }
     let file = project.pieces[index].file.clone();
-    let outcome = notes::add_next_note(project, &file, &note)?;
+    let outcome = notes::add_next_note(project, Some(&file), note)?;
     project.reload_piece(index);
+    Ok(outcome)
+}
+
+/// Adds a dated note about the project as a whole to its notes file, then reloads the project.
+pub fn add_project_note(project: &mut Project, note: &str) -> AnyResult<WriteOutcome> {
+    let outcome = notes::add_next_note(project, None, note)?;
+    *project = Project::load(&project.root)?;
+    Ok(outcome)
+}
+
+/// Sets the project's own status, description or target in its manifest, in one write, then
+/// reloads the project. All values are validated before anything is written.
+pub fn set_project_meta(
+    project: &mut Project,
+    changes: &[(MetaKey, &str)],
+) -> AnyResult<WriteOutcome> {
+    let statuses = Statuses::of_projects();
+    let changes = changes
+        .iter()
+        .map(|(k, v)| normalize(*k, v, &statuses).map(|v| (*k, v)))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(WriteError::Transform)?;
+    let path = manifest_path(&project.root);
+    let outcome = update_file(&project.root, &path, |src| {
+        changes
+            .iter()
+            .try_fold(src.to_string(), |text, (key, new)| match key {
+                MetaKey::Target => {
+                    let target: i64 = new
+                        .parse()
+                        .map_err(|_| format!("`{new}` is too big a target"))?;
+                    with_value(&text, key.name(), target)
+                }
+                MetaKey::Status | MetaKey::Description => {
+                    with_value(&text, key.name(), new.as_str())
+                }
+            })
+    })?;
+    *project = Project::load(&project.root)?;
     Ok(outcome)
 }
 

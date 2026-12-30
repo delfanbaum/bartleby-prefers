@@ -7,6 +7,7 @@ mod field;
 mod notes_view;
 mod pieces;
 mod preview;
+mod projects;
 mod ui;
 
 #[cfg(test)]
@@ -29,8 +30,8 @@ use crate::edit;
 use crate::format::MetaKey;
 use crate::manifest::{Part, Place};
 use crate::project::Project;
-use crate::report::{self, TreeRow, WorkspaceReport};
-use crate::settings::{self, View};
+use crate::report::{self, ProjectSummary, TreeRow, WorkspaceReport};
+use crate::settings::{self, ProjectsView, View};
 use crate::workspace::Location;
 
 pub fn run(location: Location) -> Result<()> {
@@ -43,6 +44,9 @@ pub(crate) struct WorkspaceView {
     pub report: WorkspaceReport,
     pub rows: Vec<TreeRow>,
     pub state: TableState,
+    /// How many cards fit across, and the first strip of the grid on screen. Set by drawing.
+    pub columns: usize,
+    pub top_band: usize,
 }
 
 pub(crate) struct ProjectView {
@@ -56,15 +60,33 @@ pub(crate) struct ProjectView {
     pub top_row: usize,
 }
 
+/// What a dialog is asking for.
+#[derive(Clone, Copy)]
+pub(crate) enum Asking {
+    /// One of a piece's values.
+    Piece(usize, MetaKey),
+    /// About the project selected in the workspace.
+    ProjectDescription,
+    ProjectNote,
+}
+
 pub(crate) struct Input {
-    pub key: MetaKey,
-    pub piece: usize,
+    pub asking: Asking,
     pub field: Field,
+}
+
+impl Input {
+    fn new(asking: Asking, text: String) -> Input {
+        Input {
+            asking,
+            field: Field::new(text),
+        }
+    }
 }
 
 /// What has the keyboard, besides the view itself.
 pub(crate) enum Modal {
-    /// Editing a description or target.
+    /// Editing a description or target, or adding a note about a project.
     Input(Input),
     /// Asking how an editing session went.
     Review(Review),
@@ -93,6 +115,8 @@ pub(crate) struct App {
     pub project: Option<ProjectView>,
     /// Whether projects show their pieces as cards instead of a table.
     pub cards: bool,
+    /// Whether a workspace shows its projects as cards instead of rows.
+    pub project_cards: bool,
     pub modal: Option<Modal>,
     pub screen: Option<Screen>,
     /// Something that needs the terminal, for the run loop to do.
@@ -107,6 +131,7 @@ impl App {
             workspace: None,
             project: None,
             cards: settings::get().view.unwrap_or_default() == View::Cards,
+            project_cards: settings::get().projects_view.unwrap_or_default() == ProjectsView::Cards,
             modal: None,
             screen: None,
             action: None,
@@ -197,7 +222,24 @@ impl App {
         let Some(ws) = self.workspace.as_mut() else {
             return;
         };
+        // In the grid, left and right move between cards, so only enter opens one.
+        if self.project_cards {
+            match key.code {
+                KeyCode::Left | KeyCode::Char('h') => return ws.step(-1),
+                KeyCode::Right | KeyCode::Char('l') => return ws.step(1),
+                KeyCode::Up | KeyCode::Char('k') => return ws.step_band(-1),
+                KeyCode::Down | KeyCode::Char('j') => return ws.step_band(1),
+                _ => {}
+            }
+        }
         match key.code {
+            KeyCode::Char('v') => self.project_cards = !self.project_cards,
+            KeyCode::Char('s') => self.set_project_status(None),
+            KeyCode::Char(c @ '1'..='9') => {
+                self.set_project_status(Some((c as u8 - b'1') as usize));
+            }
+            KeyCode::Char('d') => self.ask_about_project(Asking::ProjectDescription),
+            KeyCode::Char('o') => self.ask_about_project(Asking::ProjectNote),
             KeyCode::Char('q') | KeyCode::Esc => self.quit = true,
             KeyCode::Down | KeyCode::Char('j') => ws.step(1),
             KeyCode::Up | KeyCode::Char('k') => ws.step(-1),
@@ -347,11 +389,7 @@ impl App {
             MetaKey::Target => piece.target.map(|t| t.to_string()).unwrap_or_default(),
             MetaKey::Status => piece.status.clone(),
         };
-        self.modal = Some(Modal::Input(Input {
-            key,
-            piece: i,
-            field: Field::new(text),
-        }));
+        self.modal = Some(Modal::Input(Input::new(Asking::Piece(i, key), text)));
     }
 
     fn handle_input_key(&mut self, key: KeyEvent) {
@@ -364,7 +402,12 @@ impl App {
                 let Some(Modal::Input(input)) = self.modal.take() else {
                     return;
                 };
-                self.set(input.piece, input.key, input.field.text());
+                let text = input.field.text();
+                match input.asking {
+                    Asking::Piece(piece, key) => self.set(piece, key, text),
+                    Asking::ProjectDescription => self.set_project(MetaKey::Description, text),
+                    Asking::ProjectNote => self.add_project_note(text),
+                }
             }
             _ => input.field.handle_key(key),
         }
@@ -396,6 +439,8 @@ impl WorkspaceView {
             report,
             rows,
             state: TableState::default(),
+            columns: 1,
+            top_band: 0,
         };
         ws.select_first();
         ws
@@ -445,11 +490,45 @@ impl WorkspaceView {
         }
     }
 
-    fn selected_root(&self) -> Option<PathBuf> {
+    /// Moves to the nearest strip of cards in `dir`, staying in the same column if it can.
+    fn step_band(&mut self, dir: isize) {
+        let cards: Vec<Vec<usize>> = projects::bands(self, self.columns)
+            .into_iter()
+            .filter_map(|band| match band {
+                projects::Band::Cards(rows) => Some(rows),
+                projects::Band::Folder(_) => None,
+            })
+            .collect();
+        let selected = self.state.selected();
+        let find = |(at, rows): (usize, &Vec<usize>)| {
+            let slot = rows.iter().position(|r| Some(*r) == selected)?;
+            Some((at, slot))
+        };
+        if let Some((at, slot)) = cards.iter().enumerate().find_map(find)
+            && let Some(rows) = at.checked_add_signed(dir).and_then(|at| cards.get(at))
+        {
+            self.state.select(Some(rows[slot.min(rows.len() - 1)]));
+        }
+    }
+
+    fn selected_index(&self) -> Option<usize> {
         match self.rows.get(self.state.selected()?)? {
-            TreeRow::Project { index, .. } => Some(self.report.projects[*index].root.clone()),
+            TreeRow::Project { index, .. } => Some(*index),
             TreeRow::Folder { .. } => None,
         }
+    }
+
+    pub(super) fn selected(&self) -> Option<&ProjectSummary> {
+        self.report.projects.get(self.selected_index()?)
+    }
+
+    pub(super) fn selected_mut(&mut self) -> Option<&mut ProjectSummary> {
+        let index = self.selected_index()?;
+        self.report.projects.get_mut(index)
+    }
+
+    fn selected_root(&self) -> Option<PathBuf> {
+        self.selected().map(|p| p.root.clone())
     }
 }
 

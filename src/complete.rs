@@ -135,6 +135,9 @@ fn pieces(which: Which) -> Vec<CompletionCandidate> {
 }
 
 fn statuses() -> Vec<CompletionCandidate> {
+    if std::env::args_os().any(|a| a == "--project") {
+        return candidates(Statuses::of_projects().iter());
+    }
     let statuses = manifest().map_or_else(Statuses::default, |m| m.statuses);
     candidates(statuses.iter())
 }

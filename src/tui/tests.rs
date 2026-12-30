@@ -566,3 +566,188 @@ fn the_panel_shows_the_newest_note_and_the_older_ones_when_asked() {
     press(&mut app, KeyCode::Enter);
     assert!(!screen(&mut app, 100, 30).contains("the quay"));
 }
+
+/// Gives the novel a status, a description and dated notes, one of them about a piece.
+fn describe_novel(f: &Fixture) {
+    let manifest = f.read("_book.toml").replace(
+        "target = 90000",
+        "target = 90000\nstatus = \"hold\"\ndescription = \"Mara goes home to sell the house.\"",
+    );
+    fs::write(f.novel().join("_book.toml"), manifest).unwrap();
+    let notes = f.read("_notes.adoc")
+        + "\n== Next time\n\n* [2019-12-20] an old plan\n* [2019-12-28] Part two is drafted. Next \
+           is the flood, but the letters need dates first or the timeline will not hold up at \
+           all by the end of it.\n* 01-arrival.adoc: [2019-12-29] the tide\n";
+    fs::write(f.novel().join("_notes.adoc"), notes).unwrap();
+}
+
+#[test]
+fn the_workspace_shows_each_projects_status_description_and_newest_note() {
+    let f = Fixture::new();
+    describe_novel(&f);
+    let mut app = f.workspace();
+    press(&mut app, KeyCode::End);
+    let rows = screen(&mut app, 92, 40);
+    for part in [
+        "prose/",
+        "▌ The Salt Year  [hold]  novel",
+        "▌ Mara goes home to sell the house.",
+        "▌ 2019-12-28  Part two is drafted.",
+        // Wrapped, not cut off.
+        "by the end of it.",
+        "[active]",
+    ] {
+        assert!(rows.contains(part), "{part}: {rows}");
+    }
+    assert!(
+        !rows.contains("an old plan") && !rows.contains("the tide"),
+        "{rows}"
+    );
+
+    keys(&mut app, "v");
+    let cards = screen(&mut app, 92, 40);
+    for part in [
+        "╔ The Salt Year [hold] ═",
+        "Mara goes home",
+        "2019-12-28  Part two",
+    ] {
+        assert!(cards.contains(part), "{part}: {cards}");
+    }
+    // The settings are separate.
+    press(&mut app, KeyCode::Enter);
+    assert!(app.cards);
+    assert!(screen(&mut app, 92, 40).contains("Arrival"));
+}
+
+#[test]
+fn a_project_is_changed_from_the_workspace_in_the_same_dialog() {
+    let f = Fixture::new();
+    let mut app = f.workspace();
+    press(&mut app, KeyCode::End);
+    keys(&mut app, "s");
+    assert!(f.read("_book.toml").contains("status = \"hold\""));
+    keys(&mut app, "3");
+    assert!(f.read("_book.toml").contains("status = \"review\""));
+    assert!(screen(&mut app, 92, 40).contains("The Salt Year  [review]"));
+
+    keys(&mut app, "d");
+    assert!(screen(&mut app, 92, 40).contains("┌ The Salt Year: description "));
+    keys(&mut app, "A house by the sea.");
+    press(&mut app, KeyCode::Enter);
+    keys(&mut app, "o");
+    assert!(screen(&mut app, 92, 40).contains("┌ The Salt Year: new note "));
+    keys(&mut app, "Send it to Sam");
+    press(&mut app, KeyCode::Enter);
+    let shown = screen(&mut app, 92, 40);
+    for part in [
+        "A house by the sea.",
+        "Send it to Sam",
+        "The Salt Year: note added.",
+    ] {
+        assert!(shown.contains(part), "{part}: {shown}");
+    }
+    let today = crate::history::today();
+    let entry = format!("* [{today}] Send it to Sam\n");
+    assert!(f.read("_notes.adoc").contains(&entry));
+    assert!(
+        f.read("_book.toml")
+            .contains("# The novel. Comments here must survive")
+    );
+
+    // Skipped or empty, a note writes nothing.
+    let before = f.read("_notes.adoc");
+    keys(&mut app, "ono");
+    press(&mut app, KeyCode::Esc);
+    keys(&mut app, "o");
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(f.read("_notes.adoc"), before);
+
+    // It's with the other notes in the project too.
+    press(&mut app, KeyCode::Enter);
+    keys(&mut app, "n");
+    assert!(screen(&mut app, 92, 40).contains("Send it to Sam"));
+}
+
+#[test]
+fn a_project_open_in_an_editor_is_left_alone() {
+    let f = Fixture::new();
+    let mut app = f.workspace();
+    press(&mut app, KeyCode::End);
+    let before = f.read("_book.toml");
+    fs::write(f.novel().join("._book.toml.swp"), "").unwrap();
+    keys(&mut app, "s");
+    assert_eq!(f.read("_book.toml"), before);
+    assert!(app.message.as_ref().is_some_and(|m| m.warn));
+    assert!(screen(&mut app, 92, 40).contains("The Salt Year  [active]"));
+}
+
+#[test]
+fn a_broken_project_says_so_and_cannot_be_changed() {
+    let f = Fixture::new();
+    fs::write(f.novel().join("_book.toml"), "pieces = 3\n").unwrap();
+    let mut app = f.workspace();
+    press(&mut app, KeyCode::End);
+    for key in ["s", "d", "o"] {
+        keys(&mut app, key);
+        assert!(app.modal.is_none());
+        assert!(app.message.as_ref().is_some_and(|m| m.warn), "{key}");
+    }
+    assert_eq!(f.read("_book.toml"), "pieces = 3\n");
+    keys(&mut app, "k");
+    assert!(screen(&mut app, 92, 40).contains("error:"));
+    keys(&mut app, "v");
+    assert!(screen(&mut app, 92, 40).contains("error:"));
+}
+
+#[test]
+fn project_cards_move_by_strip_and_scroll() {
+    let f = Fixture::new();
+    for name in ["a", "b", "c"] {
+        copy_dir(&f.novel(), &f.tmp.path().join("prose").join(name));
+    }
+    let mut app = f.workspace();
+    keys(&mut app, "v");
+    let selected = |app: &App| {
+        let root = app
+            .workspace
+            .as_ref()
+            .unwrap()
+            .selected()
+            .unwrap()
+            .root
+            .clone();
+        root.file_name().unwrap().to_string_lossy().into_owned()
+    };
+    // Two across: small-hours alone, then a b, c messy, and the-salt-year.
+    let shown = screen(&mut app, 92, 20);
+    assert!(
+        shown.contains("poetry/") && shown.contains("╔ Small Hours"),
+        "{shown}"
+    );
+    keys(&mut app, "j");
+    assert_eq!(selected(&app), "a");
+    keys(&mut app, "lj");
+    assert_eq!(selected(&app), "messy");
+    let shown = screen(&mut app, 92, 20);
+    assert!(shown.contains("╔ "), "{shown}");
+    keys(&mut app, "j");
+    assert_eq!(selected(&app), "the-salt-year");
+    keys(&mut app, "jh");
+    assert_eq!(selected(&app), "messy");
+    keys(&mut app, "gk");
+    assert_eq!(selected(&app), "small-hours");
+    assert!(screen(&mut app, 92, 20).contains("poetry/"));
+}
+
+#[test]
+fn any_size_of_terminal_can_show_the_workspace() {
+    let f = Fixture::new();
+    describe_novel(&f);
+    for layout in ["", "v", "d", "o", "vG", "G"] {
+        let mut app = f.workspace();
+        keys(&mut app, layout);
+        for (width, height) in [(1, 1), (10, 3), (31, 8), (60, 12), (300, 100)] {
+            screen(&mut app, width, height);
+        }
+    }
+}

@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use serde::{Serialize, Serializer};
 
 use crate::history::{self, History};
+use crate::notes::Note;
 use crate::progress;
 use crate::project::{Project, Rollup};
 use crate::workspace;
@@ -18,6 +19,17 @@ pub struct ProjectSummary {
     pub title: String,
     #[serde(rename = "type")]
     pub kind: Option<String>,
+    /// The project's own status. `None` when the project could not be loaded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+    /// The status as written, when it isn't one a project can have.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unknown_status: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// The newest note about the project as a whole.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<Note>,
     pub target: Option<u64>,
     /// The project's statuses, in order. JSON readers needn't keep the order of the maps' keys.
     /// Empty when the project could not be loaded.
@@ -46,12 +58,26 @@ impl ProjectSummary {
             path,
             title: project.title.clone(),
             kind: project.kind.clone(),
+            status: Some(project.status.clone()),
+            unknown_status: project.unknown_status.clone(),
+            description: project.description.clone(),
+            note: project.notes.last().cloned(),
             target: project.target,
             statuses: project.manifest.statuses.iter().map(String::from).collect(),
             rollup: project.rollup(),
             words_this_week: words_this_week(project),
             error: None,
             root: project.root.clone(),
+        }
+    }
+}
+
+impl ProjectSummary {
+    /// The project's status as it's shown, with a `?` if it isn't one it can have.
+    pub fn shown_status(&self) -> String {
+        match &self.unknown_status {
+            Some(raw) => format!("{raw}?"),
+            None => self.status.clone().unwrap_or_default(),
         }
     }
 }
@@ -87,6 +113,10 @@ pub fn workspace_report(root: &Path) -> WorkspaceReport {
                         .unwrap_or_default(),
                     path: rel,
                     kind: None,
+                    status: None,
+                    unknown_status: None,
+                    description: None,
+                    note: None,
                     target: None,
                     statuses: vec![],
                     rollup: Rollup::default(),
@@ -261,6 +291,10 @@ mod tests {
             path: path.into(),
             title: path.into(),
             kind: None,
+            status: None,
+            unknown_status: None,
+            description: None,
+            note: None,
             target: None,
             statuses: vec![],
             rollup: Rollup::default(),

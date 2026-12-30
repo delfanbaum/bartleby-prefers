@@ -77,6 +77,10 @@ impl Part {
 pub struct Manifest {
     /// Project type (`type = "novel"`).
     pub kind: Option<String>,
+    /// The project's own status (`status = "hold"`), as written.
+    pub status: Option<String>,
+    /// What the project is, in a line or so (`description`).
+    pub description: Option<String>,
     /// Source format (`format = "asciidoc"`). Defaults to AsciiDoc.
     pub format: Option<String>,
     /// The statuses a piece can have (`statuses`), or the default three.
@@ -403,6 +407,11 @@ impl Manifest {
             names,
             own_statuses: doc.contains_key("statuses"),
             kind: get_str(doc.get("type"), "type")?,
+            status: get_str(doc.get("status"), "status")?.filter(|s| !s.trim().is_empty()),
+            // Shown as one paragraph, however it's laid out in the file.
+            description: get_str(doc.get("description"), "description")?
+                .map(|d| d.split_whitespace().collect::<Vec<_>>().join(" "))
+                .filter(|d| !d.is_empty()),
             format: get_str(doc.get("format"), "format")?,
             statuses,
             deadline,
@@ -536,6 +545,25 @@ pub fn with_excluded(text: &str, file: &str, excluded: bool) -> Result<String, S
                 }
                 None => arr.push(file),
             }
+        }
+    }
+    Ok(doc.to_string())
+}
+
+/// Returns the manifest text with the top-level `key` set to `new`. Comments and layout are kept.
+pub fn with_value(text: &str, key: &str, new: impl Into<Value>) -> Result<String, String> {
+    let mut doc: DocumentMut = text
+        .parse()
+        .map_err(|e: toml_edit::TomlError| e.message().to_string())?;
+    let mut new = new.into();
+    match doc.get_mut(key) {
+        None => doc[key] = value(new),
+        Some(item) => {
+            let old = item
+                .as_value_mut()
+                .ok_or_else(|| format!("`{key}` must not be a table"))?;
+            *new.decor_mut() = old.decor().clone();
+            *old = new;
         }
     }
     Ok(doc.to_string())
@@ -973,6 +1001,28 @@ doctype = "book"
         );
         let m = Manifest::parse(&out, "x").unwrap();
         assert!(m.is_excluded("01-arrival.adoc") && m.is_excluded("03-cut-dream.adoc"));
+    }
+
+    #[test]
+    fn setting_a_value_keeps_everything_else() {
+        let src = "# Mine.\ntype = \"novel\"\n# Now:\nstatus = \"hold\"  # for a bit\n\n[front]\ntitle = \"T\"\n";
+        let out = with_value(src, "status", "done").unwrap();
+        assert_eq!(out, src.replace("hold", "done"));
+        let out = with_value(&out, "description", "A \"quoted\" line.").unwrap();
+        let m = Manifest::parse(&out, "x").unwrap();
+        assert_eq!(m.status.as_deref(), Some("done"));
+        assert_eq!(m.description.as_deref(), Some("A \"quoted\" line."));
+        assert_eq!(m.title.as_deref(), Some("T"));
+        let out = with_value(&out, "description", "").unwrap();
+        assert_eq!(Manifest::parse(&out, "x").unwrap().description, None);
+    }
+
+    #[test]
+    fn a_description_can_span_lines_in_the_file() {
+        let src = "description = \"\"\"\nOne\ntwo.\n\"\"\"\n";
+        let m = Manifest::parse(src, "x").unwrap();
+        assert_eq!(m.description.as_deref(), Some("One two."));
+        assert!(Manifest::parse("status = 1\n", "x").is_err());
     }
 
     #[test]

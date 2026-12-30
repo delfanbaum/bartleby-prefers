@@ -205,11 +205,18 @@ pub enum Command {
         json: bool,
     },
     /// Leave yourself a note on where to pick a piece up, or read the notes it has
+    ///
+    /// With --project, the note is about the project as a whole, and the newest shows in the
+    /// workspace overview.
     Note {
         /// The piece: its manifest entry, a path to it, or its file name
-        piece: String,
+        #[arg(required_unless_present = "project")]
+        piece: Option<String>,
         /// The note to add (default: show the notes, oldest first)
         text: Vec<String>,
+        /// Note something about the project instead of a piece
+        #[arg(long)]
+        project: bool,
         /// Print the notes as machine-readable JSON
         #[arg(long, conflicts_with = "text")]
         json: bool,
@@ -336,11 +343,16 @@ pub enum Command {
         #[arg(short, long)]
         all: bool,
     },
-    /// Set a piece's status, description or target
+    /// Set a piece's status, description or target, or the project's own
     Set {
         /// The piece: its manifest entry, a path to it, or its file name
-        piece: String,
-        /// One of the project's statuses (by default drafting, revision or done)
+        #[arg(required_unless_present = "project")]
+        piece: Option<String>,
+        /// Set the project's own instead, in its manifest
+        #[arg(long, conflicts_with_all = ["piece", "scaffold", "stdin"])]
+        project: bool,
+        /// One of the project's statuses (by default drafting, revision or done). The project's
+        /// own is active, hold, review or done
         #[arg(short, long)]
         status: Option<String>,
         /// One-line description
@@ -485,9 +497,21 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
                 }
             }
         }
-        Command::Note { piece, text, json } => {
+        Command::Note {
+            piece,
+            text,
+            project: whole,
+            json,
+        } => {
             let mut project = load(&project_root(&location)?)?;
-            note(&mut out, &mut project, &start, piece, text, *json)
+            match piece {
+                Some(piece) if !whole => note(&mut out, &mut project, &start, piece, text, *json),
+                // With no piece to name, the first word is part of the note.
+                _ => {
+                    let words: Vec<&str> = piece.iter().chain(text).map(String::as_str).collect();
+                    project_note(&mut out, &mut project, &words.join(" "), *json)
+                }
+            }
         }
         Command::Add {
             files,
@@ -636,6 +660,7 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
         }
         Command::Set {
             piece,
+            project: _,
             status,
             description,
             target,
@@ -647,6 +672,10 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
             if changes.is_empty() && !scaffold {
                 bail!("nothing to set: pass --status, --description, --target or --scaffold");
             }
+            let Some(piece) = piece else {
+                let outcome = edit::set_project_meta(&mut project, &changes)?;
+                return report_set(&mut out, &outcome, &changes);
+            };
             let index = project
                 .find_piece(piece, &start)
                 .map_err(anyhow::Error::msg)?;
@@ -705,6 +734,11 @@ fn show_config(out: &mut impl Write, location: &Location, create: bool) -> Resul
         "view",
         global.view.unwrap_or_default().name().into(),
         source(global.view.is_some()),
+    );
+    row(
+        "projects_view",
+        global.projects_view.unwrap_or_default().name().into(),
+        source(global.projects_view.is_some()),
     );
     row(
         "format",
@@ -1266,6 +1300,7 @@ fn workspace_status(out: &mut impl Write, root: &Path, json: bool) -> Result<()>
                 match &p.error {
                     Some(e) => cells.push(format!("error: {e}")),
                     None => {
+                        cells.push(p.shown_status());
                         cells.push(p.kind.clone().unwrap_or_else(|| "-".into()));
                         cells.extend(rollup_cells(&p.rollup, p.target));
                         if let Some(n) = p.words_this_week.filter(|n| *n != 0) {
@@ -1286,7 +1321,13 @@ fn project_status(out: &mut impl Write, project: &Project, json: bool) -> Result
         return print_json(out, &summary);
     }
     let r = &summary.rollup;
-    writeln!(out, "{}", project.title)?;
+    writeln!(out, "{} [{}]", project.title, summary.shown_status())?;
+    if let Some(description) = &project.description {
+        writeln!(out, "{description}")?;
+    }
+    if let Some(note) = &summary.note {
+        writeln!(out, "note:    {note}")?;
+    }
     if let Some(kind) = &project.kind {
         writeln!(out, "type:    {kind}")?;
     }
@@ -1931,13 +1972,35 @@ fn note(
             },
         );
     }
-    if piece.notes.is_empty() {
-        writeln!(out, "No notes in {}.", piece.file)?;
+    print_notes(out, &piece.file, &piece.notes)
+}
+
+fn print_notes(out: &mut impl Write, file: &str, notes: &[Note]) -> Result<()> {
+    if notes.is_empty() {
+        writeln!(out, "No notes in {file}.")?;
     }
-    for note in &piece.notes {
+    for note in notes {
         writeln!(out, "- {note}")?;
     }
     Ok(())
+}
+
+/// Adds a note about the project as a whole, or shows them all if `text` is empty.
+fn project_note(out: &mut impl Write, project: &mut Project, text: &str, json: bool) -> Result<()> {
+    let file = project.manifest.notes_file().to_string();
+    if text.is_empty() {
+        let notes = &project.notes;
+        return if json {
+            print_report(out, project, &NoteReport { file: &file, notes })
+        } else {
+            print_notes(out, &file, notes)
+        };
+    }
+    if json {
+        bail!("--json is for showing the notes, not adding one");
+    }
+    let outcome = edit::add_project_note(project, text)?;
+    report_notes_write(out, &outcome, "Added a note about the project to")
 }
 
 fn exclude(
@@ -2001,25 +2064,34 @@ fn set(
     changes: &[(MetaKey, &str)],
     scaffold: bool,
 ) -> Result<()> {
+    let outcome = edit::set_meta_scaffolded(project, index, scaffold, changes)?;
+    report_set(out, &outcome, changes)
+}
+
+/// Says what became of setting `changes`, which are empty when only scaffolding.
+fn report_set(
+    out: &mut impl Write,
+    outcome: &WriteOutcome,
+    changes: &[(MetaKey, &str)],
+) -> Result<()> {
     let what = changes
         .iter()
         .map(|(k, _)| k.name())
         .collect::<Vec<_>>()
         .join(", ");
-    let outcome = edit::set_meta_scaffolded(project, index, scaffold, changes)?;
     if matches!(outcome, WriteOutcome::SideFile { .. }) {
-        // Not an error, but scripts should know the piece itself didn't change.
-        warn_line!("{}", edit::describe(&outcome, &what));
+        // Not an error, but scripts should know the file itself didn't change.
+        warn_line!("{}", edit::describe(outcome, &what));
         std::process::exit(3);
     }
-    let message = match &outcome {
+    let message = match outcome {
         WriteOutcome::Written(p) if what.is_empty() => {
             format!("Added the missing metadata entries to {}", p.display())
         }
         WriteOutcome::Unchanged(p) if what.is_empty() => {
             format!("{} already has every metadata entry", p.display())
         }
-        _ => edit::describe(&outcome, &what),
+        _ => edit::describe(outcome, &what),
     };
     writeln!(out, "{message}")?;
     Ok(())

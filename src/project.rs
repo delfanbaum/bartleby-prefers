@@ -123,7 +123,17 @@ pub struct Project {
     pub title: String,
     #[serde(rename = "type")]
     pub kind: Option<String>,
+    /// The project's own status, one of `PROJECT_STATUSES`. The first, unless it says.
+    pub status: String,
+    /// The status as written, when it isn't one of them (it then counts as the first).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unknown_status: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     pub target: Option<u64>,
+    /// The dated notes about the project as a whole, oldest first.
+    #[serde(skip)]
+    pub notes: Vec<Note>,
     /// The front matter, the pieces proper, then the back matter.
     pub pieces: Vec<Piece>,
     #[serde(skip)]
@@ -204,7 +214,14 @@ impl Project {
             })
             .collect();
         let title = manifest.title.clone().unwrap_or_else(|| folder_name(root));
+        let statuses = Statuses::of_projects();
+        let written = manifest.status.as_deref();
+        let status = written.and_then(|s| statuses.parse(s));
         let mut project = Project {
+            status: status.unwrap_or(statuses.first()).to_string(),
+            unknown_status: written.filter(|_| status.is_none()).map(str::to_string),
+            description: manifest.description.clone(),
+            notes: Vec::new(),
             root: root.to_path_buf(),
             title,
             kind: manifest.kind.clone(),
@@ -213,7 +230,7 @@ impl Project {
             manifest,
         };
         let mut pieces = pieces;
-        notes::attach_next_notes(&project, &mut pieces);
+        project.notes = notes::attach_next_notes(&project, &mut pieces);
         attach_includes(&project, &mut pieces);
         project.pieces = pieces;
         Ok(project)

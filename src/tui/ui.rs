@@ -9,13 +9,13 @@ use super::edit_loop::Review;
 use super::field::Field;
 use super::notes_view;
 use super::preview;
-use super::{App, Modal, ProjectView, Screen, WorkspaceView};
+use super::projects;
+use super::{App, Asking, Modal, ProjectView, Screen, WorkspaceView};
 use crate::format::MetaKey;
 use crate::history::{self, History};
-use crate::manifest::manifest_names;
 use crate::progress::{self, Progress};
 use crate::project::{Piece, Rollup};
-use crate::report::{self, TreeRow};
+use crate::report;
 use crate::status::Statuses;
 
 pub(super) fn draw(frame: &mut Frame, app: &mut App) {
@@ -38,12 +38,22 @@ fn draw_modal(frame: &mut Frame, app: &mut App) {
             }
         }
         Some(Modal::Input(input)) => {
-            let (label, rows) = match input.key {
-                MetaKey::Description => ("description", 3),
-                MetaKey::Target => ("target (words)", 1),
-                MetaKey::Status => ("status", 1),
+            let (label, rows) = match input.asking {
+                Asking::Piece(_, MetaKey::Description) | Asking::ProjectDescription => {
+                    ("description", 3)
+                }
+                Asking::Piece(_, MetaKey::Target) => ("target (words)", 1),
+                Asking::Piece(_, MetaKey::Status) => ("status", 1),
+                Asking::ProjectNote => ("new note", 3),
             };
-            let title = piece(input.piece).map_or("", |p| &p.title);
+            let title = match input.asking {
+                Asking::Piece(i, _) => piece(i).map(|p| &p.title),
+                _ => {
+                    let ws = app.workspace.as_ref();
+                    ws.and_then(|ws| ws.selected()).map(|p| &p.title)
+                }
+            };
+            let title = title.map_or("", String::as_str);
             let title = format!("{title}: {label}");
             let hint = "enter save · esc cancel · ctrl-u clear";
             draw_prompt(frame, &title, &mut input.field, rows, hint);
@@ -121,7 +131,7 @@ fn draw_views(frame: &mut Frame, app: &mut App) {
         draw_piece_detail(frame, detail, pv);
     } else if let Some(ws) = app.workspace.as_mut() {
         draw_workspace_header(frame, header, ws);
-        draw_workspace(frame, body, ws);
+        projects::draw(frame, body, ws, app.project_cards);
         draw_workspace_detail(frame, detail, ws);
     }
     draw_footer(frame, footer, app);
@@ -306,7 +316,7 @@ pub(super) fn status_style(index: usize, count: usize) -> Style {
 }
 
 /// `drafting 2  revision 1  done 0`, each in its color. `zeros` keeps the empty ones.
-fn tally_spans(r: &Rollup, zeros: bool) -> Vec<Span<'static>> {
+pub(super) fn tally_spans(r: &Rollup, zeros: bool) -> Vec<Span<'static>> {
     let count = r.by_status.iter().count();
     r.by_status
         .iter()
@@ -356,106 +366,9 @@ fn draw_workspace_header(frame: &mut Frame, area: Rect, ws: &WorkspaceView) {
     );
 }
 
-fn draw_workspace(frame: &mut Frame, area: Rect, ws: &mut WorkspaceView) {
-    if ws.rows.is_empty() {
-        frame.render_widget(
-            Paragraph::new(vec![
-                Line::from("No projects found here."),
-                Line::from(format!(
-                    "A project is a folder with a {} file.",
-                    manifest_names().join(" or ")
-                ))
-                .dim(),
-            ]),
-            area,
-        );
-        return;
-    }
-    let rows = ws.rows.iter().map(|row| match row {
-        TreeRow::Folder { name, depth } => Row::new(vec![Cell::from(
-            format!("{}{name}/", "  ".repeat(*depth)).bold(),
-        )]),
-        TreeRow::Project { index, name, depth } => {
-            let p = &ws.report.projects[*index];
-            let name = Cell::from(format!("{}{name}", "  ".repeat(*depth)));
-            if let Some(e) = &p.error {
-                return Row::new(vec![
-                    name,
-                    Cell::from(p.title.clone()),
-                    Cell::from(format!("error: {e}").red()),
-                ]);
-            }
-            let r = &p.rollup;
-            Row::new(vec![
-                name,
-                Cell::from(p.title.clone()),
-                Cell::from(p.kind.clone().unwrap_or_default()).dim(),
-                Cell::from(if r.excluded > 0 {
-                    format!("{} (+{})", r.pieces, r.excluded)
-                } else {
-                    r.pieces.to_string()
-                }),
-                Cell::from(Line::from(tally_spans(r, false))),
-                Cell::from(report::count_against(r.words, p.target)),
-                week_cell(p.words_this_week),
-            ])
-        }
-    });
-    // Each column is as wide as what's in it; the status breakdown takes what's left.
-    let widest = |texts: &mut dyn Iterator<Item = String>, min: usize, max: usize| {
-        let width = texts.map(|t| Line::from(t).width()).max().unwrap_or(0);
-        Constraint::Length(width.clamp(min, max) as u16)
-    };
-    let projects = &ws.report.projects;
-    let mut names = ws.rows.iter().map(|row| match row {
-        TreeRow::Folder { name, depth } | TreeRow::Project { name, depth, .. } => {
-            format!("{}{name}/", "  ".repeat(*depth))
-        }
-    });
-    let table = Table::new(
-        rows,
-        [
-            widest(&mut names, 7, 28),
-            widest(&mut projects.iter().map(|p| p.title.clone()), 5, 28),
-            widest(&mut projects.iter().filter_map(|p| p.kind.clone()), 4, 16),
-            Constraint::Length(6),
-            Constraint::Fill(1),
-            widest(
-                &mut projects
-                    .iter()
-                    .map(|p| report::count_against(p.rollup.words, p.target)),
-                5,
-                24,
-            ),
-            Constraint::Length(7),
-        ],
-    )
-    .header(
-        Row::new([
-            Cell::from("project"),
-            Cell::from("title"),
-            Cell::from("type"),
-            Cell::from("pieces"),
-            Cell::from("status"),
-            Cell::from("words"),
-            Cell::from(Line::from("week").right_aligned()),
-        ])
-        .style(Style::new().dim()),
-    )
-    .row_highlight_style(selected_style())
-    .column_spacing(2);
-    frame.render_stateful_widget(table, area, &mut ws.state);
-}
-
 fn draw_workspace_detail(frame: &mut Frame, area: Rect, ws: &WorkspaceView) {
     let line = ws
-        .state
         .selected()
-        .and_then(|r| ws.rows.get(r))
-        .and_then(|row| match row {
-            TreeRow::Project { index, .. } => Some(&ws.report.projects[*index]),
-            TreeRow::Folder { .. } => None,
-        })
         .map(|p| {
             let mut spans = vec![Span::raw(p.root.display().to_string()).dim()];
             if p.rollup.uncounted > 0 {
@@ -641,8 +554,10 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
         "v table · p preview · n notes · e edit · a add · x exclude · s status · d description · t target · ? more · q quit"
     } else if app.project.is_some() {
         "v cards · p preview · n notes · e edit · a add · x exclude · s status · d description · t target · ? more · q quit"
+    } else if app.project_cards {
+        "v rows · enter open · s status · o note · d description · r reload · q quit"
     } else {
-        "j/k move · enter open · r reload · q quit"
+        "v cards · enter open · s status · o note · d description · r reload · q quit"
     };
     frame.render_widget(Paragraph::new(Span::raw(help).dim()), area);
 }

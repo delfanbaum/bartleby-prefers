@@ -18,7 +18,7 @@ use crate::progress::as_optional_text;
 use crate::project::{Piece, Project, relative};
 use crate::write::{WriteOutcome, update_file};
 
-/// A "next time" note about a piece.
+/// A "next time" note, about a piece or the whole project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Note {
     /// The day it was written, unless it was written by hand without one.
@@ -51,7 +51,7 @@ impl Note {
     }
 }
 
-/// As it is written in the notes file, after the piece's name.
+/// As it is written in the notes file, after the piece's name if it's about one.
 impl fmt::Display for Note {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         if let Some(date) = self.date {
@@ -148,14 +148,17 @@ pub fn retarget_todos(project: &Project, text: &str, old: &str, new: &str) -> St
 }
 
 /// Adds to each piece the notes file's next time entries about it. They are newer than any
-/// comments in the piece, so the last of them is the piece's current note.
-pub(crate) fn attach_next_notes(project: &Project, pieces: &mut [Piece]) {
+/// comments in the piece, so the last of them is the piece's current note. Returns the entries
+/// that name no piece, which are about the project as a whole.
+pub(crate) fn attach_next_notes(project: &Project, pieces: &mut [Piece]) -> Vec<Note> {
+    let mut whole = Vec::new();
     // A notes file that can't be read is for `check` to report.
     let Ok(text) = read_notes_file(project) else {
-        return;
+        return whole;
     };
     for entry in project.format().project_notes(&text).next {
         let (Some(file), note) = split_piece(project, &entry.text) else {
+            whole.extend(Some(Note::parse(&entry.text)).filter(|n| !n.text.is_empty()));
             continue;
         };
         let note = Note::parse(&note);
@@ -164,6 +167,7 @@ pub(crate) fn attach_next_notes(project: &Project, pieces: &mut [Piece]) {
             piece.notes.push(note);
         }
     }
+    whole
 }
 
 fn read_notes_file(project: &Project) -> Result<String> {
@@ -281,17 +285,26 @@ pub fn add_note(project: &Project, note: &str) -> Result<WriteOutcome> {
     change(project, |src| project.format().add_project_note(src, note))
 }
 
-/// Adds a "next time" note about `piece`, a manifest entry, with today's date.
-pub fn add_next_note(project: &Project, piece: &str, note: &str) -> Result<WriteOutcome> {
+/// Adds a "next time" note with today's date, about `piece` (a manifest entry) or else the
+/// project. Line breaks in `note` become spaces.
+pub fn add_next_note(project: &Project, piece: Option<&str>, note: &str) -> Result<WriteOutcome> {
     let note = Note {
         date: Some(history::today()),
-        text: note.to_string(),
+        text: note
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .collect::<Vec<_>>()
+            .join(" "),
     };
-    change(project, |src| {
-        project
-            .format()
-            .add_next_note(src, &format!("{piece}: {note}"))
-    })
+    if note.text.is_empty() {
+        bail!("the note is empty");
+    }
+    let entry = match piece {
+        Some(piece) => format!("{piece}: {note}"),
+        None => note.to_string(),
+    };
+    change(project, |src| project.format().add_next_note(src, &entry))
 }
 
 /// Adds an open to-do, about `piece` (a manifest entry) if given.

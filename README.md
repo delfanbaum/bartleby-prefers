@@ -182,6 +182,8 @@ bart edit <piece>    # open it in your editor, then count and note (or `bart e`)
 bart set <piece> --status revision --description "Mara finds the letters." --target 4000
 bart note <piece> "the letters need a date"   # leave off where you can pick up again
 bart note <piece>    # read its notes
+bart set --project --status hold --description "Mara goes home."   # the project's own
+bart note --project "with Sam for a read"     # a dated note about the whole project
 bart notes           # project notes and to-dos; `bart notes "..."` adds a note
 bart todo            # open to-dos
 bart todo add "check the dates" --piece <piece>
@@ -207,6 +209,12 @@ take `--json`, which gives the project's full path as `root`. Files are relative
 ## The TUI
 
 In the TUI, `j`/`k` move, `enter` opens a project and `esc` goes back.
+
+The workspace view shows each project's [status, description and newest note](#what-a-projects-up-to),
+with its counts, as rows or as cards. `v` switches between them, and `projects_view = "cards"` in
+your config starts with the cards. For the selected project, `s` cycles its status (number keys set
+it directly), `d` edits the description and `o` adds a dated note.
+
 The project view is a grid of cards with each piece's description and newest note, or a table;
 `v` switches between them, and `view = "table"` in your config starts with the table. In cards,
 `h j k l` move around the grid. `?` lists the keys:
@@ -355,6 +363,22 @@ The list replaces the defaults, so include any of them you want to keep. Put it 
 
 Removing or renaming a status doesn't change any piece: `bart check` shows which ones to update.
 
+### What a project's up to
+
+A project can have a status and a description of its own, in the manifest above the first
+`[table]`:
+
+```toml
+status = "hold"         # active, hold, review or done
+description = "Mara goes home to sell the house."
+```
+
+A project with no status counts as active. This is separate from `statuses`, the list for its
+pieces. Notes about the project as a whole are dated, and go in the
+[notes file](#next-time-notes). The workspace view shows all three, with the newest note, and so
+does `bart status` in a project. Set them in the TUI's workspace view, or with
+`bart set --project` (which takes `--target` too) and `bart note --project "..."`.
+
 ## Working with pieces
 
 ### Adding pieces
@@ -490,6 +514,13 @@ piece and dated today. The last one for a piece is its current note: `bart list`
 does the TUI. `bart note <piece>` prints them all, oldest first. `bart` never removes a note, so
 prune them by hand when you like, or write your own, with or without a date. The piece itself is
 never changed. To mark an exact spot in a piece, write a `TODO:` comment there.
+
+An entry that names no piece is about the project as a whole. `bart note --project "..."` adds one,
+as does `o` in the TUI's workspace view, and `bart note --project` prints them:
+
+```asciidoc
+* [2026-12-28] Part two is drafted. Next is the flood.
+```
 
 (Older `bart-next:` comments at the end of a piece are still read, as older than any in the notes
 file.)
@@ -682,7 +713,8 @@ a project's, which is `bart init`), commented, to
 start from (the same as [config.example.toml](config.example.toml)), and `bart config` shows each
 setting and where it comes from.
 
-It sets your editor, the format new projects start in, the TUI's starting view (cards or table),
+It sets your editor, the format new projects start in, the TUI's starting views (cards or
+table for a project, rows or cards for a workspace),
 the author for new projects, the statuses, build defaults, the names a project file can have,
 the notes file, the sketches and reference folders and the to-do marker. The command line wins
 over a project's own file, which wins over this one. A project can't set the editor or the

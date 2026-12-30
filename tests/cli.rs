@@ -3015,3 +3015,90 @@ fn a_markdown_poem_is_counted_and_built_as_a_poem() {
         "{page}"
     );
 }
+
+#[test]
+fn a_project_has_its_own_status_description_and_notes() {
+    let f = Fixture::new();
+    let dir = f.novel();
+    let v = f.json(&dir, &["status"]);
+    assert_eq!(v["status"], "active");
+    assert!(v.get("note").is_none() && v.get("description").is_none());
+
+    f.bart(&dir)
+        .args(["set", "--project", "--status", "Hold"])
+        .args(["--description", "Mara goes home.", "--target", "80,000"])
+        .assert()
+        .success();
+    let manifest = fs::read_to_string(dir.join("_book.toml")).unwrap();
+    for line in [
+        "status = \"hold\"\n",
+        "description = \"Mara goes home.\"\n",
+        "target = 80000\n",
+        "# The novel. Comments here must survive any rewrite.\n",
+    ] {
+        assert!(manifest.contains(line), "{line}: {manifest}");
+    }
+    f.bart(&dir)
+        .args(["set", "--project", "--status", "drafting"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("active, hold, review or done"));
+
+    // With or without quotes.
+    f.bart(&dir)
+        .args(["note", "--project", "first one"])
+        .assert()
+        .success();
+    f.bart(&dir)
+        .args(["note", "--project", "send", "it", "to", "Sam"])
+        .assert()
+        .success();
+    f.bart(&dir)
+        .args(["note", "--project"])
+        .assert()
+        .success()
+        .stdout(
+            predicate::str::is_match(r"first one\n- \[\d{4}-\d\d-\d\d\] send it to Sam\n").unwrap(),
+        );
+    let v = f.json(&dir, &["note", "--project"]);
+    assert_eq!(v["notes"].as_array().unwrap().len(), 2);
+
+    let v = f.json(&f.root, &["status"]);
+    let novel = &v["projects"][2];
+    assert_eq!(novel["status"], "hold");
+    assert_eq!(novel["description"], "Mara goes home.");
+    assert_eq!(novel["note"]["text"], "send it to Sam");
+    f.bart(&dir)
+        .arg("status")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            "The Salt Year [hold]\nMara goes home.\n",
+        ))
+        .stdout(predicate::str::contains("send it to Sam"));
+
+    for args in [
+        &["set", "--status", "done"][..],
+        &["set", "--project"],
+        &["set", "--project", "01-arrival.adoc", "--status", "done"],
+        &["note"],
+    ] {
+        f.bart(&dir).args(args).assert().failure();
+    }
+}
+
+#[test]
+fn check_reports_a_status_a_project_cannot_have() {
+    let f = Fixture::new();
+    let path = f.novel().join("_book.toml");
+    let manifest = fs::read_to_string(&path).unwrap();
+    fs::write(&path, format!("status = \"paused\"\n{manifest}")).unwrap();
+    let (_, v) = check_json(&f, &f.novel(), &[]);
+    assert!(
+        finding_codes(&v)
+            .iter()
+            .any(|(code, _)| code == "unknown-status"),
+        "{v}"
+    );
+    assert_eq!(f.json(&f.novel(), &["status"])["unknown_status"], "paused");
+}

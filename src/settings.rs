@@ -35,6 +35,23 @@ impl View {
     }
 }
 
+/// How the TUI shows the projects of a workspace when it opens.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ProjectsView {
+    #[default]
+    Rows,
+    Cards,
+}
+
+impl ProjectsView {
+    pub fn name(self) -> &'static str {
+        match self {
+            ProjectsView::Rows => "rows",
+            ProjectsView::Cards => "cards",
+        }
+    }
+}
+
 /// The global config. A field of `None` means the file doesn't say.
 #[derive(Debug, Clone, Default)]
 pub struct Settings {
@@ -44,6 +61,7 @@ pub struct Settings {
     pub found: bool,
     pub editor: Option<String>,
     pub view: Option<View>,
+    pub projects_view: Option<ProjectsView>,
     pub author: Option<String>,
     /// The format new projects start in, by name.
     pub format: Option<String>,
@@ -229,6 +247,14 @@ pub fn parse(source: &str) -> Result<Settings> {
         Some("cards") => Some(View::Cards),
         Some(other) => return Err(anyhow!("`view` is table or cards, not `{other}`")),
     };
+    settings.projects_view = match text(root, "projects_view")?.as_deref() {
+        None => None,
+        Some("rows") => Some(ProjectsView::Rows),
+        Some("cards") => Some(ProjectsView::Cards),
+        Some(other) => {
+            return Err(anyhow!("`projects_view` is rows or cards, not `{other}`"));
+        }
+    };
     settings.statuses = names(root, "statuses")?
         .map(|list| Statuses::new(list).map_err(|m| anyhow!("`statuses` {m}")))
         .transpose()?;
@@ -260,6 +286,7 @@ pub fn parse(source: &str) -> Result<Settings> {
     let mut known = vec![
         "editor",
         "view",
+        "projects_view",
         "author",
         "format",
         "statuses",
@@ -310,12 +337,13 @@ mod tests {
     #[test]
     fn reads_each_setting_and_warns_about_typos() {
         let settings = parse(
-            "editor = \"emacs -nw\"\nview = \"cards\"\nauthor = \"A\"\nedtior = 1\n\
+            "editor = \"emacs -nw\"\nview = \"cards\"\nprojects_view = \"rows\"\nauthor = \"A\"\nedtior = 1\n\
              [build]\nformat = \"docx\"\n",
         )
         .unwrap();
         assert_eq!(settings.editor.as_deref(), Some("emacs -nw"));
         assert_eq!(settings.view, Some(View::Cards));
+        assert_eq!(settings.projects_view, Some(ProjectsView::Rows));
         assert_eq!(settings.build.format, Some(OutputFormat::Docx));
         assert_eq!(
             settings.warnings,
@@ -329,6 +357,7 @@ mod tests {
             "editor = 3",
             "editor = \"\"",
             "view = \"grid\"",
+            "projects_view = \"table\"",
             "statuses = []",
             "manifests = []",
             "manifests = [\"a/b.toml\"]",

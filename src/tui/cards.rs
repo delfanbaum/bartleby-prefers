@@ -15,10 +15,41 @@ use crate::status::Statuses;
 
 const WIDTH: u16 = 32;
 const HEIGHT: u16 = 11;
-const GAP: u16 = 2;
+pub(super) const GAP: u16 = 2;
+
+/// How many cards `width` wide fit across `area`: always at least one.
+pub(super) fn columns(area: Rect, width: u16) -> usize {
+    usize::from((area.width + GAP) / (width + GAP)).max(1)
+}
+
+/// The box of a card, with a double border if it's `selected`, and the area inside it.
+pub(super) fn card(
+    frame: &mut Frame,
+    area: Rect,
+    title: Vec<Span<'static>>,
+    border: Style,
+    selected: bool,
+    dim: bool,
+) -> Rect {
+    let mut block = Block::bordered()
+        .border_style(border)
+        .title(Line::from(title).style(Style::reset()))
+        .padding(ratatui::widgets::Padding::horizontal(1));
+    if selected {
+        block = block
+            .border_type(BorderType::Double)
+            .border_style(border.add_modifier(Modifier::BOLD));
+    }
+    if dim {
+        block = block.style(Style::new().add_modifier(Modifier::DIM));
+    }
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    inner
+}
 
 pub(super) fn draw(frame: &mut Frame, area: Rect, pv: &mut ProjectView, progress: &Progress) {
-    let across = usize::from((area.width + GAP) / (WIDTH + GAP)).max(1);
+    let across = columns(area, WIDTH);
     let down = usize::from(area.height / HEIGHT).max(1);
     let visible = pv.visible();
     let rows = visible.len().div_ceil(across);
@@ -99,20 +130,7 @@ fn draw_card(
     }
     title.push(format!("{} ", piece.title).bold());
 
-    let mut block = Block::bordered()
-        .border_style(style)
-        .title(Line::from(title).style(Style::reset()))
-        .padding(ratatui::widgets::Padding::horizontal(1));
-    if selected {
-        block = block
-            .border_type(BorderType::Double)
-            .border_style(style.add_modifier(Modifier::BOLD));
-    }
-    if piece.excluded {
-        block = block.style(Style::new().add_modifier(Modifier::DIM));
-    }
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
+    let inner = card(frame, area, title, style, selected, piece.excluded);
 
     let [description, _, next, _, state, words] = Layout::vertical([
         Constraint::Length(3),

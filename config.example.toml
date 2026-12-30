@@ -14,6 +14,9 @@
 # How the TUI shows a project when it opens: "cards" or "table".
 # view = "cards"
 
+# How it shows a workspace, the list of your projects: "rows" or "cards".
+# projects_view = "rows"
+
 # The author `bart init` offers for a new project.
 # author = "A. Writer"           # e.g.
 

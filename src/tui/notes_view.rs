@@ -312,7 +312,7 @@ pub(super) fn wrap(text: &str, width: usize) -> Vec<String> {
     lines
 }
 
-/// The Notes section laid out, then the newest "next time" note of each piece.
+/// The Notes section laid out, then the newest "next time" note of the project and each piece.
 fn notes_lines(pv: &ProjectView, view: &NotesView, width: u16) -> Vec<Line<'static>> {
     let mut lines: Vec<Line> = Vec::new();
     if view.report.notes.trim().is_empty() {
@@ -338,13 +338,14 @@ fn notes_lines(pv: &ProjectView, view: &NotesView, width: u16) -> Vec<Line<'stat
             }
         }
     }
-    let next: Vec<_> = pv
-        .project
-        .pieces
-        .iter()
+    let pieces = pv.project.pieces.iter();
+    let pieces = pieces
         .filter(|p| view.only().is_none_or(|file| p.file == file))
-        .filter_map(|p| Some((&p.title, p.next_note.as_ref()?)))
-        .collect();
+        .filter_map(|p| Some((&p.title, p.next_note.as_ref()?)));
+    // The project's own comes first.
+    let whole = pv.project.notes.last().filter(|_| view.only().is_none());
+    let whole = whole.map(|note| (&pv.project.title, &note.text));
+    let next: Vec<_> = whole.into_iter().chain(pieces).collect();
     if !next.is_empty() {
         lines.push(Line::default());
         lines.push(Line::from("Next time").green().bold());

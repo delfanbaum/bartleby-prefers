@@ -1,7 +1,11 @@
-//! Piece statuses: an ordered set of names, which a project can replace in its manifest.
+//! Statuses: an ordered set of names. A project can replace those of its pieces in its manifest.
+//! Those of projects themselves are fixed.
 
 /// The statuses of a project whose manifest doesn't list its own.
 pub const DEFAULT_STATUSES: [&str; 3] = ["drafting", "revision", "done"];
+
+/// The statuses a project itself can have.
+pub const PROJECT_STATUSES: [&str; 4] = ["active", "hold", "review", "done"];
 
 /// A project's statuses, in order. Never empty. The first is what a piece with no status (or an
 /// unknown one) counts as.
@@ -15,6 +19,11 @@ impl Default for Statuses {
 }
 
 impl Statuses {
+    /// Those of projects, as opposed to pieces.
+    pub fn of_projects() -> Statuses {
+        Statuses(PROJECT_STATUSES.map(String::from).to_vec())
+    }
+
     /// Validates a list of names. Names are trimmed and compared without regard to case.
     pub fn new(names: impl IntoIterator<Item = String>) -> Result<Statuses, String> {
         let mut out = Statuses(Vec::new());
