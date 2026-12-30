@@ -1,14 +1,21 @@
-# Bart
+# Bartleby Prefers, or `bart`
 
-A tool for terminal people who want to manage their writing projects. The name
-comes from a certain Bartleby, after whom a different writing app is named.
+A deeply idiosyncratic tool for people who want to manage their writing projects inside a terminal rather than with some heavyweight GUI app, a piece of paper vulnerable to fire, loss, water damage, etc. In particular, this is meant to facilitate easier project management for text- and git-based writing workflows.
+
+The name (perhaps obviously) comes from a certain Bartleby, after whom a different writing app is named, which this project is in many ways a response to.
 
 `bart` shows what a writing project contains and what state each piece is in, keeps them in
-order, counts words, holds your notes and to-dos, and builds the whole thing into one document.
-You keep writing in your own editor. Everything lives in plain files, in AsciiDoc or Markdown: a
-manifest per project, plus a few metadata lines in each piece.
+order, counts words, holds your notes and to-dos, and builds the project (novel, collection, whatever) into a document. If you want it to do more or different things, please [open an issue](https://github.com/delfanbaum/bartleby-prefers/issues/new).
 
-It's still early (0.1.x), and things may change.
+The idea is that you already have an editor you like to write in, and so you keep writing in that editor. Right now we support AsciiDoc (via [`asciidocr`](https://github.com/delfanbaum/asciidocr)) and Markdown (via [`pulldown-cmark`](https://github.com/pulldown-cmark/pulldown-cmark)).
+Everything lives in easily diff-able text files: a manifest per project, plus a
+few metadata lines in each piece.
+
+Since the project designer (one cannot say "author" anymore, as one no longer writes the code by hand, preferring instead to offload this work to an LLM such that the project designer can spend more time and mental energy on his (middling) prose) uses Neovim, a Neovim plugin is provided as well (see below). Since the project designer's friend uses Emacs, well, there may someday be a plugin (do they use plugins?) for that as well.
+
+It's still early (0.2.x), and things will, undoubtedly, change. But it feels in a good-enough shape, it's been play-tested about enough, to share out, and so we shall share it out.
+
+What docs follow have been written by the LLM.
 
 - [Install](#install)
 - [Quick start](#quick-start)
@@ -22,6 +29,7 @@ It's still early (0.1.x), and things may change.
 - [Counting and progress](#counting-and-progress)
 - [Checking and building](#checking-and-building)
 - [Configuration](#configuration)
+- [Neovim](#neovim)
 - [Safe writes and open files](#safe-writes-and-open-files)
 - [Smaller builds](#smaller-builds)
 
@@ -722,6 +730,26 @@ over a project's own file, which wins over this one. A project can't set the edi
 
 Changing your statuses also changes existing projects that don't list their own. `bart init`
 writes a list that isn't the default into the project, so it reads the same for everyone.
+
+## Neovim
+
+This repository is also a Neovim plugin, which needs Neovim 0.10 or later and `bart` on your
+`PATH`. With [lazy.nvim](https://lazy.folke.io):
+
+```lua
+{ "delfanbaum/bartleby-prefers" }
+```
+
+- `:Bart pieces` picks a piece to open, and `:Bart todo` lists the open to-dos.
+- `:Bart status <value>` sets the current piece's status, and `:Bart note <text>` adds a "next time"
+  note about it.
+- `:Bart project` shows the project's status, description and notes, and `:Bart project note`,
+  `status` and `description` change them. `:Bart projects` picks from every project in a workspace.
+- `:Bart diff` shows how a piece's word count has changed since the last commit (`:Bart! diff` for every
+  piece), and `:Bart check` shows what's wrong as diagnostics.
+
+`:help bart` has the rest, including a word count for your statusline. The plugin and `bart` are
+released together, so update both at once.
 
 ## Safe writes and open files
 

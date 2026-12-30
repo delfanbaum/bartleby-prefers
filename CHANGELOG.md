@@ -27,5 +27,7 @@ changed in each 0.1 version.
   `volksbuch`, and an outline.
 - **Checking:** `bart check` finds missing and unlisted files, unknown statuses, broken includes and
   more.
+- **Neovim:** a plugin in the same repository, to open pieces, set statuses, take notes and see to-dos,
+  word counts and problems without leaving the editor.
 - **For scripts and editors:** `--json` on the commands that report something, and
   `bart set --stdin`.

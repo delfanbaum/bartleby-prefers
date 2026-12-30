@@ -1,0 +1,5 @@
+type = "novel"
+pieces = ["a.adoc", "b.adoc", "c.adoc"]
+
+[front]
+title = "Test Book"

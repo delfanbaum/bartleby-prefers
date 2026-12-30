@@ -10,6 +10,7 @@ use crate::history::{self, History};
 use crate::notes::Note;
 use crate::progress;
 use crate::project::{Project, Rollup};
+use crate::status::PROJECT_STATUSES;
 use crate::workspace;
 
 #[derive(Debug, Clone, Serialize)]
@@ -34,6 +35,8 @@ pub struct ProjectSummary {
     /// The project's statuses, in order. JSON readers needn't keep the order of the maps' keys.
     /// Empty when the project could not be loaded.
     pub statuses: Vec<String>,
+    /// The statuses a project itself can have, in order.
+    pub project_statuses: [&'static str; 4],
     #[serde(flatten)]
     pub rollup: Rollup,
     /// Net words written since Monday, for a project with a progress log.
@@ -64,6 +67,7 @@ impl ProjectSummary {
             note: project.notes.last().cloned(),
             target: project.target,
             statuses: project.manifest.statuses.iter().map(String::from).collect(),
+            project_statuses: PROJECT_STATUSES,
             rollup: project.rollup(),
             words_this_week: words_this_week(project),
             error: None,
@@ -119,6 +123,7 @@ pub fn workspace_report(root: &Path) -> WorkspaceReport {
                     note: None,
                     target: None,
                     statuses: vec![],
+                    project_statuses: PROJECT_STATUSES,
                     rollup: Rollup::default(),
                     words_this_week: None,
                     error: Some(e.to_string()),
@@ -297,6 +302,7 @@ mod tests {
             note: None,
             target: None,
             statuses: vec![],
+            project_statuses: PROJECT_STATUSES,
             rollup: Rollup::default(),
             words_this_week: None,
             error: None,

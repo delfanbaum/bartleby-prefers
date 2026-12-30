@@ -3022,6 +3022,10 @@ fn a_project_has_its_own_status_description_and_notes() {
     let dir = f.novel();
     let v = f.json(&dir, &["status"]);
     assert_eq!(v["status"], "active");
+    assert_eq!(
+        v["project_statuses"],
+        serde_json::json!(["active", "hold", "review", "done"])
+    );
     assert!(v.get("note").is_none() && v.get("description").is_none());
 
     f.bart(&dir)

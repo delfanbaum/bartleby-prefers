@@ -1,0 +1,122 @@
+*bart.txt*  See what bart knows about your writing project
+
+This plugin shows information from `bart`, a manager for writing projects, inside
+Neovim. It comes with `bart`, in the same repository, but doesn't install it. It
+needs Neovim 0.10 or later, and `bart` 0.1.20 or later and
+`git` on your PATH.
+
+==============================================================================
+COMMANDS                                                        *bart-commands*
+
+                                                                       *:Bart*
+:Bart diff      Show how the current file's word count has changed since the
+                last git commit: >
+                    01-arrival.adoc: 11 → 16 (+5)
+<
+                This is a net count, not a text diff: cutting 300 words and
+                writing 300 new ones shows no change.
+
+                For a file that a piece includes, shows the first piece that
+                includes it.
+
+:Bart! diff     Show every changed piece, and the total, in a floating window.
+                <CR> opens the piece under the cursor and q closes the window.
+                With no file in the current buffer, uses the project in the
+                current directory.
+
+:Bart todo      Put the project's open to-dos in the |quickfix| list and open it:
+                the ones in the notes file, then the `TODO:` comments in each
+                piece and the files it includes. With no file in the current
+                buffer, uses the project in the current directory.
+
+:Bart pieces    Choose a piece to open, from a list with each one's title, status
+                and word count. Uses |vim.ui.select()|. "f1" and "b1" are
+                front and back matter, and a "?" marks a status that the
+                project doesn't have.
+
+:Bart note {text}
+                Add a "next time" note about the current piece to the notes
+                file. {text} is the rest of the line, with no quotes needed.
+                In a file that a piece includes, the note is about the first
+                piece that includes it.
+
+                If the notes file is open with unsaved changes, `bart` puts
+                the note in a copy beside it and says where.
+
+:Bart status {value}
+                Set the current piece's status, in the buffer. It's one change
+                that |u| undoes, and isn't saved until you save the file.
+                {value} is one of the project's statuses, which <Tab>
+                completes. Only works in a piece, not a file that one includes.
+
+:Bart project   Show the current project in a floating window: its status, word
+                count and description, then its notes with the newest first.
+                <CR> opens the notes file on a note, and the project file
+                anywhere else. q closes the window.
+
+:Bart project note {text}
+                Add a dated note about the project as a whole.
+
+:Bart project status {value}
+                Set the project's own status: active, hold, review or done,
+                which <Tab> completes. Unlike `:Bart status`, this is saved
+                straight to the project file.
+
+:Bart project description [text]
+                Set the project's description, in the project file. With no
+                [text], asks for it, starting from the one it has. Emptying
+                it removes it.
+
+:Bart projects  Choose from the projects below the current directory, each with
+                its status and newest note (or description), then choose one of
+                its pieces to open. Uses |vim.ui.select()|. Inside a project,
+                goes straight to its pieces.
+
+:Bart check     Show what `bart check` finds as |diagnostics|, and list it all in
+                the |quickfix| window. Problems that aren't about a file that
+                exists go on the project file. Outside a project, checks every
+                project below the current folder.
+
+                A problem that `bart` gives no line for is on line 1. They stay
+                until you run it again.
+
+`bart` reads files from disk, so unsaved changes aren't counted, and a to-do's
+line can be off until you save. `:Bart diff` says "[as last saved]" when there
+are some.
+
+"-" means there is no piece on that side, and "!" that it couldn't be counted.
+
+==============================================================================
+STATUSLINE                                                    *bart-statusline*
+
+                                                           *bart.statusline()*
+require("bart").statusline({buf})
+                Returns the change for a buffer's file, like "+5 words", or ""
+                if it isn't in a project. {buf} is the current buffer by
+                default. A "*" at the end means there are unsaved changes. >vim
+
+                    set statusline=%f\ %m%=%{v:lua.require'bart'.statusline()}
+<
+                It never waits for `bart`. The count is fetched in the
+                background when you open or save a file. After a commit, save
+                the file or run `:Bart diff` to update it.
+
+==============================================================================
+SETUP                                                               *bart-setup*
+
+Calling setup() is optional. These are the defaults: >lua
+
+    require("bart").setup({
+      -- The bart program: a name on your PATH, or a full path.
+      command = "bart",
+      -- Names a project file can have. Match `manifests` in bart's own
+      -- config if you changed it.
+      manifests = { "_book.toml", "_project.toml" },
+    })
+<
+There are no default keymaps. For example: >lua
+
+    vim.keymap.set("n", "<leader>bd", "<Cmd>Bart diff<CR>")
+    vim.keymap.set("n", "<leader>bD", "<Cmd>Bart! diff<CR>")
+<
+ vim:tw=78:ts=8:ft=help:norl:
