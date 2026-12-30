@@ -252,6 +252,16 @@ local tests = {
     end)
   end },
 
+  { "finds the including piece whatever pieces are called", function()
+    local manifest = book .. "/_book.toml"
+    local before = table.concat(vim.fn.readfile(manifest), "\n") .. "\n"
+    write("_book.toml", 'piece_word = "essay"\n' .. before)
+    edit("scenes/s.adoc")
+    local text = message("Bart note from an essay")
+    write("_book.toml", before)
+    has(text, "Added a note about b.adoc")
+  end },
+
   { "adds a note about the piece that includes a file", function()
     edit("scenes/s.adoc")
     has(message("Bart note from here"), "Added a note about b.adoc")
@@ -445,6 +455,8 @@ local tests = {
     local shelf = tmp .. "/shelf" .. count
     vim.fn.mkdir(shelf .. "/other", "p")
     vim.fn.writefile({ "pieces = 3" }, shelf .. "/other/_book.toml")
+    vim.fn.mkdir(shelf .. "/gone", "p")
+    vim.fn.writefile({ "dead_letter = true", "pieces = []" }, shelf .. "/gone/_book.toml")
     assert(vim.uv.fs_rename(book, shelf .. "/mine"))
     local back = vim.fn.getcwd()
     vim.cmd.cd(vim.fn.fnameescape(shelf))
@@ -464,6 +476,20 @@ local tests = {
     assert(ok, err)
     has(lines[1], "mine   Test Book  review  2026-12-28  with Sam")
     has(lines[2], "other  other      error ")
+    eq(#lines, 2)
+  end },
+
+  { "says when there are only dead letters to check", function()
+    local shelf = tmp .. "/shelf" .. count
+    vim.fn.mkdir(shelf .. "/gone", "p")
+    vim.fn.writefile({ "dead_letter = true", "pieces = []" }, shelf .. "/gone/_book.toml")
+    vim.cmd.enew()
+    local back = vim.fn.getcwd()
+    vim.cmd.cd(vim.fn.fnameescape(shelf))
+    local ok, said = pcall(message, "Bart check")
+    vim.cmd.cd(vim.fn.fnameescape(back))
+    assert(ok, said)
+    has(said, "only dead letters in ")
   end },
 
   { "completes what can be done to a project", function()

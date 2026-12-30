@@ -14,6 +14,7 @@ use crate::config::{BuildConfig, OutputFormat};
 use crate::format;
 use crate::status::Statuses;
 use crate::volksbuch::Personal;
+use crate::word::Word;
 
 /// What `bart config --init` writes.
 pub const EXAMPLE: &str = include_str!("../config.example.toml");
@@ -24,6 +25,7 @@ pub enum View {
     Table,
     #[default]
     Cards,
+    Board,
 }
 
 impl View {
@@ -31,6 +33,16 @@ impl View {
         match self {
             View::Table => "table",
             View::Cards => "cards",
+            View::Board => "board",
+        }
+    }
+
+    /// The one that `v` switches to.
+    pub fn next(self) -> View {
+        match self {
+            View::Cards => View::Board,
+            View::Board => View::Table,
+            View::Table => View::Cards,
         }
     }
 }
@@ -41,6 +53,7 @@ pub enum ProjectsView {
     #[default]
     Rows,
     Cards,
+    Board,
 }
 
 impl ProjectsView {
@@ -48,6 +61,16 @@ impl ProjectsView {
         match self {
             ProjectsView::Rows => "rows",
             ProjectsView::Cards => "cards",
+            ProjectsView::Board => "board",
+        }
+    }
+
+    /// The one that `v` switches to.
+    pub fn next(self) -> ProjectsView {
+        match self {
+            ProjectsView::Rows => ProjectsView::Cards,
+            ProjectsView::Cards => ProjectsView::Board,
+            ProjectsView::Board => ProjectsView::Rows,
         }
     }
 }
@@ -63,6 +86,8 @@ pub struct Settings {
     pub view: Option<View>,
     pub projects_view: Option<ProjectsView>,
     pub author: Option<String>,
+    /// What to call pieces, in projects that don't say.
+    pub piece_word: Option<Word>,
     /// The format new projects start in, by name.
     pub format: Option<String>,
     pub statuses: Option<Statuses>,
@@ -245,18 +270,26 @@ pub fn parse(source: &str) -> Result<Settings> {
         None => None,
         Some("table") => Some(View::Table),
         Some("cards") => Some(View::Cards),
-        Some(other) => return Err(anyhow!("`view` is table or cards, not `{other}`")),
+        Some("board") => Some(View::Board),
+        Some(other) => return Err(anyhow!("`view` is cards, board or table, not `{other}`")),
     };
     settings.projects_view = match text(root, "projects_view")?.as_deref() {
         None => None,
         Some("rows") => Some(ProjectsView::Rows),
         Some("cards") => Some(ProjectsView::Cards),
+        Some("board") => Some(ProjectsView::Board),
         Some(other) => {
-            return Err(anyhow!("`projects_view` is rows or cards, not `{other}`"));
+            return Err(anyhow!(
+                "`projects_view` is rows, cards or board, not `{other}`"
+            ));
         }
     };
     settings.statuses = names(root, "statuses")?
         .map(|list| Statuses::new(list).map_err(|m| anyhow!("`statuses` {m}")))
+        .transpose()?;
+    settings.piece_word = root
+        .get("piece_word")
+        .map(|item| Word::parse(item).map_err(|m| anyhow!("`piece_word` {m}")))
         .transpose()?;
     settings.manifests = names(root, "manifests")?.map(check_manifests).transpose()?;
     if let Some(item) = root.get("build") {
@@ -290,6 +323,7 @@ pub fn parse(source: &str) -> Result<Settings> {
         "author",
         "format",
         "statuses",
+        "piece_word",
         "manifests",
         "build",
         "volksbuch",
@@ -352,6 +386,13 @@ mod tests {
     }
 
     #[test]
+    fn either_view_can_be_a_board() {
+        let settings = parse("view = \"board\"\nprojects_view = \"board\"\n").unwrap();
+        assert_eq!(settings.view, Some(View::Board));
+        assert_eq!(settings.projects_view, Some(ProjectsView::Board));
+    }
+
+    #[test]
     fn wrong_values_are_errors() {
         for bad in [
             "editor = 3",
@@ -359,6 +400,7 @@ mod tests {
             "view = \"grid\"",
             "projects_view = \"table\"",
             "statuses = []",
+            "piece_word = \"files\"",
             "manifests = []",
             "manifests = [\"a/b.toml\"]",
             "statuses = \"done\"",

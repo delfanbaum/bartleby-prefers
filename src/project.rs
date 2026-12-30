@@ -213,7 +213,10 @@ impl Project {
                 Piece { part, ..piece }
             })
             .collect();
-        let title = manifest.title.clone().unwrap_or_else(|| folder_name(root));
+        let title = match &manifest.title {
+            Some(title) => fmt.fill_in(title, &manifest.attributes),
+            None => folder_name(root),
+        };
         let statuses = Statuses::of_projects();
         let written = manifest.status.as_deref();
         let status = written.and_then(|s| statuses.parse(s));
@@ -313,9 +316,14 @@ impl Project {
             .collect();
         match by_name.as_slice() {
             [i] => Ok(*i),
-            [] => Err(format!("`{query}` is not a piece in {}", self.title)),
+            [] => Err(format!(
+                "`{query}` is not {} in {}",
+                self.manifest.piece_word.a(),
+                self.title
+            )),
             _ => Err(format!(
-                "`{query}` matches more than one piece; use its full path"
+                "`{query}` matches more than one {}; use its full path",
+                self.manifest.piece_word.one
             )),
         }
     }

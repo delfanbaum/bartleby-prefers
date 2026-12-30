@@ -104,7 +104,7 @@ function M.table(report)
     pieces[n] = report.pieces[n - 1]
   end
   table.insert(lines, "")
-  local caveat = report.complete and "" or " (not counting pieces marked !)"
+  local caveat = report.complete and "" or " (not counting those marked !)"
   table.insert(lines, "total: " .. words(report.change) .. caveat)
   return lines, pieces
 end

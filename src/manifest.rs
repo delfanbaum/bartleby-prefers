@@ -14,6 +14,7 @@ use crate::format;
 use crate::settings::{self, Names};
 use crate::status::Statuses;
 use crate::volksbuch::Volksbuch;
+use crate::word::Word;
 
 /// The names a manifest can have unless the global config says otherwise. `init` creates the
 /// first.
@@ -79,12 +80,18 @@ pub struct Manifest {
     pub kind: Option<String>,
     /// The project's own status (`status = "hold"`), as written.
     pub status: Option<String>,
+    /// Whether the project is out of sight in its workspace (`dead_letter`).
+    pub dead_letter: bool,
     /// What the project is, in a line or so (`description`).
     pub description: Option<String>,
     /// Source format (`format = "asciidoc"`). Defaults to AsciiDoc.
     pub format: Option<String>,
     /// The statuses a piece can have (`statuses`), or the default three.
     pub statuses: Statuses,
+    /// What the project calls its pieces (`piece_word`).
+    pub piece_word: Word,
+    /// Whether that is the project's own, not the global or default one.
+    pub own_piece_word: bool,
     /// Whether the statuses are the project's own, not the global or default ones.
     pub own_statuses: bool,
     /// The project's own names for things, over the global ones.
@@ -106,6 +113,8 @@ pub struct Manifest {
     /// Extra document attributes for builds (`[front.attributes]`), in file order. A name
     /// ending in `!` unsets it.
     pub attributes: Vec<(String, String)>,
+    /// The `toc` attribute that `[front]` asks for, for a build of the whole project.
+    pub toc: Option<(String, String)>,
     /// Keys in `[front]` that nothing reads.
     pub unused_front: Vec<String>,
     /// Build defaults (`[build]`).
@@ -250,6 +259,18 @@ impl Manifest {
             }
         };
 
+        let own_word = doc
+            .get("piece_word")
+            .map(|item| Word::parse(item).map_err(|m| field_err("piece_word", &m)))
+            .transpose()?;
+
+        let dead_letter = match doc.get("dead_letter") {
+            None => false,
+            Some(item) => item
+                .as_bool()
+                .ok_or_else(|| field_err("dead_letter", "must be true or false"))?,
+        };
+
         let deadline = match doc.get("deadline") {
             None => None,
             Some(item) => {
@@ -283,7 +304,6 @@ impl Manifest {
                 .and_then(|t| t.get(key))
         };
 
-        // `toc` is known, though it does nothing yet.
         const FRONT_KEYS: [&str; 4] = ["title", "author", "toc", "attributes"];
         let unused_front = front
             .and_then(Item::as_table_like)
@@ -293,6 +313,25 @@ impl Manifest {
             .filter(|key| !FRONT_KEYS.contains(&key.as_str()))
             .collect();
 
+        let attribute = |name: &str, item: &Item| match item.as_value() {
+            Some(Value::String(s)) => Some((name.to_string(), s.value().to_string())),
+            Some(Value::Integer(n)) => Some((name.to_string(), n.value().to_string())),
+            Some(Value::Boolean(b)) if *b.value() => Some((name.to_string(), String::new())),
+            Some(Value::Boolean(_)) => Some((format!("{name}!"), String::new())),
+            _ => None,
+        };
+        let toc = front_get("toc")
+            .map(|item| {
+                attribute("toc", item).ok_or_else(|| {
+                    field_err(
+                        "front.toc",
+                        "must be true, false or where to put it, like \"left\"",
+                    )
+                })
+            })
+            .transpose()?
+            .filter(|(name, _)| name == "toc");
+
         let attributes = match front_get("attributes") {
             None => vec![],
             Some(item) => {
@@ -301,17 +340,13 @@ impl Manifest {
                     .ok_or_else(|| field_err("front.attributes", "must be a table"))?;
                 table
                     .iter()
-                    .map(|(name, v)| match v.as_value() {
-                        Some(Value::String(s)) => Ok((name.to_string(), s.value().to_string())),
-                        Some(Value::Integer(n)) => Ok((name.to_string(), n.value().to_string())),
-                        Some(Value::Boolean(b)) if *b.value() => {
-                            Ok((name.to_string(), String::new()))
-                        }
-                        Some(Value::Boolean(_)) => Ok((format!("{name}!"), String::new())),
-                        _ => Err(field_err(
-                            "front.attributes",
-                            "values must be strings, numbers or true/false",
-                        )),
+                    .map(|(name, v)| {
+                        attribute(name, v).ok_or_else(|| {
+                            field_err(
+                                "front.attributes",
+                                "values must be strings, numbers or true/false",
+                            )
+                        })
                     })
                     .collect::<Result<_, _>>()?
             }
@@ -365,6 +400,9 @@ impl Manifest {
                 return Err(field_err(key, "must be one line"));
             }
         }
+        if toc.as_ref().is_some_and(|(_, place)| broken(place)) {
+            return Err(field_err("front.toc", "must be one line"));
+        }
         if attributes.iter().any(|(n, v)| broken(n) || broken(v)) {
             return Err(field_err("front.attributes", "must each be one line"));
         }
@@ -405,9 +443,14 @@ impl Manifest {
 
         Ok(Manifest {
             names,
+            own_piece_word: own_word.is_some(),
+            piece_word: own_word
+                .or_else(|| settings::get().piece_word.clone())
+                .unwrap_or_default(),
             own_statuses: doc.contains_key("statuses"),
             kind: get_str(doc.get("type"), "type")?,
             status: get_str(doc.get("status"), "status")?.filter(|s| !s.trim().is_empty()),
+            dead_letter,
             // Shown as one paragraph, however it's laid out in the file.
             description: get_str(doc.get("description"), "description")?
                 .map(|d| d.split_whitespace().collect::<Vec<_>>().join(" "))
@@ -423,6 +466,7 @@ impl Manifest {
             title,
             author,
             attributes,
+            toc,
             unused_front,
             build,
             volksbuch,
@@ -514,7 +558,7 @@ pub fn with_excluded(text: &str, file: &str, excluded: bool) -> Result<String, S
                 }
             }
         }
-        return Ok(doc.to_string());
+        return Ok(laid_out_like(text, &doc.to_string()));
     }
 
     match doc.get_mut("exclude") {
@@ -547,7 +591,7 @@ pub fn with_excluded(text: &str, file: &str, excluded: bool) -> Result<String, S
             }
         }
     }
-    Ok(doc.to_string())
+    Ok(laid_out_like(text, &doc.to_string()))
 }
 
 /// Returns the manifest text with the top-level `key` set to `new`. Comments and layout are kept.
@@ -566,7 +610,7 @@ pub fn with_value(text: &str, key: &str, new: impl Into<Value>) -> Result<String
             *old = new;
         }
     }
-    Ok(doc.to_string())
+    Ok(laid_out_like(text, &doc.to_string()))
 }
 
 /// Returns the manifest text with every entry for `file` removed from its lists.
@@ -592,7 +636,7 @@ pub fn without_piece(text: &str, file: &str) -> Result<String, String> {
             }
         }
     }
-    Ok(doc.to_string())
+    Ok(laid_out_like(text, &doc.to_string()))
 }
 
 /// Removes entry `i`. A comment on its line goes with it; other comments stay.
@@ -783,7 +827,7 @@ pub fn reordered(text: &str, file: &str, place: Place) -> Result<String, String>
     for v in values {
         arr.push_formatted(v);
     }
-    Ok(doc.to_string())
+    Ok(laid_out_like(text, &doc.to_string()))
 }
 
 /// Returns the manifest text with `file` listed at `place`, in the same list as the piece
@@ -847,7 +891,8 @@ pub fn with_piece(text: &str, file: &str, place: Place, part: Part) -> Result<St
         arr.set_trailing(closing);
         arr.set_trailing_comma(true);
     }
-    reordered(&doc.to_string(), file, place)
+    let listed = laid_out_like(text, &doc.to_string());
+    reordered(&listed, file, place)
 }
 
 /// Returns the manifest text with every `old` entry renamed to `new`.
@@ -867,7 +912,42 @@ pub fn renamed(text: &str, old: &str, new: &str) -> Result<String, String> {
             }
         }
     }
-    Ok(doc.to_string())
+    Ok(laid_out_like(text, &doc.to_string()))
+}
+
+/// Returns `new`, a changed version of `old`, with the line endings and byte order mark of `old`,
+/// which `toml_edit` doesn't keep.
+fn laid_out_like(old: &str, new: &str) -> String {
+    let (mark, old) = match old.strip_prefix('\u{feff}') {
+        Some(rest) => ("\u{feff}", rest),
+        None => ("", old),
+    };
+    let new = new.strip_prefix('\u{feff}').unwrap_or(new);
+    if !old.contains("\r\n") {
+        return format!("{mark}{new}");
+    }
+    let old: Vec<&str> = old.split_inclusive('\n').collect();
+    let new: Vec<&str> = new.split_inclusive('\n').collect();
+    let text = |line: &str| line.trim_end_matches(['\r', '\n']).to_string();
+    let same =
+        |(a, b): &(&&str, &&str)| a.ends_with('\n') == b.ends_with('\n') && text(a) == text(b);
+    // Lines before and after the change stay as they are. The rest end like most of the file.
+    let before = old.iter().zip(&new).take_while(same).count();
+    let (old_rest, new_rest) = (&old[before..], &new[before..]);
+    let after = old_rest.iter().rev().zip(new_rest.iter().rev());
+    let after = after.take_while(same).count();
+    let windows = old.iter().filter(|l| l.ends_with("\r\n")).count() * 2 >= old.len();
+    let changed = new_rest[..new_rest.len() - after].iter().map(|line| {
+        let end = match (line.ends_with('\n'), windows) {
+            (false, _) => "",
+            (true, true) => "\r\n",
+            (true, false) => "\n",
+        };
+        text(line) + end
+    });
+    let mut out = format!("{mark}{}", old[..before].concat());
+    out.extend(changed);
+    out + &old[old.len() - after..].concat()
 }
 
 #[cfg(test)]
@@ -895,6 +975,23 @@ toc = true
 [front.attributes]
 doctype = "book"
 "#;
+
+    #[test]
+    fn line_endings_are_kept_around_a_change() {
+        let set = |text: &str| with_value(text, "status", "done").unwrap();
+        assert_eq!(
+            set("a = 1\r\nstatus = \"x\"\r\nb = 2\nc = 3\r\n"),
+            "a = 1\r\nstatus = \"done\"\r\nb = 2\nc = 3\r\n"
+        );
+        // No line break at the end.
+        assert_eq!(
+            set("a = 1\r\nb = 2"),
+            "a = 1\r\nb = 2\r\nstatus = \"done\"\r\n"
+        );
+        assert_eq!(set("\u{feff}a = 1\n"), "\u{feff}a = 1\nstatus = \"done\"\n");
+        let same = "a = 1\r\nstatus = \"done\"\r\n";
+        assert_eq!(set(same), same);
+    }
 
     #[test]
     fn parses_example() {
@@ -1015,6 +1112,15 @@ doctype = "book"
         assert_eq!(m.title.as_deref(), Some("T"));
         let out = with_value(&out, "description", "").unwrap();
         assert_eq!(Manifest::parse(&out, "x").unwrap().description, None);
+    }
+
+    #[test]
+    fn reads_whether_its_a_dead_letter() {
+        let dead = |text: &str| Manifest::parse(text, "x").map(|m| m.dead_letter);
+        assert!(!dead("").unwrap());
+        assert!(dead("dead_letter = true\n").unwrap());
+        assert!(!dead("dead_letter = false\n").unwrap());
+        assert!(dead("dead_letter = \"yes\"\n").is_err());
     }
 
     #[test]

@@ -12,6 +12,7 @@ use super::detail::{self, Target};
 use super::edit_loop::Action;
 use super::{App, ProjectView, Screen};
 use crate::report;
+use crate::word::Word;
 
 /// The widest a line of prose gets, however wide the terminal is.
 const COLUMN: u16 = 80;
@@ -291,10 +292,11 @@ fn draw_status(frame: &mut Frame, area: Rect, file: &str, place: &str) {
 }
 
 /// The keys to show, which depend on where they go.
-pub(super) fn keys(view: &Preview) -> &'static str {
+pub(super) fn keys(view: &Preview, word: &Word) -> String {
+    let word = &word.one;
     if view.focus_panel {
-        "j/k pick · enter go · space tick · tab text · i hide · ←/→ piece · esc back"
+        format!("j/k pick · enter go · space tick · tab text · i hide · ←/→ {word} · esc back")
     } else {
-        "ctrl-f/b page · i details · # numbers · ←/→ piece · e edit · esc back"
+        format!("ctrl-f/b page · i details · # numbers · ←/→ {word} · e edit · esc back")
     }
 }

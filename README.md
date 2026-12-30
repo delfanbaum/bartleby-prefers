@@ -209,6 +209,9 @@ bart rename <piece> <new-name>          # or into a folder: part-one/
 bart exclude <piece>                    # leave it out of counts and builds
 bart include <piece>                    # put it back
 
+bart dead-letter                        # put the project out of sight (see Dead letters)
+bart redeliver                          # bring it back
+
 bart build           # build the project into build/ (html by default)
 bart preview         # show a chapbook in the browser as you write (see Chapbooks)
 bart outline         # a document listing each piece's title, description, status and count
@@ -223,12 +226,17 @@ take `--json`, which gives the project's full path as `root`. Files are relative
 In the TUI, `j`/`k` move, `enter` opens a project and `esc` goes back.
 
 The workspace view shows each project's [status, description and newest note](#what-a-projects-up-to),
-with its counts, as rows or as cards. `v` switches between them, and `projects_view = "cards"` in
-your config starts with the cards. For the selected project, `s` cycles its status (number keys set
-it directly), `d` edits the description and `o` adds a dated note.
+with its counts, and the words you've written today and this week across all of them (not a lifetime
+total: if you'd like one, [open an issue](https://github.com/delfanbaum/bartleby-prefers/issues/new)).
+It comes as rows, as cards or on a [board](#the-board). `v` switches between them, and
+`projects_view = "cards"` (or `"board"`) in your config starts there. For the selected project, `s` opens a list of statuses (number
+keys set one directly), `d` edits the description and `o` adds a dated note. `x` makes it a
+[dead letter](#dead-letters), and `D` shows or hides those. `?` lists the keys, and the
+statuses by number.
 
-The project view is a grid of cards with each piece's description and newest note, or a table;
-`v` switches between them, and `view = "table"` in your config starts with the table. In cards,
+The project view is a grid of cards with each piece's description and newest note, a
+[board](#the-board) or a table. `v` switches between them, and `view = "board"` (or `"table"`) in
+your config starts there. In cards,
 `h j k l` move around the grid. `?` lists the keys:
 
 - `e` opens the piece in your editor. When you quit it, a dialog shows the words you added and
@@ -249,8 +257,20 @@ The project view is a grid of cards with each piece's description and newest not
   `enter` opens your editor at the item, `f` narrows to the selected piece and `d` shows done ones.
 - `a` adds a piece after the selected one, and `x` excludes it or includes it again.
 - `m` shows or hides the front and back matter.
-- `J`/`K` reorder, `s` cycles status (number keys set it directly), `d` edits the description,
+- `J`/`K` reorder, `s` opens a list of statuses (number keys set one directly), `d` edits the description,
   `t` edits the target, `r` reloads and `q` quits.
+
+### The board
+
+Both views have a board: a column for each status, with a small card for each piece or project.
+`h`/`l` move between columns and `j`/`k` within one. `H`/`L` move the selected card to the previous
+or next status. Pieces stay in the book's order in each column, and `J`/`K` don't reorder them here.
+
+As in the summary at the top, a project's column counts leave out excluded pieces and front and back
+matter, even when their cards are showing. A column with more cards than fit says how many are out of
+sight, and `‹` and `›` mean there are more columns that way.
+
+### Typing
 
 Anything you type goes in a dialog. The arrow keys, `home` and `end` move the cursor, `ctrl-w`
 deletes a word and `ctrl-u` clears the text. `enter` saves, so the text is always one paragraph.
@@ -285,6 +305,7 @@ exclude = ["03-cut-dream.adoc"]   # listed and shown, but not counted or built
 [front]
 title = "The Salt Year"
 author = "A. Writer"
+toc = true              # a table of contents, when the whole project is built
 ```
 
 Excluded pieces are never counted in project or workspace totals.
@@ -296,7 +317,12 @@ change a piece that's a symbolic link, or one in a linked folder that leads outs
 An AsciiDoc `include::` can pull in any file you can read, and it will be in what you build. Look
 over a project someone else wrote before building it and sending the result on.
 
-`[front]` gives a built document its title and author. In an AsciiDoc project,
+`[front]` gives a built document its title and author, and `toc = true` a table of contents: the
+pieces' titles, and the headings one level below them. A piece built by itself doesn't get one, and
+neither does a build with `--no-front`. In AsciiDoc, `toc` can also say where it goes, as `:toc:` does
+(`toc = "left"`).
+
+In an AsciiDoc project,
 `[front.attributes]` sets document attributes for the whole build, as `:name: value` lines at the
 top of the document would:
 
@@ -313,10 +339,9 @@ A novel, story collection or essay collection (its `type`) gets `doctype = "book
 which starts each titled piece on a new page in DOCX. Set `doctype` yourself to change that.
 
 Attributes apply to builds, the preview in the TUI, word counts and the pieces' titles in lists. An
-attribute can use the ones above it, and the `[front]` title can use any of them in a build (its
-author can't). A piece that sets one of them itself changes it for the pieces after it too, so
-`bart check` points that out. (A Markdown project only uses `lang`, the document's language, and `doctype`,
-which matters to `htmlbook` and PDF builds.)
+attribute can use the ones above it, and the `[front]` title and author can use any of them. A piece that sets one of them itself changes it for the pieces after it too, so
+`bart check` points that out. (A Markdown project only uses `lang`, the document's language, `toc`
+and `toc-title`, and `doctype`, which matters to `htmlbook` and PDF builds.)
 
 ### Front and back matter
 
@@ -370,10 +395,26 @@ The list replaces the defaults, so include any of them you want to keep. Put it 
 
 - The first status is what a piece with no status counts as.
 - A status that isn't in the list is flagged (`check` reports it) and counts as the first.
-- Breakdowns follow the list's order, and so does `s` in the TUI. Number keys set the first
-  nine.
+- Breakdowns follow the list's order, and so does the list `s` opens in the TUI. Number keys set the
+  first nine.
 
 Removing or renaming a status doesn't change any piece: `bart check` shows which ones to update.
+
+### Calling pieces something else
+
+If "piece" isn't the word for what's in your project, choose another, above the first `[table]` in
+the manifest:
+
+```toml
+piece_word = "file"     # or "chapter", "poem", "essay"...
+```
+
+`bart` then says "12 files", "add a file" and so on, in the TUI, in what it prints and in Neovim. Give
+the word for one, and `bart` makes the plural, or give both: `["opus", "opera"]`. Set it in your
+[config](#configuration) for every project that doesn't have its own.
+
+It only changes what's shown. The manifest's `pieces` list, the commands, their help and `--json`
+keep their names.
 
 ### What a project's up to
 
@@ -390,6 +431,30 @@ pieces. Notes about the project as a whole are dated, and go in the
 [notes file](#next-time-notes). The workspace view shows all three, with the newest note, and so
 does `bart status` in a project. Set them in the TUI's workspace view, or with
 `bart set --project` (which takes `--target` too) and `bart note --project "..."`.
+
+### Dead letters
+
+Finished, abandoned, or best not thought about: a project you don't want to see any more can be a
+dead letter. It leaves the workspace view, `bart status` and `bart check`, and its words leave the
+workspace's totals. No file moves, its status stays as it was, and everything still works in it.
+`bart` never makes one by itself.
+
+Press `x` in the workspace view, or run `bart dead-letter` in the project. Either sets this in its
+manifest:
+
+```toml
+dead_letter = true
+```
+
+`D` shows the dead letters, dimmed, among the rest, and hides them again.
+`bart status --with-dead-letters` and `bart check --with-dead-letters` take them in too.
+`bart status --json` always lists them, with `"dead_letter": true`.
+
+To bring one back, press `x` again or run `bart redeliver`. After you edit a piece of one, `bart`
+asks whether you'd like to redeliver it, or would prefer not to.
+
+If you'd rather keep them in a folder, any project inside one called `dead-letters`, at any depth in
+the workspace, is a dead letter too. Move it out to bring it back.
 
 ## Working with pieces
 
@@ -563,7 +628,8 @@ so anything written since that record is included, even if some of it is older t
 If you write outside `bart edit`, run it at the end of a session to keep the days apart.
 Renaming a piece keeps its history.
 
-`bart status` also shows each project's words this week, without adding to the log.
+`bart status` also shows each project's words this week, and in a workspace the words today and this
+week across all of them, without adding to the log.
 
 Add a deadline to the manifest, beside `target`, to see the words a day it takes:
 
@@ -725,9 +791,9 @@ a project's, which is `bart init`), commented, to
 start from (the same as [config.example.toml](config.example.toml)), and `bart config` shows each
 setting and where it comes from.
 
-It sets your editor, the format new projects start in, the TUI's starting views (cards or
-table for a project, rows or cards for a workspace),
-the author for new projects, the statuses, build defaults, the names a project file can have,
+It sets your editor, the format new projects start in, the TUI's starting views (cards,
+board or table for a project; rows, cards or board for a workspace),
+the author for new projects, the statuses, what to call a piece, build defaults, the names a project file can have,
 the notes file, the sketches and reference folders and the to-do marker. The command line wins
 over a project's own file, which wins over this one. A project can't set the editor or the
 `volksbuch` command, since that would let a downloaded project run any command.

@@ -19,6 +19,7 @@ use super::{
 };
 use crate::config::OutputFormat;
 
+mod contents;
 mod html;
 mod htmlbook;
 mod project_notes;

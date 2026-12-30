@@ -1,13 +1,16 @@
 //! The TUI: a workspace overview and a project view.
 
+mod board;
 mod cards;
 mod detail;
 mod edit_loop;
 mod field;
+mod keys;
 mod notes_view;
 mod pieces;
 mod preview;
 mod projects;
+mod status_picker;
 mod ui;
 
 #[cfg(test)]
@@ -25,6 +28,7 @@ use self::edit_loop::{Action, Review};
 use self::field::Field;
 use self::notes_view::NotesView;
 use self::preview::Preview;
+use self::status_picker::StatusPicker;
 
 use crate::edit;
 use crate::format::MetaKey;
@@ -32,6 +36,7 @@ use crate::manifest::{Part, Place};
 use crate::project::Project;
 use crate::report::{self, ProjectSummary, TreeRow, WorkspaceReport};
 use crate::settings::{self, ProjectsView, View};
+use crate::word::Word;
 use crate::workspace::Location;
 
 pub fn run(location: Location) -> Result<()> {
@@ -42,11 +47,14 @@ pub fn run(location: Location) -> Result<()> {
 pub(crate) struct WorkspaceView {
     pub root: PathBuf,
     pub report: WorkspaceReport,
+    /// Whether the dead letters are shown with the rest.
+    pub dead_letters: bool,
     pub rows: Vec<TreeRow>,
     pub state: TableState,
     /// How many cards fit across, and the first strip of the grid on screen. Set by drawing.
     pub columns: usize,
     pub top_band: usize,
+    pub board: board::Scroll,
 }
 
 pub(crate) struct ProjectView {
@@ -58,6 +66,7 @@ pub(crate) struct ProjectView {
     /// How many cards fit across, and the first row of them on screen. Set by drawing.
     pub columns: usize,
     pub top_row: usize,
+    pub board: board::Scroll,
 }
 
 /// What a dialog is asking for.
@@ -88,10 +97,14 @@ impl Input {
 pub(crate) enum Modal {
     /// Editing a description or target, or adding a note about a project.
     Input(Input),
+    /// Choosing a status for a piece or a project.
+    Status(StatusPicker),
     /// Asking how an editing session went.
     Review(Review),
     /// Asking for the name of a piece to add.
     Add(Field),
+    /// Asking whether to bring back a dead letter that was just worked on.
+    Redeliver,
     /// Typing a new to-do, or a new note.
     Jot { todo: bool, field: Field },
     /// The list of keys. Any key closes it.
@@ -113,10 +126,10 @@ pub(crate) struct App {
     /// `None` when bart was started inside a project.
     pub workspace: Option<WorkspaceView>,
     pub project: Option<ProjectView>,
-    /// Whether projects show their pieces as cards instead of a table.
-    pub cards: bool,
-    /// Whether a workspace shows its projects as cards instead of rows.
-    pub project_cards: bool,
+    /// How projects show their pieces.
+    pub view: View,
+    /// How a workspace shows its projects.
+    pub projects_view: ProjectsView,
     pub modal: Option<Modal>,
     pub screen: Option<Screen>,
     /// Something that needs the terminal, for the run loop to do.
@@ -130,8 +143,8 @@ impl App {
         let mut app = App {
             workspace: None,
             project: None,
-            cards: settings::get().view.unwrap_or_default() == View::Cards,
-            project_cards: settings::get().projects_view.unwrap_or_default() == ProjectsView::Cards,
+            view: settings::get().view.unwrap_or_default(),
+            projects_view: settings::get().projects_view.unwrap_or_default(),
             modal: None,
             screen: None,
             action: None,
@@ -139,7 +152,7 @@ impl App {
             quit: false,
         };
         match location {
-            Location::Workspace(root) => app.workspace = Some(WorkspaceView::load(root)),
+            Location::Workspace(root) => app.workspace = Some(WorkspaceView::load(root, false)),
             Location::Project(root) => {
                 app.project = Some(ProjectView::new(Project::load(&root)?));
             }
@@ -148,6 +161,13 @@ impl App {
             app.warn(warning.clone());
         }
         Ok(app)
+    }
+
+    /// What the project on screen calls its pieces.
+    fn piece_word(&self) -> Word {
+        let pv = self.project.as_ref();
+        pv.map(|pv| pv.project.manifest.piece_word.clone())
+            .unwrap_or_default()
     }
 
     fn run(&mut self, terminal: &mut DefaultTerminal) -> Result<()> {
@@ -192,8 +212,10 @@ impl App {
         match self.modal {
             Some(Modal::Input(_)) => return self.handle_input_key(key),
             Some(Modal::Review(_)) => return self.handle_review_key(key),
+            Some(Modal::Status(_)) => return self.handle_status_key(key),
             Some(Modal::Add(_)) => return self.handle_add_key(key),
             Some(Modal::Jot { .. }) => return self.handle_jot_key(key),
+            Some(Modal::Redeliver) => return self.handle_redeliver_key(key),
             Some(Modal::Help) => {
                 self.modal = None;
                 return;
@@ -203,6 +225,8 @@ impl App {
         self.message = None;
         if self.screen.is_some() {
             self.handle_screen_key(key);
+        } else if self.handle_board_key(key.code) {
+            // It was a key that works differently there.
         } else if self.project.is_some() {
             self.handle_project_key(key);
         } else {
@@ -223,7 +247,7 @@ impl App {
             return;
         };
         // In the grid, left and right move between cards, so only enter opens one.
-        if self.project_cards {
+        if self.projects_view == ProjectsView::Cards {
             match key.code {
                 KeyCode::Left | KeyCode::Char('h') => return ws.step(-1),
                 KeyCode::Right | KeyCode::Char('l') => return ws.step(1),
@@ -233,11 +257,17 @@ impl App {
             }
         }
         match key.code {
-            KeyCode::Char('v') => self.project_cards = !self.project_cards,
-            KeyCode::Char('s') => self.set_project_status(None),
-            KeyCode::Char(c @ '1'..='9') => {
-                self.set_project_status(Some((c as u8 - b'1') as usize));
+            KeyCode::Char('v') => self.projects_view = self.projects_view.next(),
+            KeyCode::Char('s') => self.pick_status(),
+            KeyCode::Char('1'..='9') => self.set_project_status(key.code),
+            KeyCode::Char('x') => self.toggle_dead_letter(),
+            KeyCode::Char('D') => {
+                if ws.report.dead_letters() == 0 {
+                    return self.info("There are no dead letters here. x makes one.");
+                }
+                ws.show_dead_letters(!ws.dead_letters);
             }
+            KeyCode::Char('?') => self.modal = Some(Modal::Help),
             KeyCode::Char('d') => self.ask_about_project(Asking::ProjectDescription),
             KeyCode::Char('o') => self.ask_about_project(Asking::ProjectNote),
             KeyCode::Char('q') | KeyCode::Esc => self.quit = true,
@@ -263,12 +293,11 @@ impl App {
     }
 
     fn handle_project_key(&mut self, key: KeyEvent) {
-        let cards = self.cards;
         let Some(pv) = self.project.as_mut() else {
             return;
         };
         // In the grid, left and right move between cards, so only esc and backspace go back.
-        if cards {
+        if self.view == View::Cards {
             let across = pv.columns.max(1) as isize;
             let step = match key.code {
                 KeyCode::Left | KeyCode::Char('h') => Some(-1),
@@ -282,7 +311,7 @@ impl App {
             }
         }
         match key.code {
-            KeyCode::Char('v') => self.cards = !cards,
+            KeyCode::Char('v') => self.view = self.view.next(),
             KeyCode::Char('m') => {
                 let r = pv.project.rollup();
                 if r.front + r.back == 0 {
@@ -311,19 +340,12 @@ impl App {
                 }
                 Err(e) => self.warn(e.to_string()),
             },
-            KeyCode::Char('s') => {
-                if let Some(i) = pv.state.selected() {
-                    let statuses = &pv.project.manifest.statuses;
-                    let next = statuses.next(&pv.project.pieces[i].status).to_string();
-                    self.set(i, MetaKey::Status, &next);
-                }
-            }
-            KeyCode::Char(c @ '1'..='9') => {
-                let index = (c as u8 - b'1') as usize;
+            KeyCode::Char('s') => self.pick_status(),
+            KeyCode::Char('1'..='9') => {
+                let statuses = &pv.project.manifest.statuses;
                 if let Some(i) = pv.state.selected()
-                    && let Some(status) = pv.project.manifest.statuses.get(index)
+                    && let Some(status) = keys::picked_status(key.code, statuses)
                 {
-                    let status = status.to_string();
                     self.set(i, MetaKey::Status, &status);
                 }
             }
@@ -423,7 +445,7 @@ impl App {
             }
             Ok(_) => {
                 let title = pv.project.pieces[index].title.clone();
-                self.info(format!("{title}: {} set.", key.name()));
+                self.info(format!("{title}: {}.", keys::set_message(key, value)));
             }
             Err(e) => self.warn(e.to_string()),
         }
@@ -431,16 +453,18 @@ impl App {
 }
 
 impl WorkspaceView {
-    fn load(root: PathBuf) -> WorkspaceView {
+    fn load(root: PathBuf, dead_letters: bool) -> WorkspaceView {
         let report = report::workspace_report(&root);
-        let rows = report::tree_rows(&report.projects);
+        let rows = report::tree_rows(&report.projects, dead_letters);
         let mut ws = WorkspaceView {
             root,
             report,
+            dead_letters,
             rows,
             state: TableState::default(),
             columns: 1,
             top_band: 0,
+            board: board::Scroll::default(),
         };
         ws.select_first();
         ws
@@ -448,13 +472,32 @@ impl WorkspaceView {
 
     fn reload(&mut self) {
         let selected = self.selected_root();
-        *self = WorkspaceView::load(std::mem::take(&mut self.root));
+        *self = WorkspaceView::load(std::mem::take(&mut self.root), self.dead_letters);
         if let Some(root) = selected
             && let Some(row) = self.rows.iter().position(|r| {
                 matches!(r, TreeRow::Project { index, .. } if self.report.projects[*index].root == root)
             })
         {
             self.state.select(Some(row));
+        }
+    }
+
+    fn show_dead_letters(&mut self, show: bool) {
+        self.dead_letters = show;
+        self.update_rows();
+    }
+
+    /// Lays the rows out again, keeping the selection, or the next project if it's now hidden.
+    pub(super) fn update_rows(&mut self) {
+        let selected = self.selected_index().unwrap_or(0);
+        self.rows = report::tree_rows(&self.report.projects, self.dead_letters);
+        let next = self
+            .rows
+            .iter()
+            .position(|r| matches!(r, TreeRow::Project { index, .. } if *index >= selected));
+        match next {
+            Some(row) => self.state.select(Some(row)),
+            None => self.select_last(),
         }
     }
 
@@ -540,6 +583,7 @@ impl ProjectView {
             matter: false,
             columns: 1,
             top_row: 0,
+            board: board::Scroll::default(),
         };
         view.select_near(0);
         view

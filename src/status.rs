@@ -35,7 +35,7 @@ impl Statuses {
             // A status is written on one header line, and a trailing `\` would continue it.
             if name.contains(char::is_control) || name.ends_with('\\') {
                 return Err(format!(
-                    "has a name that can't be written to a piece: {name:?}"
+                    "has a name that can't be written to a file: {name:?}"
                 ));
             }
             if out.parse(name).is_some() {
@@ -79,12 +79,6 @@ impl Statuses {
         &self.0[0]
     }
 
-    /// The status after `current`, wrapping from the last to the first.
-    pub fn next(&self, current: &str) -> &str {
-        let next = self.position(current).map_or(0, |i| (i + 1) % self.len());
-        &self.0[next]
-    }
-
     /// `drafting, revision or done`
     pub fn choices(&self) -> String {
         match self.0.split_last() {
@@ -122,14 +116,6 @@ mod tests {
         );
         assert_eq!(s.parse("idea"), Some("Idea"));
         assert_eq!(s.first(), "Idea");
-    }
-
-    #[test]
-    fn cycles() {
-        let s = Statuses::default();
-        assert_eq!(s.next("drafting"), "revision");
-        assert_eq!(s.next("done"), "drafting");
-        assert_eq!(statuses(&["only"]).unwrap().next("only"), "only");
     }
 
     #[test]

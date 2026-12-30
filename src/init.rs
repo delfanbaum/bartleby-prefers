@@ -14,6 +14,7 @@ use crate::manifest::{Manifest, manifest_path};
 use crate::project::Project;
 use crate::settings;
 use crate::status::Statuses;
+use crate::word::Word;
 use crate::workspace::{self, Location};
 use crate::write::{self, SIDE_FILE_MARKER, WriteOutcome};
 
@@ -160,7 +161,8 @@ fn excluded_pieces(pieces: &[String], setup: &Setup) -> Result<Vec<String>> {
         let name = name.strip_prefix("./").unwrap_or(name);
         if !pieces.iter().any(|p| p == name) {
             bail!(
-                "cannot exclude `{name}`: it is not one of the pieces init found ({})",
+                "cannot exclude `{name}`: it is not one of the {} init found ({})",
+                settings::get().piece_word.clone().unwrap_or_default().many,
                 if pieces.is_empty() {
                     "none".to_string()
                 } else {
@@ -322,6 +324,13 @@ fn manifest_text(
         doc["statuses"] = value(statuses.iter().collect::<Array>());
     }
     let global = settings::get();
+    if let Some(word) = global
+        .piece_word
+        .as_ref()
+        .filter(|w| **w != Word::default())
+    {
+        doc["piece_word"] = value(word.to_value());
+    }
     for (key, mine) in [
         ("notes_file", &global.notes_file),
         ("sketches_dir", &global.sketches_dir),

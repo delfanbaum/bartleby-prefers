@@ -4,19 +4,24 @@ use ratatui::style::{Color, Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Cell, Clear, Padding, Paragraph, Row, Table, Wrap};
 
+use super::board;
 use super::cards;
 use super::edit_loop::Review;
 use super::field::Field;
+use super::keys;
 use super::notes_view;
 use super::preview;
 use super::projects;
+use super::status_picker;
 use super::{App, Asking, Modal, ProjectView, Screen, WorkspaceView};
 use crate::format::MetaKey;
 use crate::history::{self, History};
 use crate::progress::{self, Progress};
 use crate::project::{Piece, Rollup};
 use crate::report;
+use crate::settings::View;
 use crate::status::Statuses;
+use crate::workspace;
 
 pub(super) fn draw(frame: &mut Frame, app: &mut App) {
     if app.screen.is_some() {
@@ -58,12 +63,14 @@ fn draw_modal(frame: &mut Frame, app: &mut App) {
             let hint = "enter save · esc cancel · ctrl-u clear";
             draw_prompt(frame, &title, &mut input.field, rows, hint);
         }
+        Some(Modal::Status(picker)) => status_picker::draw(frame, picker),
         Some(Modal::Add(name)) => {
+            let word = pv.map_or(String::new(), |pv| pv.project.manifest.piece_word.a());
             let title = pv
                 .and_then(|pv| pv.state.selected())
                 .and_then(piece)
-                .map_or("Add a piece".to_string(), |p| {
-                    format!("Add a piece after {}", p.file)
+                .map_or(format!("Add {word}"), |p| {
+                    format!("Add {word} after {}", p.file)
                 });
             let hint = "a new name makes the file · enter add · esc cancel";
             draw_prompt(frame, &title, name, 1, hint);
@@ -72,7 +79,19 @@ fn draw_modal(frame: &mut Frame, app: &mut App) {
             let title = if *todo { "New to-do" } else { "New note" };
             draw_prompt(frame, title, field, 3, "enter save · esc cancel");
         }
-        Some(Modal::Help) => draw_help(frame, app.workspace.is_some()),
+        Some(Modal::Redeliver) => {
+            let title = pv.map_or("", |pv| pv.project.title.as_str());
+            let title = format!("{title} is a dead letter");
+            let inner = dialog(frame, &title, TYPING_WIDTH, 3);
+            let keys = "y I would prefer to · n I would prefer not to";
+            let lines = vec![
+                Line::from("Redeliver it to the workspace?"),
+                Line::default(),
+                Line::from(keys).dim(),
+            ];
+            frame.render_widget(Paragraph::new(lines), inner);
+        }
+        Some(Modal::Help) => keys::draw_help(frame, app),
         None => {}
     }
 }
@@ -84,11 +103,11 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
     let keys = match (app.screen.as_mut(), app.project.as_ref()) {
         (Some(Screen::Preview(view)), Some(pv)) => {
             preview::draw(frame, body, pv, view);
-            preview::keys(view)
+            preview::keys(view, &pv.project.manifest.piece_word)
         }
         (Some(Screen::Notes(view)), Some(pv)) => {
             notes_view::draw(frame, body, pv, view);
-            notes_view::KEYS
+            notes_view::keys(&pv.project.manifest.piece_word)
         }
         _ => return,
     };
@@ -123,15 +142,17 @@ fn draw_views(frame: &mut Frame, app: &mut App) {
         && let Some((progress, line)) = progress
     {
         draw_project_header(frame, header, pv, line);
-        if app.cards && !pv.visible().is_empty() {
-            cards::draw(frame, body, pv, &progress);
-        } else {
-            draw_project(frame, body, pv, &progress);
+        match app.view {
+            View::Cards if !pv.visible().is_empty() => cards::draw(frame, body, pv, &progress),
+            View::Board if !pv.visible().is_empty() => {
+                board::draw_pieces(frame, body, pv, &progress);
+            }
+            _ => draw_project(frame, body, pv, &progress),
         }
         draw_piece_detail(frame, detail, pv);
     } else if let Some(ws) = app.workspace.as_mut() {
         draw_workspace_header(frame, header, ws);
-        projects::draw(frame, body, ws, app.project_cards);
+        projects::draw(frame, body, ws, app.projects_view);
         draw_workspace_detail(frame, detail, ws);
     }
     draw_footer(frame, footer, app);
@@ -162,44 +183,6 @@ fn progress_line(progress: &Progress, no_history: bool) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("  ·  "))
 }
 
-const HELP: [(&str, &str); 19] = [
-    ("h j k l", "move"),
-    ("v", "table or cards"),
-    ("m", "front and back matter"),
-    ("J K", "reorder"),
-    ("e", "edit the piece"),
-    ("p", "preview the piece"),
-    ("enter", "piece details"),
-    ("a", "add a piece"),
-    ("x", "exclude or include"),
-    ("n", "notes and to-dos"),
-    ("E", "edit the notes file"),
-    ("s", "cycle status"),
-    ("1-9", "set status"),
-    ("d", "description"),
-    ("t", "target"),
-    ("r", "reload"),
-    ("esc", "back"),
-    ("?", "this list"),
-    ("q", "quit"),
-];
-
-fn draw_help(frame: &mut Frame, in_workspace: bool) {
-    let area = dialog(frame, "keys", 36, HELP.len() as u16);
-    let lines: Vec<Line> = HELP
-        .iter()
-        // There's nowhere to go back to when bart was started in the project.
-        .filter(|(key, _)| *key != "esc" || in_workspace)
-        .map(|(key, what)| {
-            Line::from(vec![
-                Span::from(format!("{key:<11}")).bold(),
-                Span::from(*what),
-            ])
-        })
-        .collect();
-    frame.render_widget(Paragraph::new(lines), area);
-}
-
 /// A box of this size in the middle of the screen, or as much of one as fits, cleared.
 fn popup(frame: &mut Frame, width: u16, height: u16) -> Rect {
     let area = frame.area();
@@ -221,7 +204,7 @@ const DIALOG_SIDES: u16 = 4;
 const TYPING_WIDTH: u16 = 72;
 
 /// A titled popup with room for `rows` lines, and the area inside it.
-fn dialog(frame: &mut Frame, title: &str, width: u16, rows: u16) -> Rect {
+pub(super) fn dialog(frame: &mut Frame, title: &str, width: u16, rows: u16) -> Rect {
     let area = popup(frame, width, rows.saturating_add(2));
     let block = Block::bordered()
         .title(format!(" {title} ").bold())
@@ -271,19 +254,11 @@ fn draw_review(frame: &mut Frame, review: &mut Review, pv: &ProjectView) {
     let statuses = &pv.project.manifest.statuses;
     let mut choices = vec![Span::from("status  ").bold()];
     for (i, name) in statuses.iter().enumerate() {
-        let style = status_style(i, statuses.len());
-        let number = if i < 9 {
-            format!("{} ", i + 1)
-        } else {
-            String::new()
-        };
+        let (label, style) = keys::status_choice(i, name, statuses.len());
         choices.push(if i == review.status {
-            Span::styled(
-                format!("[{number}{name}]"),
-                style.add_modifier(Modifier::BOLD),
-            )
+            Span::styled(format!("[{label}]"), style.add_modifier(Modifier::BOLD))
         } else {
-            Span::styled(format!(" {number}{name} "), style)
+            Span::styled(format!(" {label} "), style)
         });
         choices.push(Span::from("  "));
     }
@@ -336,29 +311,19 @@ fn selected_style() -> Style {
 }
 
 fn draw_workspace_header(frame: &mut Frame, area: Rect, ws: &WorkspaceView) {
-    let n = ws.report.projects.len();
-    let week: Vec<i64> = ws
-        .report
-        .projects
-        .iter()
-        .filter_map(|p| p.words_this_week)
-        .collect();
-    let week = if week.is_empty() {
-        String::new()
-    } else {
-        format!(" · {} this week", report::signed(week.iter().sum()))
-    };
+    let mut summary = ws.report.summary();
+    let dead = ws.report.dead_letters();
+    if dead > 0 {
+        let shown = if ws.dead_letters { " shown" } else { "" };
+        summary.push(format!("{}{shown} (D)", report::dead_letter_count(dead)));
+    }
     let text = vec![
         Line::from(vec![
             "bart".bold(),
             "  workspace  ".dim(),
             Span::raw(ws.root.display().to_string()),
         ]),
-        Line::from(format!(
-            "{n} project{} · {} words{week}",
-            if n == 1 { "" } else { "s" },
-            report::thousands(ws.report.words)
-        )),
+        Line::from(summary.join("  ·  ")),
     ];
     frame.render_widget(
         Paragraph::new(text).block(Block::new().borders(Borders::BOTTOM)),
@@ -372,7 +337,8 @@ fn draw_workspace_detail(frame: &mut Frame, area: Rect, ws: &WorkspaceView) {
         .map(|p| {
             let mut spans = vec![Span::raw(p.root.display().to_string()).dim()];
             if p.rollup.uncounted > 0 {
-                spans.push(format!("  {} piece(s) could not be counted", p.rollup.uncounted).red());
+                let count = p.piece_word.count(p.rollup.uncounted);
+                spans.push(format!("  {count} could not be counted").red());
             }
             Line::from(spans)
         })
@@ -395,7 +361,13 @@ fn draw_project_header(frame: &mut Frame, area: Rect, pv: &ProjectView, progress
     if let Some(kind) = &p.kind {
         title.push(format!("  {kind}").dim());
     }
-    let mut stats: Vec<Span> = vec![Span::raw(format!("{}  ·  ", report::piece_count(&r)))];
+    if p.manifest.dead_letter || workspace::in_dead_letters(&p.root) {
+        title.push("  dead letter".dim());
+    }
+    let mut stats: Vec<Span> = vec![Span::raw(format!(
+        "{}  ·  ",
+        report::piece_count(&r, &p.manifest.piece_word)
+    ))];
     stats.extend(tally_spans(&r, true));
     stats.push(Span::raw(format!(
         "·  words {}",
@@ -461,7 +433,10 @@ fn draw_project(frame: &mut Frame, area: Rect, pv: &mut ProjectView, progress: &
     if visible.is_empty() {
         frame.render_widget(
             Paragraph::new(vec![
-                Line::from("This project has no pieces yet."),
+                Line::from(format!(
+                    "This project has no {} yet.",
+                    pv.project.manifest.piece_word.many
+                )),
                 Line::from("Press a to add one.").dim(),
             ]),
             area,
@@ -550,14 +525,6 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
         frame.render_widget(Paragraph::new(Span::styled(msg.text.clone(), style)), area);
         return;
     }
-    let help = if app.project.is_some() && app.cards {
-        "v table · p preview · n notes · e edit · a add · x exclude · s status · d description · t target · ? more · q quit"
-    } else if app.project.is_some() {
-        "v cards · p preview · n notes · e edit · a add · x exclude · s status · d description · t target · ? more · q quit"
-    } else if app.project_cards {
-        "v rows · enter open · s status · o note · d description · r reload · q quit"
-    } else {
-        "v cards · enter open · s status · o note · d description · r reload · q quit"
-    };
+    let help = keys::footer(app, area.width);
     frame.render_widget(Paragraph::new(Span::raw(help).dim()), area);
 }

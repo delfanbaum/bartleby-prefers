@@ -11,10 +11,11 @@
 # Only this file can set it: a project can't choose what runs on your machine.
 # editor = "nvim"                # e.g. "emacs -nw", "emacsclient -t", "code --wait"
 
-# How the TUI shows a project when it opens: "cards" or "table".
+# How the TUI shows a project when it opens: "cards", "board" (a column for each status)
+# or "table".
 # view = "cards"
 
-# How it shows a workspace, the list of your projects: "rows" or "cards".
+# How it shows a workspace, the list of your projects: "rows", "cards" or "board".
 # projects_view = "rows"
 
 # The author `bart init` offers for a new project.
@@ -50,6 +51,10 @@ manifests = ["_book.toml", "_project.toml"]
 # The statuses a piece can have, in order. A piece with none counts as the first.
 # A project with its own `statuses` uses those instead.
 statuses = ["drafting", "revision", "done"]
+
+# What to call a piece, wherever bart shows the word: "file", "chapter", "poem"... For an
+# unusual plural, give both: ["opus", "opera"]. A project can have its own.
+# piece_word = "piece"
 
 # --- Builds --------------------------------------------------------------
 # The same table as [build] in _book.toml.

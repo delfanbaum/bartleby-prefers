@@ -61,7 +61,7 @@ function M.show(dir)
       vim.notify(warnings, vim.log.levels.WARN)
     end
     if #report.pieces == 0 then
-      vim.notify("No pieces in " .. report.title .. ".")
+      vim.notify("No " .. report.piece_word.many .. " in " .. report.title .. ".")
       return
     end
     local lines, items = M.lines(report.pieces), {}

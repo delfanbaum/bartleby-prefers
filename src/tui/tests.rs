@@ -206,6 +206,90 @@ fn help_opens_and_any_key_closes_it() {
 }
 
 #[test]
+fn help_lists_the_keys_and_statuses_of_the_view_it_is_opened_in() {
+    let f = Fixture::new();
+    let mut app = f.workspace();
+    press(&mut app, KeyCode::End);
+    keys(&mut app, "?");
+    let shown = screen(&mut app, 80, 24);
+    for part in [
+        "open the project",
+        "choose a status",
+        "1-4        1 active  2 hold  3 review  4 done",
+        "add a dated note",
+        "q esc      quit",
+    ] {
+        assert!(shown.contains(part), "{part}: {shown}");
+    }
+    assert!(!shown.contains("exclude or include"), "{shown}");
+    // Any key closes it, and does nothing else.
+    keys(&mut app, "q");
+    assert!(app.modal.is_none() && !app.quit);
+
+    press(&mut app, KeyCode::Enter);
+    keys(&mut app, "?");
+    let shown = screen(&mut app, 80, 24);
+    for part in [
+        "h j k l    move",
+        "1-3        1 drafting  2 revision  3 done",
+        "esc        back",
+        "q          quit",
+    ] {
+        assert!(shown.contains(part), "{part}: {shown}");
+    }
+}
+
+#[test]
+fn help_wraps_a_projects_own_statuses_and_still_fits() {
+    let f = Fixture::new();
+    let manifest = f.read("_book.toml");
+    let statuses =
+        r#"statuses = ["sketch", "draft", "review", "revise", "out on submission", "done"]"#;
+    fs::write(
+        f.novel().join("_book.toml"),
+        format!("{statuses}\n{manifest}"),
+    )
+    .unwrap();
+    let mut app = f.project();
+    assert!(screen(&mut app, 130, 24).contains("s/1-6 status"));
+    keys(&mut app, "?");
+    let shown = screen(&mut app, 80, 24);
+    for part in [
+        "h j k l    move",
+        "1-6        1 sketch",
+        "5 out on submission",
+        "6 done",
+        "q          quit",
+    ] {
+        assert!(shown.contains(part), "{part}: {shown}");
+    }
+}
+
+#[test]
+fn the_footer_always_has_room_for_help() {
+    let f = Fixture::new();
+    assert!(screen(&mut f.workspace(), 80, 24).contains("s/1-4 status"));
+    for mut app in [f.workspace(), f.project()] {
+        for width in [40, 80, 130] {
+            let shown = screen(&mut app, width, 24);
+            assert!(shown.contains("? more · q quit"), "{width}: {shown}");
+        }
+    }
+}
+
+#[test]
+fn setting_a_status_says_which() {
+    let f = Fixture::new();
+    let mut app = f.workspace();
+    press(&mut app, KeyCode::End);
+    keys(&mut app, "2");
+    assert!(screen(&mut app, 80, 24).contains("The Salt Year: status set to hold."));
+    press(&mut app, KeyCode::Enter);
+    keys(&mut app, "3");
+    assert!(screen(&mut app, 80, 24).contains("Arrival: status set to done."));
+}
+
+#[test]
 fn v_toggles_cards_which_move_in_a_grid() {
     let f = Fixture::new();
     let mut app = f.project();
@@ -225,8 +309,11 @@ fn v_toggles_cards_which_move_in_a_grid() {
     // Down from the third card lands on the last one, though nothing is right below it.
     keys(&mut app, "lj");
     assert_eq!(selected(&app), Some(4));
-    keys(&mut app, "hv");
+    // Then the board, then the table.
+    keys(&mut app, "hvv");
     assert!(screen(&mut app, 100, 32).contains("description"));
+    keys(&mut app, "v");
+    assert_eq!(app.view, View::Cards);
 }
 
 #[test]
@@ -243,8 +330,8 @@ fn m_shows_the_front_and_back_matter() {
         let selected = pv.state.selected().unwrap();
         pv.project.pieces[selected].file.clone()
     };
-    // In both views, with room for everything.
-    for view in ["", "v"] {
+    // In the cards and the table, with room for everything.
+    for view in ["", "vv"] {
         let mut app = f.project();
         keys(&mut app, view);
         let shown = screen(&mut app, 110, 40);
@@ -304,7 +391,9 @@ fn cards_scroll_to_the_selected_one() {
 #[test]
 fn any_size_of_terminal_can_be_drawn() {
     let f = Fixture::new();
-    for layout in ["", "v", "?", "a", "d", "t", "na", "review"] {
+    for layout in [
+        "", "v", "vG", "vmL", "vv", "?", "s", "a", "d", "t", "na", "review",
+    ] {
         let mut app = f.project();
         if layout == "review" {
             app.edit_piece(0, |_| Ok(exit("true")));
@@ -615,7 +704,7 @@ fn the_workspace_shows_each_projects_status_description_and_newest_note() {
     }
     // The settings are separate.
     press(&mut app, KeyCode::Enter);
-    assert!(app.cards);
+    assert_eq!(app.view, View::Cards);
     assert!(screen(&mut app, 92, 40).contains("Arrival"));
 }
 
@@ -624,7 +713,8 @@ fn a_project_is_changed_from_the_workspace_in_the_same_dialog() {
     let f = Fixture::new();
     let mut app = f.workspace();
     press(&mut app, KeyCode::End);
-    keys(&mut app, "s");
+    keys(&mut app, "ss");
+    press(&mut app, KeyCode::Enter);
     assert!(f.read("_book.toml").contains("status = \"hold\""));
     keys(&mut app, "3");
     assert!(f.read("_book.toml").contains("status = \"review\""));
@@ -675,7 +765,7 @@ fn a_project_open_in_an_editor_is_left_alone() {
     press(&mut app, KeyCode::End);
     let before = f.read("_book.toml");
     fs::write(f.novel().join("._book.toml.swp"), "").unwrap();
-    keys(&mut app, "s");
+    keys(&mut app, "2");
     assert_eq!(f.read("_book.toml"), before);
     assert!(app.message.as_ref().is_some_and(|m| m.warn));
     assert!(screen(&mut app, 92, 40).contains("The Salt Year  [active]"));
@@ -743,11 +833,355 @@ fn project_cards_move_by_strip_and_scroll() {
 fn any_size_of_terminal_can_show_the_workspace() {
     let f = Fixture::new();
     describe_novel(&f);
-    for layout in ["", "v", "d", "o", "vG", "G"] {
+    for layout in ["", "v", "d", "o", "vG", "G", "vv", "vvlL", "s"] {
         let mut app = f.workspace();
         keys(&mut app, layout);
         for (width, height) in [(1, 1), (10, 3), (31, 8), (60, 12), (300, 100)] {
             screen(&mut app, width, height);
         }
+    }
+}
+
+#[test]
+fn the_board_has_a_column_for_each_status() {
+    let f = Fixture::new();
+    let mut app = f.project();
+    keys(&mut app, "v");
+    let shown = screen(&mut app, 94, 30);
+    let headers = shown.lines().find(|l| l.contains("1 drafting")).unwrap();
+    assert!(
+        headers.contains("2 revision 1") && headers.contains("3 done 1"),
+        "{shown}"
+    );
+    assert!(shown.contains("╔ 1  Arrival"), "{shown}");
+    assert!(shown.contains("v table · H/L move"), "{shown}");
+    // All three fit in the usual width.
+    let shown = screen(&mut app, 80, 24);
+    assert!(shown.contains("3 done") && !shown.contains('›'), "{shown}");
+}
+
+#[test]
+fn moving_a_card_on_the_board_sets_its_status_and_keeps_it_selected() {
+    let f = Fixture::new();
+    let mut app = f.project();
+    let selected = |app: &App| app.project.as_ref().unwrap().state.selected();
+    keys(&mut app, "vL");
+    assert!(f.read("01-arrival.adoc").contains(":status: revision"));
+    assert_eq!(selected(&app), Some(0));
+    assert!(screen(&mut app, 94, 30).contains("Arrival: status set to revision."));
+    // It stops at the last column.
+    keys(&mut app, "LLL");
+    assert!(f.read("01-arrival.adoc").contains(":status: done"));
+    keys(&mut app, "HHH");
+    assert!(f.read("01-arrival.adoc").contains(":status: drafting"));
+    assert_eq!(selected(&app), Some(0));
+}
+
+#[test]
+fn the_board_moves_by_column_and_never_reorders() {
+    let f = Fixture::new();
+    let mut app = f.project();
+    keys(&mut app, "v");
+    screen(&mut app, 94, 30);
+    let status = |app: &App| {
+        let pv = app.project.as_ref().unwrap();
+        pv.project.pieces[pv.state.selected().unwrap()]
+            .status
+            .clone()
+    };
+    keys(&mut app, "j");
+    assert_eq!(status(&app), "drafting");
+    keys(&mut app, "l");
+    assert_eq!(status(&app), "revision");
+    keys(&mut app, "ll");
+    assert_eq!(status(&app), "done");
+    // With nothing in revision, it goes straight past.
+    keys(&mut app, "hLh");
+    assert_eq!(status(&app), "drafting");
+
+    let before = f.read("_book.toml");
+    keys(&mut app, "gJK");
+    assert_eq!(f.read("_book.toml"), before);
+    assert!(screen(&mut app, 94, 30).contains("can't reorder pieces on the board"));
+}
+
+#[test]
+fn a_board_scrolls_down_and_across() {
+    let f = Fixture::new();
+    let mut app = f.project();
+    keys(&mut app, "v");
+    // One column across, and one card down.
+    let shown = screen(&mut app, 30, 15);
+    assert!(
+        shown.contains("Arrival") && shown.contains("more below") && shown.contains('›'),
+        "{shown}"
+    );
+    keys(&mut app, "G");
+    let shown = screen(&mut app, 30, 15);
+    assert!(
+        shown.contains("╔ ") && shown.contains("more above"),
+        "{shown}"
+    );
+    keys(&mut app, "l");
+    let shown = screen(&mut app, 30, 15);
+    assert!(
+        shown.contains("‹ 2 revision") && shown.contains("╔ 2  The House"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn projects_have_a_board_too() {
+    let f = Fixture::new();
+    describe_novel(&f);
+    let mut app = f.workspace();
+    keys(&mut app, "vv");
+    let shown = screen(&mut app, 80, 30);
+    for part in ["1 active", "2 hold 1", "3 review 0", "4 done 0", "prose/"] {
+        assert!(shown.contains(part), "{part}: {shown}");
+    }
+    keys(&mut app, "l");
+    assert!(screen(&mut app, 80, 30).contains("╔ The Salt Year"));
+    keys(&mut app, "L");
+    assert!(f.read("_book.toml").contains("status = \"review\""));
+    let shown = screen(&mut app, 80, 30);
+    assert!(
+        shown.contains("3 review 1") && shown.contains("╔ The Salt Year"),
+        "{shown}"
+    );
+    press(&mut app, KeyCode::Enter);
+    assert!(app.project.is_some());
+}
+
+#[test]
+fn a_broken_project_stays_put_on_the_board() {
+    let f = Fixture::new();
+    fs::write(f.novel().join("_book.toml"), "pieces = 3\n").unwrap();
+    let mut app = f.workspace();
+    press(&mut app, KeyCode::End);
+    keys(&mut app, "vvL");
+    assert!(app.message.as_ref().is_some_and(|m| m.warn));
+    assert_eq!(f.read("_book.toml"), "pieces = 3\n");
+    assert!(screen(&mut app, 80, 40).contains("error:"));
+}
+
+/// Whether the workspace on screen has this text, at the usual size.
+fn shows(app: &mut App, text: &str) -> bool {
+    screen(app, 92, 40).contains(text)
+}
+
+#[test]
+fn x_makes_a_dead_letter_and_d_shows_it_dimmed() {
+    let f = Fixture::new();
+    for views in ["", "v", "vv"] {
+        let mut app = f.workspace();
+        keys(&mut app, views);
+        press(&mut app, KeyCode::End);
+        while !app
+            .workspace
+            .as_ref()
+            .unwrap()
+            .selected()
+            .unwrap()
+            .root
+            .ends_with("the-salt-year")
+        {
+            keys(&mut app, "j");
+        }
+        keys(&mut app, "x");
+        assert!(f.read("_book.toml").contains("dead_letter = true"));
+        assert!(shows(&mut app, "made a dead letter"));
+        keys(&mut app, "k");
+        assert!(!shows(&mut app, "The Salt Year"));
+        assert!(shows(&mut app, "2 projects  ·  1 dead letter (D)"));
+        assert!(app.workspace.as_ref().unwrap().selected().is_some());
+
+        keys(&mut app, "D");
+        assert!(shows(&mut app, "The Salt Year") && shows(&mut app, "1 dead letter shown (D)"));
+        let mut terminal = Terminal::new(TestBackend::new(92, 40)).unwrap();
+        terminal.draw(|frame| ui::draw(frame, &mut app)).unwrap();
+        let buffer = terminal.backend().buffer();
+        let dim = |text: &str| {
+            let cells = buffer.content().windows(text.len());
+            let mut found = cells.filter(|w| {
+                w.iter()
+                    .map(|c| c.symbol())
+                    .eq(text.split("").filter(|s| !s.is_empty()))
+            });
+            let cell = &found.next().unwrap()[0];
+            cell.modifier.contains(ratatui::style::Modifier::DIM)
+        };
+        assert!(dim("The Salt Year"), "{views}");
+        assert!(!dim("Small Hours"), "{views}");
+
+        press(&mut app, KeyCode::End);
+        while !app
+            .workspace
+            .as_ref()
+            .unwrap()
+            .selected()
+            .unwrap()
+            .root
+            .ends_with("the-salt-year")
+        {
+            keys(&mut app, "j");
+        }
+        keys(&mut app, "x");
+        assert!(f.read("_book.toml").contains("dead_letter = false"));
+        assert!(shows(&mut app, "3 projects") && !shows(&mut app, "(D)"));
+    }
+}
+
+#[test]
+fn a_dead_letters_folder_is_out_of_sight_and_x_cannot_change_that() {
+    let f = Fixture::new();
+    copy_dir(&f.novel(), &f.tmp.path().join("dead-letters/old-novel"));
+    let before =
+        fs::read_to_string(f.tmp.path().join("dead-letters/old-novel/_book.toml")).unwrap();
+    let mut app = f.workspace();
+    assert!(shows(&mut app, "3 projects  ·  1 dead letter (D)"));
+    assert!(!shows(&mut app, "dead-letters/"));
+    keys(&mut app, "Dgx");
+    assert!(shows(&mut app, "move it out of there"));
+    let after = fs::read_to_string(f.tmp.path().join("dead-letters/old-novel/_book.toml")).unwrap();
+    assert_eq!(before, after);
+}
+
+#[test]
+fn a_workspace_of_only_dead_letters_says_so() {
+    let f = Fixture::new();
+    let mut app = f.workspace();
+    keys(&mut app, "xxx");
+    for layout in ["", "v", "v"] {
+        keys(&mut app, layout);
+        assert!(shows(&mut app, "Every project here is a dead letter."));
+        // Nothing is selected, so nothing happens.
+        keys(&mut app, "jklhLHsxdo");
+        press(&mut app, KeyCode::Enter);
+        assert!(app.project.is_none() && app.modal.is_none());
+    }
+    keys(&mut app, "D");
+    assert!(shows(&mut app, "The Salt Year"));
+}
+
+#[test]
+fn editing_a_dead_letter_asks_whether_to_redeliver_it() {
+    let f = Fixture::new();
+    let manifest = format!("dead_letter = true\n{}", f.read("_book.toml"));
+    fs::write(f.novel().join("_book.toml"), &manifest).unwrap();
+    let mut app = f.project();
+    assert!(screen(&mut app, 100, 24).contains("novel  dead letter"));
+    for close in [KeyCode::Esc, KeyCode::Enter] {
+        app.edit_piece(0, write_more);
+        assert!(matches!(app.modal, Some(Modal::Review(_))));
+        press(&mut app, close);
+        assert!(screen(&mut app, 100, 24).contains("I would prefer not to"));
+        // An extra enter isn't an answer.
+        press(&mut app, KeyCode::Enter);
+        assert!(app.modal.is_some());
+        keys(&mut app, "n");
+        assert!(app.modal.is_none());
+        assert_eq!(f.read("_book.toml"), manifest);
+    }
+    app.edit_piece(0, write_more);
+    press(&mut app, KeyCode::Esc);
+    keys(&mut app, "y");
+    assert!(app.modal.is_none());
+    assert!(f.read("_book.toml").contains("dead_letter = false"));
+    assert!(screen(&mut app, 100, 24).contains("The Salt Year: redelivered."));
+    // It's not one any more, so it isn't asked again.
+    app.edit_piece(0, write_more);
+    press(&mut app, KeyCode::Esc);
+    assert!(app.modal.is_none());
+}
+
+#[test]
+fn s_opens_a_list_of_statuses_for_a_piece_or_a_project() {
+    let f = Fixture::new();
+    let mut app = f.project();
+    let before = f.read("01-arrival.adoc");
+    keys(&mut app, "s");
+    let shown = screen(&mut app, 80, 24);
+    for part in [
+        "Arrival: status",
+        "▌ 1 drafting  now",
+        "  2 revision",
+        "  3 done",
+    ] {
+        assert!(shown.contains(part), "{part}: {shown}");
+    }
+    // It goes round, and nothing is written until it's chosen.
+    keys(&mut app, "kjsj");
+    assert!(screen(&mut app, 80, 24).contains("▌ 3 done"));
+    press(&mut app, KeyCode::Esc);
+    assert!(app.modal.is_none() && !app.quit);
+    assert_eq!(f.read("01-arrival.adoc"), before);
+
+    keys(&mut app, "sj");
+    press(&mut app, KeyCode::Enter);
+    assert!(app.modal.is_none());
+    assert!(f.read("01-arrival.adoc").contains(":status: revision"));
+    // A number chooses at once.
+    keys(&mut app, "s3");
+    assert!(app.modal.is_none());
+    assert!(f.read("01-arrival.adoc").contains(":status: done"));
+
+    let mut app = f.workspace();
+    press(&mut app, KeyCode::End);
+    keys(&mut app, "s");
+    let shown = screen(&mut app, 80, 24);
+    assert!(
+        shown.contains("The Salt Year: status") && shown.contains("▌ 1 active  now"),
+        "{shown}"
+    );
+    keys(&mut app, "3");
+    assert!(f.read("_book.toml").contains("status = \"review\""));
+}
+
+#[test]
+fn a_project_can_have_its_own_word_for_pieces() {
+    let f = Fixture::new();
+    let manifest = format!("piece_word = \"essay\"\n{}", f.read("_book.toml"));
+    fs::write(f.novel().join("_book.toml"), manifest).unwrap();
+    let mut app = f.project();
+    assert!(screen(&mut app, 100, 30).contains("4 essays (+1 excluded)"));
+    for (typed, part) in [
+        ("?", "add an essay"),
+        ("a", "Add an essay after 01-arrival.adoc"),
+        ("p", "←/→ essay"),
+        ("n", "f this essay"),
+    ] {
+        keys(&mut app, typed);
+        let shown = screen(&mut app, 100, 30);
+        assert!(shown.contains(part) && !shown.contains("piece"), "{shown}");
+        press(&mut app, KeyCode::Esc);
+    }
+    // Each project in a workspace keeps its own.
+    let mut app = f.workspace();
+    let shown = screen(&mut app, 110, 40);
+    assert!(
+        shown.contains("4 essays (+1 excluded)") && shown.contains("2 pieces"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn the_details_fill_in_attributes_in_headings() {
+    let f = Fixture::new();
+    let manifest = f.read("_book.toml").replace(
+        "[front.attributes]\n",
+        "[front.attributes]\nplace = \"Rome\"\n",
+    );
+    fs::write(f.novel().join("_book.toml"), manifest).unwrap();
+    fs::write(
+        f.novel().join("01-arrival.adoc"),
+        "= Arrival\n:who: Mara\n\n== {who} in {place}\n\nHere is {who}.\n\n:who: Sam\n\n== {who}, {nope}\n\nText.\n",
+    )
+    .unwrap();
+    let mut app = f.project();
+    press(&mut app, KeyCode::Enter);
+    let shown = screen(&mut app, 120, 30);
+    for part in ["Mara in Rome", "Sam, {nope}"] {
+        assert!(shown.contains(part), "{part}: {shown}");
     }
 }

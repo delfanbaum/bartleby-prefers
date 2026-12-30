@@ -7,6 +7,7 @@ use crate::manifest::{Place, manifest_path, reordered, with_excluded, with_value
 use crate::notes;
 use crate::project::Project;
 use crate::status::Statuses;
+use crate::workspace;
 use crate::write::{WriteError, WriteOutcome, update_file};
 
 /// Validates and normalizes a value for `key`.
@@ -118,6 +119,31 @@ pub fn set_project_meta(
                     with_value(&text, key.name(), new.as_str())
                 }
             })
+    })?;
+    *project = Project::load(&project.root)?;
+    Ok(outcome)
+}
+
+/// Why some dead letters can't be redelivered.
+pub const IN_DEAD_LETTERS: &str =
+    "it's in a dead-letters folder, so move it out of there to redeliver it";
+
+/// Whether the project is a dead letter that `set_dead_letter` can bring back.
+pub fn can_redeliver(project: &Project) -> bool {
+    project.manifest.dead_letter && !workspace::in_dead_letters(&project.root)
+}
+
+/// Makes the project a dead letter, or an ordinary project again, in its manifest, then reloads
+/// it.
+pub fn set_dead_letter(project: &mut Project, dead: bool) -> AnyResult<WriteOutcome> {
+    let path = manifest_path(&project.root);
+    let was = project.manifest.dead_letter;
+    let outcome = update_file(&project.root, &path, |src| {
+        if was == dead {
+            Ok(src.to_string())
+        } else {
+            with_value(src, "dead_letter", dead)
+        }
     })?;
     *project = Project::load(&project.root)?;
     Ok(outcome)

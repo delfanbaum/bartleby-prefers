@@ -26,5 +26,6 @@ pub mod status;
 #[cfg(feature = "tui")]
 pub mod tui;
 pub mod volksbuch;
+pub mod word;
 pub mod workspace;
 pub mod write;

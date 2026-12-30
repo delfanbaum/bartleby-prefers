@@ -7,6 +7,7 @@ use std::path::Path;
 
 use pulldown_cmark::{CowStr, Event, HeadingLevel, Options, Parser, Tag, TagEnd, html};
 
+use super::contents::{self, Contents};
 use super::{Markdown, options, split, verse};
 use crate::format::{BuildFront, Format, OutlineRow, Rendered};
 
@@ -21,12 +22,19 @@ pub(super) fn book(front: &BuildFront, pieces: &[&Path]) -> Result<Rendered, Str
         }
         body.push_str("</header>\n");
     }
+    let mut contents = Contents::wanted(front);
+    if contents.is_some() {
+        body.push_str(contents::PLACE);
+    }
     let mut warnings = Vec::new();
     for (n, path) in pieces.iter().enumerate() {
         let (name, source) = read(path)?;
-        let (section, problems) = section(&source, n + 1, &Place::Chapter);
+        let (section, problems) = section(&source, n + 1, &Place::Chapter, contents.as_mut());
         body.push_str(&format!("<section>\n{section}</section>\n"));
         warnings.extend(problems.into_iter().map(|p| format!("{name}: {p}")));
+    }
+    if let Some(contents) = contents {
+        body = contents.put_in(&body, front, "class=\"toc\"", 2);
     }
     Ok(Rendered {
         bytes: page(title.unwrap_or_default(), language(front), &body).into_bytes(),
@@ -38,7 +46,7 @@ pub(super) fn book(front: &BuildFront, pieces: &[&Path]) -> Result<Rendered, Str
 pub(super) fn article(front: &BuildFront, piece: &Path) -> Result<Rendered, String> {
     let (name, source) = read(piece)?;
     let author = front.author.as_deref().filter(|a| !a.is_empty());
-    let (body, problems) = section(&source, 1, &Place::Alone { author });
+    let (body, problems) = section(&source, 1, &Place::Alone { author }, None);
     let title = Markdown.quick_title(&source).unwrap_or_default();
     Ok(Rendered {
         bytes: page(&title, language(front), &body).into_bytes(),
@@ -218,12 +226,20 @@ pub(super) fn render(events: Vec<Event>) -> String {
 }
 
 /// One piece as HTML, and what went wrong with it. `number` keeps its footnotes apart from those
-/// of the other pieces.
-fn section(source: &str, number: usize, place: &Place) -> (String, Vec<String>) {
+/// of the other pieces. Its headings go in `contents`, if there is one.
+fn section(
+    source: &str,
+    number: usize,
+    place: &Place,
+    contents: Option<&mut Contents>,
+) -> (String, Vec<String>) {
     let Piece {
         mut events,
         problems,
     } = parse(source, number, verse_block);
+    if let Some(contents) = contents {
+        contents.add(&mut events);
+    }
     match place {
         // The book's title is the only first-level heading.
         Place::Chapter => {
@@ -297,7 +313,7 @@ mod tests {
     fn comments_and_front_matter_stay_out() {
         let source = "---\nstatus: drafting\n---\n\n# Rain\n\nOne <!-- TODO: a --> two.\n\n\
                       <!--\nbart-next: b\n-->\n\n<!-- c --> tail\n\n`<!-- code -->`\n";
-        let (out, problems) = section(source, 1, &Place::Chapter);
+        let (out, problems) = section(source, 1, &Place::Chapter, None);
         assert!(problems.is_empty());
         for gone in ["drafting", "TODO", "bart-next", "<!-- c"] {
             assert!(!out.contains(gone), "{out}");
@@ -309,14 +325,14 @@ mod tests {
 
     #[test]
     fn an_unclosed_comment_is_reported() {
-        let (out, problems) = section("Kept.\n\n<!-- oops\n\nLost.\n", 1, &Place::Chapter);
+        let (out, problems) = section("Kept.\n\n<!-- oops\n\nLost.\n", 1, &Place::Chapter, None);
         assert_eq!(problems.len(), 1);
         assert!(out.contains("Kept.") && !out.contains("Lost."), "{out}");
     }
 
     #[test]
     fn footnotes_keep_to_their_piece() {
-        let (out, _) = section("A[^1].\n\n---\n\n[^1]: note\n", 3, &Place::Chapter);
+        let (out, _) = section("A[^1].\n\n---\n\n[^1]: note\n", 3, &Place::Chapter, None);
         assert!(
             out.contains("href=\"#p3-1\"") && out.contains("id=\"p3-1\""),
             "{out}"
@@ -326,16 +342,21 @@ mod tests {
 
     #[test]
     fn a_front_matter_title_heads_a_piece_without_one() {
-        let (out, _) = section("---\ntitle: Ebb & Flow\n---\n\nText.\n", 1, &Place::Chapter);
+        let (out, _) = section(
+            "---\ntitle: Ebb & Flow\n---\n\nText.\n",
+            1,
+            &Place::Chapter,
+            None,
+        );
         assert!(out.starts_with("<h2>Ebb &amp; Flow</h2>"), "{out}");
-        let (out, _) = section("---\ntitle: Ebb\n---\n\n# Ebb\n", 1, &Place::Chapter);
+        let (out, _) = section("---\ntitle: Ebb\n---\n\n# Ebb\n", 1, &Place::Chapter, None);
         assert_eq!(out.matches("<h2>").count(), 1, "{out}");
     }
 
     #[test]
     fn a_verse_block_is_a_poem() {
         let source = "```verse A. *Poet*\nOne < two\n    *three*\n```\n\n```sh\n*ls*\n```\n";
-        let (out, _) = section(source, 1, &Place::Chapter);
+        let (out, _) = section(source, 1, &Place::Chapter, None);
         assert!(
             out.contains("<pre class=\"content\">One &lt; two\n    <em>three</em></pre>"),
             "{out}"

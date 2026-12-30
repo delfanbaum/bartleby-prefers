@@ -184,6 +184,12 @@ pub trait Format: Send + Sync {
         Vec::new()
     }
 
+    /// Returns `text` with the references to document attributes in it filled in, as plain text,
+    /// where `attributes` has them. One that isn't set stays as written.
+    fn fill_in(&self, text: &str, _attributes: &[(String, String)]) -> String {
+        text.to_string()
+    }
+
     /// What a project's notes file is called unless the config says otherwise.
     fn notes_file(&self) -> &'static str;
 

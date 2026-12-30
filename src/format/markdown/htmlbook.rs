@@ -6,6 +6,7 @@ use std::path::Path;
 
 use pulldown_cmark::{CowStr, Event, HeadingLevel, Options, Tag, TagEnd, html};
 
+use super::contents::{self, Contents};
 use super::html::{Piece, escape, language, parse, read, render, verse_markup};
 use crate::format::{BuildFront, Rendered};
 use crate::volksbuch::locate_images;
@@ -22,6 +23,7 @@ struct Page<'a> {
     open: Vec<usize>,
     /// Whether the title page is open. What comes before the first section goes on it.
     title_page: bool,
+    contents: Option<Contents>,
     warnings: Vec<String>,
 }
 
@@ -30,9 +32,14 @@ pub(super) fn book(front: &BuildFront, pieces: &[&Path], locate: bool) -> Result
     let doctype = front.attributes.iter().find(|(name, _)| name == "doctype");
     let book = doctype.is_some_and(|(_, value)| value == "book");
     let mut page = Page::new(front, book, usize::from(book));
+    page.contents = Contents::wanted(front);
     let title = front.title.as_deref().filter(|t| !t.is_empty());
     if let Some(title) = title {
         page.header(&escape(title));
+    }
+    // After a title page, it has to wait until that's closed.
+    if page.contents.is_some() && !page.title_page {
+        page.body.push_str(contents::PLACE);
     }
     for path in pieces {
         let (name, source) = read(path)?;
@@ -71,6 +78,7 @@ impl<'a> Page<'a> {
             body: String::new(),
             open: Vec::new(),
             title_page: false,
+            contents: None,
             warnings: Vec::new(),
         }
     }
@@ -111,7 +119,10 @@ impl<'a> Page<'a> {
         piece
     }
 
-    fn add(&mut self, piece: Piece, path: &Path, name: &str, locate: bool) {
+    fn add(&mut self, mut piece: Piece, path: &Path, name: &str, locate: bool) {
+        if let Some(contents) = &mut self.contents {
+            contents.add(&mut piece.events);
+        }
         let events = inline_notes(piece.events);
         let events = self.sections(figures(events));
         let mut out = render(events);
@@ -134,7 +145,7 @@ impl<'a> Page<'a> {
         let mut heading = None;
         for event in events {
             match event {
-                Event::Start(Tag::Heading { level, .. }) if depth == 0 => {
+                Event::Start(Tag::Heading { level, id, .. }) if depth == 0 => {
                     depth += 1;
                     let level = level as usize;
                     let section = level.saturating_sub(self.offset);
@@ -146,7 +157,8 @@ impl<'a> Page<'a> {
                         n => format!("sect{n}"),
                     };
                     let tag = section.max(1);
-                    html.push_str(&format!("<section data-type=\"{kind}\">\n<h{tag}>"));
+                    let id = id.map_or(String::new(), |id| format!(" id=\"{id}\""));
+                    html.push_str(&format!("<section data-type=\"{kind}\"{id}>\n<h{tag}>"));
                     self.open.push(level);
                     heading = Some(tag);
                     out.push(Event::Html(html.into()));
@@ -174,6 +186,9 @@ impl<'a> Page<'a> {
         let mut html = String::new();
         if std::mem::take(&mut self.title_page) {
             html.push_str("</section>\n");
+            if self.contents.is_some() {
+                html.push_str(contents::PLACE);
+            }
         }
         while self.open.pop_if(|open| *open >= level).is_some() {
             html.push_str("</section>\n");
@@ -183,13 +198,17 @@ impl<'a> Page<'a> {
 
     fn finish(mut self, title: &str) -> Rendered {
         let end = self.close(0);
+        self.body.push_str(&end);
+        if let Some(contents) = &self.contents {
+            self.body = contents.put_in(&self.body, self.front, "data-type=\"toc\"", 1);
+        }
         let author = self
             .author()
             .map(|author| format!("<meta name=\"author\" content=\"{}\"/>\n", escape(author)));
         let html = format!(
             "<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" lang=\"{}\">\n<head>\n\
              <title>{}</title>\n<meta charset=\"UTF-8\"/>\n{}</head>\n<body data-type=\"{}\">\n\
-             {}{end}</body>\n</html>\n",
+             {}</body>\n</html>\n",
             escape(language(self.front).unwrap_or("en")),
             escape(title),
             author.unwrap_or_default(),

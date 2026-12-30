@@ -279,7 +279,10 @@ fn findings_for(project: &Project) -> Vec<Finding> {
         findings.push(Finding::error(
             "swap-file",
             Some(&name),
-            "left over from a change made while the piece was open; reconcile it by hand",
+            format!(
+                "left over from a change made while the {} was open; reconcile it by hand",
+                project.manifest.piece_word.one
+            ),
         ));
     }
     findings
@@ -287,7 +290,7 @@ fn findings_for(project: &Project) -> Vec<Finding> {
 
 /// Attribute references that a build of the whole project would leave as written.
 fn unresolved_references(project: &Project) -> Vec<Finding> {
-    let Ok(front) = build::front(project, false) else {
+    let Ok(front) = build::front(project, false, true) else {
         return Vec::new();
     };
     let built = project.pieces.iter().filter(|p| !p.excluded);

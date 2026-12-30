@@ -1002,7 +1002,7 @@ fn front_attributes_reach_every_piece_with_or_without_the_front() {
     fs::write(dir.join("b.adoc"), "= Two\n\nThen {place}.\n").unwrap();
     for extra in [None, Some("--no-front")] {
         fx.bart(&dir).arg("build").args(extra).assert().success();
-        let html = fs::read_to_string(dir.join("build/to-place.html")).unwrap();
+        let html = fs::read_to_string(dir.join("build/to-rome.html")).unwrap();
         assert!(html.contains("First Rome."), "{html}");
         assert!(html.contains("Then Rome."), "{html}");
         assert!(!html.contains("id=\"_one\""), "{html}");
@@ -3105,4 +3105,343 @@ fn check_reports_a_status_a_project_cannot_have() {
         "{v}"
     );
     assert_eq!(f.json(&f.novel(), &["status"])["unknown_status"], "paused");
+}
+
+#[test]
+fn dead_letters_are_left_out_until_asked_for() {
+    let f = Fixture::new();
+    let before = fs::read_to_string(f.novel().join("_book.toml")).unwrap();
+    let run = |dir: &Path, args: &[&str]| {
+        let out = f.bart(dir).args(args).output().unwrap();
+        assert!(out.status.success(), "{args:?}: {out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    assert!(run(&f.novel(), &["redeliver"]).contains("isn't a dead letter"));
+    assert_eq!(
+        fs::read_to_string(f.novel().join("_book.toml")).unwrap(),
+        before
+    );
+    assert!(run(&f.novel(), &["dead-letter"]).contains("The Salt Year is now a dead letter."));
+    assert!(run(&f.novel(), &["dead-letter"]).contains("already"));
+    assert!(run(&f.novel(), &["status"]).contains("The Salt Year [active]  dead letter"));
+
+    let shown = run(&f.root, &["status"]);
+    assert!(
+        shown.contains("2 projects\n1 dead letter not shown"),
+        "{shown}"
+    );
+    assert!(!shown.contains("The Salt Year"), "{shown}");
+    let shown = run(&f.root, &["status", "--with-dead-letters"]);
+    assert!(shown.contains("active (dead letter)"), "{shown}");
+
+    // Scripts still see it, marked, but its words aren't in the total.
+    let v = f.json(&f.root, &["status"]);
+    let dead: Vec<bool> = v["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["dead_letter"].as_bool().unwrap())
+        .collect();
+    assert_eq!(dead, [false, false, true]);
+    assert_eq!(v["words"], 18);
+
+    assert!(run(&f.novel(), &["redeliver"]).contains("Redelivered The Salt Year."));
+    assert!(run(&f.root, &["status"]).contains("The Salt Year"));
+}
+
+#[test]
+fn a_workspace_check_skips_dead_letters() {
+    let f = Fixture::new();
+    let messy = f.root.join("prose/messy");
+    f.bart(&messy).arg("dead-letter").assert().success();
+    let check = |dir: &Path, args: &[&str]| {
+        let out = f.bart(dir).arg("check").args(args).output().unwrap();
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let shown = check(&f.root, &[]);
+    assert!(!shown.contains("prose/messy"), "{shown}");
+    assert!(shown.contains("Skipped 1 dead letter ("), "{shown}");
+    let shown = check(&f.root, &["--with-dead-letters"]);
+    assert!(
+        shown.contains("prose/messy") && !shown.contains("Skipped"),
+        "{shown}"
+    );
+    let out = f.bart(&f.root).args(["check", "--json"]).output().unwrap();
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["dead_letters_skipped"], 1);
+    assert_eq!(v["projects"].as_array().unwrap().len(), 2);
+    // In the project itself, it's checked as ever.
+    assert!(check(&messy, &[]).contains("missing.adoc"));
+}
+
+#[test]
+fn a_dead_letters_folder_needs_no_flag() {
+    let f = Fixture::new();
+    let dead = f.root.join("prose/dead-letters/the-salt-year");
+    copy_dir(&f.novel(), &dead);
+    f.bart(&f.root)
+        .arg("status")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("1 dead letter not shown"));
+    f.bart(&dead)
+        .arg("redeliver")
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("move it out"));
+    // Started in the folder itself, there's nothing to hide from.
+    f.bart(dead.parent().unwrap())
+        .arg("status")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("The Salt Year"));
+}
+
+#[test]
+fn a_piece_can_be_called_something_else() {
+    let f = Fixture::new();
+    let config = f.state.join("config.toml");
+    fs::write(&config, "piece_word = \"file\"\n").unwrap();
+    let run = |dir: &Path, args: &[&str]| {
+        let out = f.bart(dir).args(args).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr)
+    };
+    let shown = run(&f.novel(), &["status"]);
+    assert!(shown.contains("files:   4 files (+1 excluded)"), "{shown}");
+    assert!(run(&f.novel(), &["set", "nope", "-s", "done"]).contains("`nope` is not a file in"));
+
+    // The project's own word wins, and the names of keys and commands stay.
+    let path = f.novel().join("_book.toml");
+    let manifest = fs::read_to_string(&path).unwrap();
+    fs::write(&path, format!("piece_word = \"story\"\n{manifest}")).unwrap();
+    let shown = run(&f.root, &["status"]);
+    assert!(
+        shown.contains("4 stories (+1 excluded)") && shown.contains("2 files"),
+        "{shown}"
+    );
+    let v = f.json(&f.novel(), &["list"]);
+    assert_eq!(v["piece_word"]["many"], "stories");
+    assert_eq!(v["pieces"].as_array().unwrap().len(), 5);
+    let shown = run(&f.novel(), &["config"]);
+    assert!(shown.contains("story, stories"), "{shown}");
+
+    // A new project gets the global one, so that it reads the same for everyone.
+    run(&f.root, &["new", "fresh", "-y"]);
+    let manifest = fs::read_to_string(f.root.join("fresh/_book.toml")).unwrap();
+    assert!(manifest.contains("piece_word = \"file\""), "{manifest}");
+
+    fs::write(&path, "piece_word = \"files\"\npieces = []\n").unwrap();
+    assert!(run(&f.novel(), &["status"]).contains("must be the word for one"));
+}
+
+/// The `[front]` table of the novel, with `toc = true` in it already, with lines added.
+fn front(f: &Fixture, more: &str) {
+    let path = f.novel().join("_book.toml");
+    let manifest = fs::read_to_string(&path).unwrap();
+    assert!(manifest.contains("toc = true"));
+    fs::write(&path, manifest.replace("toc = true\n", more)).unwrap();
+}
+
+#[test]
+fn the_front_table_can_ask_for_a_table_of_contents() {
+    let f = Fixture::new();
+    let build = |args: &[&str], file: &str| {
+        f.bart(&f.novel())
+            .arg("build")
+            .args(args)
+            .assert()
+            .success();
+        fs::read_to_string(f.novel().join("build").join(file)).unwrap()
+    };
+    let has = |html: &str| html.contains("Table of Contents");
+    assert!(has(&build(&[], "the-salt-year.html")));
+    assert!(has(&build(
+        &["-f", "htmlbook"],
+        "the-salt-year.htmlbook.html"
+    )));
+    // It's the book's, so not for a piece on its own, nor without the title.
+    assert!(!has(&build(&["02-the-house.adoc"], "02-the-house.html")));
+    assert!(!has(&build(&["--no-front"], "the-salt-year.html")));
+
+    front(&f, "toc = false\n");
+    assert!(!has(&build(&[], "the-salt-year.html")));
+    // The document attributes have the last word.
+    let path = f.novel().join("_book.toml");
+    let manifest = fs::read_to_string(&path).unwrap();
+    let manifest = manifest
+        .replace("toc = false\n", "toc = true\n")
+        .replace("[front.attributes]\n", "[front.attributes]\ntoc = false\n");
+    fs::write(&path, manifest).unwrap();
+    assert!(!has(&build(&[], "the-salt-year.html")));
+}
+
+#[test]
+fn a_markdown_book_has_a_table_of_contents_too() {
+    let f = Fixture::new();
+    let dir = f.root.join("md");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("_book.toml"),
+        "format = \"markdown\"\ntype = \"novel\"\npieces = [\"a.md\", \"b.md\"]\n\
+         [front]\ntitle = \"Tides\"\ntoc = true\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("a.md"),
+        "# *Ebb* & [Flow](x.html)[^1]\n\nOut.\n\n## Low\n\n### Lower\n\n> # Said\n\n[^1]: Note.\n",
+    )
+    .unwrap();
+    fs::write(dir.join("b.md"), "---\ntitle: Silt\n---\n\nIn.\n").unwrap();
+    for (format, file, heading) in [
+        ("html", "tides.html", "<h2 id=\"section-1\">"),
+        (
+            "htmlbook",
+            "tides.htmlbook.html",
+            "<section data-type=\"chapter\" id=\"section-1\">",
+        ),
+    ] {
+        f.bart(&dir)
+            .args(["build", "-f", format])
+            .assert()
+            .success();
+        let html = fs::read_to_string(dir.join("build").join(file)).unwrap();
+        assert!(html.contains(heading), "{html}");
+        let nav = &html[html.find("<nav ").unwrap()..html.find("</nav>").unwrap()];
+        for part in [
+            "<li><a href=\"#section-1\"><em>Ebb</em> &amp; Flow</a>\n<ol>",
+            "<li><a href=\"#section-2\">Low</a></li>",
+            "<li><a href=\"#section-3\">Silt</a></li>",
+        ] {
+            assert!(nav.contains(part), "{part}: {nav}");
+        }
+        assert!(!nav.contains("Lower") && !nav.contains("Said"), "{nav}");
+        assert!(!html.contains("<!-- contents -->"), "{html}");
+        assert!(html.find("Tides</h1>") < html.find("<nav "), "{html}");
+    }
+}
+
+#[test]
+fn attributes_are_filled_in_wherever_the_title_and_author_show() {
+    let f = Fixture::new();
+    let path = f.novel().join("_book.toml");
+    let manifest = fs::read_to_string(&path).unwrap();
+    let manifest = manifest
+        .replace("title = \"The Salt Year\"", "title = \"A Year in {place}\"")
+        .replace("author = \"A. Writer\"", "author = \"{pen} Writer\"")
+        .replace(
+            "[front.attributes]\n",
+            "[front.attributes]\nplace = \"Rome\"\npen = \"B.\"\n",
+        );
+    fs::write(&path, manifest).unwrap();
+    assert_eq!(f.json(&f.novel(), &["status"])["title"], "A Year in Rome");
+    f.bart(&f.root)
+        .arg("status")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("A Year in Rome"));
+    f.bart(&f.novel()).arg("build").assert().success();
+    let html = fs::read_to_string(f.novel().join("build/a-year-in-rome.html")).unwrap();
+    assert!(
+        html.contains("<h1>A Year in Rome</h1>") && html.contains("B. Writer"),
+        "{html}"
+    );
+    let checked = f.bart(&f.novel()).arg("check").output().unwrap();
+    let checked = String::from_utf8_lossy(&checked.stdout).into_owned();
+    assert!(!checked.contains("stays as written"), "{checked}");
+}
+
+/// A folder with a manifest, one piece and notes.
+fn small_project(dir: &Path, manifest: &str) {
+    fs::create_dir_all(dir).unwrap();
+    fs::write(dir.join("_book.toml"), manifest).unwrap();
+    fs::write(dir.join("a.adoc"), "= Mara's\n\nText.\n").unwrap();
+    fs::write(dir.join("_notes.adoc"), "= Notes\n").unwrap();
+}
+
+#[test]
+fn punctuation_and_spaces_in_attributes_come_out_as_text() {
+    let f = Fixture::new();
+    let dir = f.root.join("who");
+    small_project(
+        &dir,
+        "pieces = [\"a.adoc\"]\n[front]\ntitle = \"{who}'s{sp}{what}\"\n\
+         author = \"{who}{nbsp}Jr.\"\n[front.attributes]\nwho = \"Tim O'Brien\"\n\
+         what = \"Wait... (C)\"\n",
+    );
+    let status = f.json(&dir, &["status"]);
+    let title = status["title"].as_str().unwrap();
+    assert!(title.starts_with("Tim O'Brien's Wait… ©"), "{title}");
+    assert_eq!(f.json(&dir, &["list"])["pieces"][0]["title"], "Mara's");
+    f.bart(&dir).arg("build").assert().success();
+    let html = fs::read_to_string(dir.join("build/tim-o-brien-s-wait.html")).unwrap();
+    let author = "<meta name=\"author\" content=\"Tim O'Brien Jr.\">";
+    assert!(html.contains(author), "{html}");
+    assert!(!html.contains("author2"), "{html}");
+}
+
+#[test]
+fn the_table_of_contents_setting_must_be_one_line() {
+    let f = Fixture::new();
+    let dir = f.root.join("lines");
+    small_project(
+        &dir,
+        "pieces = [\"a.adoc\"]\n[front]\ntitle = \"T\"\ntoc = \"left\\n\\nInjected\"\n",
+    );
+    f.bart(&dir)
+        .arg("build")
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("must be one line"));
+}
+
+#[test]
+fn a_path_with_dots_out_of_the_dead_letters_folder_is_not_in_it() {
+    let f = Fixture::new();
+    let dead = f.root.join("shelf/dead-letters/old");
+    small_project(&dead, "pieces = [\"a.adoc\"]\n");
+    small_project(&f.root.join("shelf/alive"), "pieces = [\"a.adoc\"]\n");
+    let status = |dir: &str| {
+        let output = f.bart(&dead).args(["-C", dir, "status"]).output().unwrap();
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert!(status(".").contains("dead letter"));
+    let alive = status("../../alive");
+    assert!(
+        alive.contains("alive") && !alive.contains("dead letter"),
+        "{alive}"
+    );
+}
+
+#[test]
+fn a_dead_letter_with_a_mistake_in_it_stays_hidden() {
+    let f = Fixture::new();
+    let shelf = f.root.join("shelf");
+    small_project(
+        &shelf.join("gone"),
+        "pieces = [\"a.adoc\"]\ndead_letter = true\nformat = \"docx\"\n",
+    );
+    let report = f.json(&shelf, &["status"]);
+    assert_eq!(report["projects"][0]["dead_letter"], true);
+    assert!(report["projects"][0]["error"].is_string());
+    f.bart(&shelf)
+        .arg("status")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("docx").not());
+}
+
+#[test]
+fn windows_line_endings_in_a_manifest_are_kept() {
+    let f = Fixture::new();
+    let dir = f.root.join("windows");
+    let before = "\u{feff}pieces = [\r\n  \"a.adoc\",\r\n]\r\n# Mine\r\ntype = \"novel\"\r\n";
+    small_project(&dir, before);
+    let read = || fs::read_to_string(dir.join("_book.toml")).unwrap();
+    f.bart(&dir).arg("dead-letter").assert().success();
+    assert_eq!(read(), format!("{before}dead_letter = true\r\n"));
+    f.bart(&dir).arg("redeliver").assert().success();
+    f.bart(&dir).args(["add", "b.adoc"]).assert().success();
+    let after = read();
+    assert!(after.contains("  \"b.adoc\",\r\n"), "{after:?}");
+    assert_eq!(after.matches('\n').count(), after.matches("\r\n").count());
 }

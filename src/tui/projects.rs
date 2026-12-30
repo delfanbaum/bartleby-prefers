@@ -1,13 +1,18 @@
-//! The workspace view: every project with its status, description and newest note, as rows or as
-//! a grid of cards.
+//! The workspace view: every project with its status, description and newest note, as rows, as a
+//! grid of cards or on a board.
+
+use std::path::Path;
 
 use ratatui::Frame;
+use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::{Constraint, Rect};
 use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Paragraph, Row, Table};
 
+use super::board;
 use super::cards::{GAP, card, columns};
+use super::keys;
 use super::notes_view::wrap;
 use super::ui::{status_style, tally_spans};
 use super::{App, Asking, Input, Modal, WorkspaceView};
@@ -18,7 +23,9 @@ use crate::manifest::manifest_names;
 use crate::notes::Note;
 use crate::project::Project;
 use crate::report::{self, ProjectSummary, TreeRow};
+use crate::settings::ProjectsView;
 use crate::status::Statuses;
+use crate::workspace;
 use crate::write::WriteOutcome;
 
 const CARD_WIDTH: u16 = 44;
@@ -44,30 +51,42 @@ impl App {
         self.modal = Some(Modal::Input(Input::new(asking, text)));
     }
 
-    /// Moves the selected project to its next status, or to the one at `index`.
-    pub(super) fn set_project_status(&mut self, index: Option<usize>) {
-        let Some(p) = self.selected_project() else {
-            return;
-        };
-        let statuses = Statuses::of_projects();
-        let status = match index {
-            Some(index) => statuses.get(index),
-            None => Some(statuses.next(p.status.as_deref().unwrap_or_default())),
-        };
-        if let Some(status) = status {
-            self.set_project(MetaKey::Status, status);
+    /// Sets the selected project's status to the one `key` picks.
+    pub(super) fn set_project_status(&mut self, key: KeyCode) {
+        if let Some(status) = keys::picked_status(key, &Statuses::of_projects()) {
+            self.set_project(MetaKey::Status, &status);
         }
     }
 
     pub(super) fn set_project(&mut self, key: MetaKey, value: &str) {
-        self.change_project(key.name(), "set", |p| {
+        self.change_project(key.name(), &keys::set_message(key, value), |p| {
             edit::set_project_meta(p, &[(key, value)])
         });
     }
 
     pub(super) fn add_project_note(&mut self, text: &str) {
         if !text.trim().is_empty() {
-            self.change_project("note", "added", |p| edit::add_project_note(p, text));
+            self.change_project("note", "note added", |p| edit::add_project_note(p, text));
+        }
+    }
+
+    /// Makes the selected project a dead letter, or redelivers it.
+    pub(super) fn toggle_dead_letter(&mut self) {
+        let Some(p) = self.selected_project() else {
+            return;
+        };
+        if workspace::in_dead_letters(Path::new(&p.path)) {
+            return self.warn(format!("{}: {}.", p.title, edit::IN_DEAD_LETTERS));
+        }
+        let dead = !p.dead_letter;
+        let done = if dead {
+            "made a dead letter (D shows or hides them)"
+        } else {
+            "redelivered"
+        };
+        self.change_project("dead letter", done, |p| edit::set_dead_letter(p, dead));
+        if let Some(ws) = self.workspace.as_mut() {
+            ws.update_rows();
         }
     }
 
@@ -92,24 +111,32 @@ impl App {
             Ok((outcome @ WriteOutcome::SideFile { .. }, _)) => {
                 self.warn(edit::describe_short(&outcome, what))
             }
-            Ok((_, title)) => self.info(format!("{title}: {what} {done}.")),
+            Ok((_, title)) => self.info(format!("{title}: {done}.")),
             Err(e) => self.warn(format!("{e:#}")),
         }
     }
 }
 
-pub(super) fn draw(frame: &mut Frame, area: Rect, ws: &mut WorkspaceView, cards: bool) {
-    if ws.rows.is_empty() {
+pub(super) fn draw(frame: &mut Frame, area: Rect, ws: &mut WorkspaceView, view: ProjectsView) {
+    if ws.rows.is_empty() && !ws.report.projects.is_empty() {
+        let lines = vec![
+            Line::from("Every project here is a dead letter."),
+            Line::from("Press D to show them.").dim(),
+        ];
+        frame.render_widget(Paragraph::new(lines), area);
+    } else if ws.rows.is_empty() {
         let names = manifest_names().join(" or ");
         let lines = vec![
             Line::from("No projects found here."),
             Line::from(format!("A project is a folder with a {names} file.")).dim(),
         ];
         frame.render_widget(Paragraph::new(lines), area);
-    } else if cards {
-        draw_cards(frame, area, ws);
     } else {
-        draw_rows(frame, area, ws);
+        match view {
+            ProjectsView::Rows => draw_rows(frame, area, ws),
+            ProjectsView::Cards => draw_cards(frame, area, ws),
+            ProjectsView::Board => board::draw_projects(frame, area, ws),
+        }
     }
 }
 
@@ -127,6 +154,21 @@ fn status_color(p: &ProjectSummary) -> Style {
     status_style(index.unwrap_or(0), statuses.len())
 }
 
+/// The color of a project's box: its status's, or red if something's wrong.
+pub(super) fn border_style(p: &ProjectSummary) -> Style {
+    if p.error.is_some() || p.unknown_status.is_some() {
+        Style::new().red()
+    } else {
+        status_color(p)
+    }
+}
+
+/// `prose/` for `prose/the-salt-year`, or `./` for a project right in the workspace.
+pub(super) fn folder(path: &str) -> String {
+    let parent = path.rsplit_once(['/', '\\']).map_or("", |(p, _)| p);
+    format!("{}/", if parent.is_empty() { "." } else { parent })
+}
+
 /// `12-28`, or the whole date if it's from another year.
 fn day(note: &Note) -> String {
     match note.date {
@@ -139,7 +181,7 @@ fn day(note: &Note) -> String {
 }
 
 /// The note under its date, wrapped to `width` with its text lined up.
-fn note_lines(note: &Note, width: usize) -> Vec<Line<'static>> {
+pub(super) fn note_lines(note: &Note, width: usize) -> Vec<Line<'static>> {
     let day = day(note);
     let indent = if day.is_empty() { 0 } else { day.len() + 2 };
     wrap(&note.text, width.saturating_sub(indent))
@@ -186,9 +228,12 @@ fn row_lines(p: &ProjectSummary, width: usize) -> Vec<Line<'static>> {
     if let Some(kind) = &p.kind {
         title.push(format!("  {kind}").dim());
     }
+    if p.dead_letter {
+        title.push("  dead letter".dim());
+    }
     let week = p.words_this_week.map(report::signed).unwrap_or_default();
     let words = words(p);
-    let pieces = report::piece_count(&p.rollup);
+    let pieces = report::piece_count(&p.rollup, &p.piece_word);
     let mut lines = ends(
         Line::from(title),
         format!("{pieces} · {words}  {week:>6}"),
@@ -225,7 +270,13 @@ fn draw_rows(frame: &mut Frame, area: Rect, ws: &mut WorkspaceView) {
                 })
                 .collect();
             let height = lines.len() as u16;
+            let dim = if ws.report.projects[*index].dead_letter {
+                Style::new().dim()
+            } else {
+                Style::new()
+            };
             Row::new([Text::from(lines)])
+                .style(dim)
                 .height(height)
                 .bottom_margin(1)
         }
@@ -267,20 +318,17 @@ impl Band {
 /// The grid: each folder's name, then its projects, `across` to a strip.
 pub(super) fn bands(ws: &WorkspaceView, across: usize) -> Vec<Band> {
     let mut bands = Vec::new();
-    let mut folder = "";
+    let mut current = String::new();
     for (row, tree) in ws.rows.iter().enumerate() {
         let TreeRow::Project { index, .. } = tree else {
             continue;
         };
-        let path = &ws.report.projects[*index].path;
-        let parent = path
-            .rsplit_once(['/', '\\'])
-            .map_or("", |(parent, _)| parent);
-        if parent != folder {
-            folder = parent;
-            let name = if parent.is_empty() { "." } else { parent };
-            bands.push(Band::Folder(format!("{name}/")));
+        let name = folder(&ws.report.projects[*index].path);
+        // Projects right in the workspace come first, and need no heading.
+        if name != current && !(current.is_empty() && name == "./") {
+            bands.push(Band::Folder(name.clone()));
         }
+        current = name;
         match bands.last_mut() {
             Some(Band::Cards(rows)) if rows.len() < across => rows.push(row),
             _ => bands.push(Band::Cards(vec![row])),
@@ -337,7 +385,7 @@ fn draw_cards(frame: &mut Frame, area: Rect, ws: &mut WorkspaceView) {
 }
 
 /// At most `rows` of `lines`, with a `…` if that leaves some out.
-fn cut(mut lines: Vec<Line<'static>>, rows: usize, width: usize) -> Vec<Line<'static>> {
+pub(super) fn cut(mut lines: Vec<Line<'static>>, rows: usize, width: usize) -> Vec<Line<'static>> {
     if lines.len() > rows {
         lines.truncate(rows);
         if let Some(last) = lines.last_mut() {
@@ -356,15 +404,11 @@ fn cut(mut lines: Vec<Line<'static>>, rows: usize, width: usize) -> Vec<Line<'st
 
 fn draw_card(frame: &mut Frame, area: Rect, p: &ProjectSummary, selected: bool) {
     let mut title = vec![format!(" {} ", p.title).bold()];
-    let style = if p.error.is_some() || p.unknown_status.is_some() {
-        Style::new().red()
-    } else {
-        status_color(p)
-    };
+    let style = border_style(p);
     if p.error.is_none() {
         title.extend([status_span(p), Span::raw(" ")]);
     }
-    let inner = card(frame, area, title, style, selected, false);
+    let inner = card(frame, area, title, style, selected, p.dead_letter);
     let width = usize::from(inner.width);
     if let Some(e) = &p.error {
         let lines = wrap(&format!("error: {e}"), width);
@@ -375,8 +419,7 @@ fn draw_card(frame: &mut Frame, area: Rect, p: &ProjectSummary, selected: bool) 
     let description = p.description.iter().flat_map(|d| wrap(d, width));
     let note = p.note.iter().flat_map(|n| note_lines(n, width));
     let week = p.words_this_week.map(report::signed).unwrap_or_default();
-    let n = p.rollup.pieces;
-    let pieces = format!("{n} piece{}", if n == 1 { "" } else { "s" });
+    let pieces = p.piece_word.count(p.rollup.pieces);
     let words = words(p);
 
     let mut lines = cut(description.map(Line::from).collect(), 2, width);
