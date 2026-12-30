@@ -27,5 +27,8 @@ test_project/
 # made by Neovim from the plugin's help
 /doc/tags
 
+# your own instructions for Claude Code
+/CLAUDE.local.md
+
 # private notes
 notes/

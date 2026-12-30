@@ -1,14 +1,21 @@
-# Bart
+# Bartleby Prefers, or `bart`
 
-A tool for terminal people who want to manage their writing projects. The name
-comes from a certain Bartleby, after whom a different writing app is named.
+A deeply idiosyncratic tool for people who want to manage their writing projects inside a terminal rather than with some heavyweight GUI app, a piece of paper vulnerable to fire, loss, water damage, etc. In particular, this is meant to facilitate easier project management for text- and git-based writing workflows.
+
+The name (perhaps obviously) comes from a certain Bartleby, after whom a different writing app is named, which this project is in many ways a response to.
 
 `bart` shows what a writing project contains and what state each piece is in, keeps them in
-order, counts words, holds your notes and to-dos, and builds the whole thing into one document.
-You keep writing in your own editor. Everything lives in plain files, in AsciiDoc or Markdown: a
-manifest per project, plus a few metadata lines in each piece.
+order, counts words, holds your notes and to-dos, and builds the project (novel, collection, whatever) into a document. If you want it to do more or different things, please [open an issue](https://github.com/delfanbaum/bartleby-prefers/issues/new).
 
-It's still early (0.1.x), and things may change.
+The idea is that you already have an editor you like to write in, and so you keep writing in that editor. Right now we support AsciiDoc (via [`asciidocr`](https://github.com/delfanbaum/asciidocr)) and Markdown (via [`pulldown-cmark`](https://github.com/pulldown-cmark/pulldown-cmark)).
+Everything lives in easily diff-able text files: a manifest per project, plus a
+few metadata lines in each piece.
+
+Since the project designer (one cannot say "author" anymore, as one no longer writes the code by hand, preferring instead to offload this work to an LLM such that the project designer can spend more time and mental energy on his (middling) prose) uses Neovim, a Neovim plugin is provided as well (see below). Since the project designer's friend uses Emacs, well, there may someday be a plugin (do they use plugins?) for that as well.
+
+It's still early (0.2.x), and things will, undoubtedly, change. But it feels in a good-enough shape, it's been play-tested about enough, to share out, and so we shall share it out.
+
+What docs follow have been written by the LLM.
 
 - [Install](#install)
 - [Quick start](#quick-start)
