@@ -8,6 +8,8 @@ rust-version = "1.89"
 description = "A terminal project manager for long-form writing kept in plain text"
 license = "MIT"
 repository = "https://github.com/delfanbaum/bartleby-prefers"
+keywords = ["writing", "asciidoc", "markdown", "tui", "word-count"]
+categories = ["command-line-utilities", "text-processing"]
 # The Neovim plugin is installed from the repository, not from the crate.
 exclude = ["/.github", "/.luacheckrc", "/lua", "/plugin", "/doc", "/tests/nvim"]
 

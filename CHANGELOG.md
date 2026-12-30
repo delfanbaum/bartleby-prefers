@@ -6,9 +6,9 @@ From 0.2.0 on, a change that could break an existing project file, notes file, c
 reading `--json` is listed under **Breaking**, with what to do about it. New keys can appear in
 `--json` output at any time, so ignore the ones you don't know.
 
-## Unreleased
+## 0.2.0 (2026-12-30)
 
-This will be 0.2.0, the first public release. It sums up what `bart` does, rather than what
+The first public release. This sums up what `bart` does, rather than what
 changed in each 0.1 version.
 
 - **Projects:** a folder of AsciiDoc or Markdown files and a `_book.toml` that keeps them in order,
