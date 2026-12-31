@@ -24,10 +24,10 @@ path = "src/main.rs"
 
 [features]
 default = ["tui"]
-# The interactive terminal UI. Turn it off to build for targets without one, such as WASI.
 # Shell completions. Off unless asked for, as it relies on `clap_complete`'s dynamic engine,
 # which is still marked unstable there.
 completions = ["dep:clap_complete"]
+# The interactive terminal UI. Turn it off to build for targets without one, such as WASI.
 tui = ["dep:ratatui", "dep:ansi-to-tui", "dep:unicode-width", "asciidocr/term"]
 
 [dependencies]
