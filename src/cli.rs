@@ -17,6 +17,7 @@ use crate::edit;
 use crate::editor;
 use crate::format::MetaKey;
 use crate::history::{self, History};
+use crate::ideas::{self, Becomes};
 use crate::init;
 use crate::manifest::{Manifest, Part, Place, manifest_names, manifest_path};
 use crate::notes::{self, Note};
@@ -194,6 +195,22 @@ pub enum Command {
         all: bool,
         /// Print machine-readable JSON
         #[arg(long, conflicts_with = "text")]
+        json: bool,
+    },
+    /// Jot down an idea, or list, grow, start and retire them
+    ///
+    /// Ideas are kept one to a file in the folder named by `ideas` in your config, and work from
+    /// anywhere. `bart idea "Tide tables" "who printed them?"` makes one.
+    #[command(args_conflicts_with_subcommands = true)]
+    Idea {
+        #[command(subcommand)]
+        action: Option<IdeaCommand>,
+        /// The title of a new idea
+        title: Option<String>,
+        /// Its first words
+        text: Vec<String>,
+        /// Print where it went as machine-readable JSON
+        #[arg(long)]
         json: bool,
     },
     /// List the project's to-dos, add one or check one off
@@ -385,6 +402,58 @@ pub enum Command {
 }
 
 #[derive(Debug, Subcommand)]
+pub enum IdeaCommand {
+    /// Add a paragraph to an idea
+    Add {
+        /// Its file name, with or without the extension, or its title
+        idea: String,
+        #[arg(required = true)]
+        text: Vec<String>,
+    },
+    /// List your ideas, the most recently updated first
+    List {
+        /// List the retired ones too
+        #[arg(long)]
+        with_dead_letters: bool,
+        /// Print machine-readable JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Open an idea in your editor
+    Edit {
+        /// Its file name, with or without the extension, or its title
+        idea: String,
+    },
+    /// Move an idea into a project, as a piece or a sketch
+    ///
+    /// Into the project you're in, or the one --into names, or a new one made by --new.
+    Start {
+        /// Its file name, with or without the extension, or its title
+        idea: String,
+        /// The project to move it into
+        #[arg(long, value_name = "PROJECT", conflicts_with = "new")]
+        into: Option<PathBuf>,
+        /// Make a new project in this folder for it
+        #[arg(long, value_name = "FOLDER")]
+        new: Option<PathBuf>,
+        /// Make it a piece
+        #[arg(long, conflicts_with = "sketch")]
+        piece: bool,
+        /// Put it in the sketches folder
+        #[arg(long)]
+        sketch: bool,
+        /// With --new, don't ask about the project
+        #[arg(short = 'y', long)]
+        yes: bool,
+    },
+    /// Put an idea out of sight, in the dead-letters folder among them
+    Retire {
+        /// Its file name, with or without the extension, or its title
+        idea: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
 pub enum TodoCommand {
     /// Add a to-do to the notes file
     Add {
@@ -499,6 +568,27 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
                 report_notes_write(&mut out, &outcome, "Added a note to")
             }
         }
+        Command::Idea {
+            action,
+            title,
+            text,
+            json,
+        } => match action {
+            None => {
+                let Some(title) = title else {
+                    bail!("give the idea a title, or see `bart help idea`");
+                };
+                let path = ideas::create(title, &text.join(" "), history::today())?;
+                if *json {
+                    let made = serde_json::json!({ "path": path });
+                    writeln!(out, "{made}")?;
+                } else {
+                    writeln!(out, "Created {}", path.display())?;
+                }
+                Ok(())
+            }
+            Some(action) => run_idea(&mut out, &location, &start, action),
+        },
         Command::Todo {
             action,
             piece,
@@ -729,6 +819,128 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
     }
 }
 
+fn run_idea(
+    out: &mut impl Write,
+    location: &Location,
+    cwd: &Path,
+    action: &IdeaCommand,
+) -> Result<()> {
+    match action {
+        IdeaCommand::Add { idea, text } => {
+            let idea = ideas::find(idea)?;
+            let outcome = ideas::append(&idea, &text.join(" "), history::today())?;
+            report_notes_write(out, &outcome, "Added to")
+        }
+        IdeaCommand::List {
+            with_dead_letters,
+            json,
+        } => {
+            let ideas = ideas::list(*with_dead_letters)?;
+            if *json {
+                let report = serde_json::json!({ "root": ideas::folder()?, "ideas": ideas });
+                writeln!(out, "{}", serde_json::to_string_pretty(&report)?)?;
+                return Ok(());
+            }
+            if ideas.is_empty() {
+                writeln!(out, "No ideas yet.")?;
+                return Ok(());
+            }
+            let rows: Vec<Vec<String>> = ideas
+                .iter()
+                .map(|idea| {
+                    let updated = idea.updated.map_or("-".to_string(), |d| d.to_string());
+                    vec![updated, idea.title.clone(), idea.file.clone()]
+                })
+                .collect();
+            print_table(out, &rows)
+        }
+        IdeaCommand::Edit { idea } => {
+            let idea = ideas::find(idea)?;
+            open_idea(&editor::configured()?, &idea.path)
+        }
+        IdeaCommand::Retire { idea } => {
+            let idea = ideas::find(idea)?;
+            let to = ideas::retire(&idea)?;
+            writeln!(out, "Retired {} to {}", idea.file, to.display())?;
+            Ok(())
+        }
+        IdeaCommand::Start {
+            idea,
+            into,
+            new,
+            piece,
+            sketch,
+            yes,
+        } => {
+            let idea = ideas::find(idea)?;
+            ideas::check_closed(&idea)?;
+            let into = match (into, new, location) {
+                (Some(dir), _, _) => Some(project_root(&workspace::locate(&std::path::absolute(
+                    cwd.join(dir),
+                )?))?),
+                (None, None, Location::Project(root)) => Some(root.clone()),
+                (None, None, Location::Workspace(_)) => {
+                    bail!("say where it goes: --into <project> or --new <folder>")
+                }
+                (None, Some(_), _) => None,
+            };
+            let becomes = match (piece, sketch) {
+                (true, _) => Becomes::Piece,
+                (_, true) => Becomes::Sketch,
+                _ if std::io::stdin().is_terminal() => ask(
+                    out,
+                    "Make it a piece, or keep it in the sketches? (p or s, Enter to stop)",
+                    |answer| match answer {
+                        "p" | "piece" => Ok(Becomes::Piece),
+                        "s" | "sketch" | "sketches" => Ok(Becomes::Sketch),
+                        _ => Err("Type p or s.".to_string()),
+                    },
+                )?
+                .context("left where it was")?,
+                _ => bail!("say what it becomes: --piece or --sketch"),
+            };
+            let root = match into {
+                Some(root) => root,
+                None => {
+                    let folder = new.as_deref().context("no folder")?;
+                    let dir = cwd.join(folder);
+                    let format = ideas::format_of(&idea.path).map(|f| f.name().to_string());
+                    let title = Some(idea.title.clone());
+                    let setup = setup(&title, &None, &None, &None, &format, &[])?;
+                    new_project(out, &dir, folder, setup, *yes)?;
+                    std::path::absolute(&dir)?
+                }
+            };
+            let mut project = load(&root)?;
+            let started = ideas::start(&mut project, &idea, becomes)?;
+            writeln!(
+                out,
+                "Moved {} to {}",
+                idea.file,
+                root.join(&started.file).display()
+            )?;
+            if let Some(outcome @ WriteOutcome::SideFile { .. }) = &started.manifest {
+                warn_line!("{}", edit::describe(outcome, "list of pieces"));
+                std::process::exit(3);
+            }
+            Ok(())
+        }
+    }
+}
+
+/// Opens an idea, and dates it if it was changed.
+fn open_idea(editor: &str, path: &Path) -> Result<()> {
+    let before = std::fs::read(path).ok();
+    let status = editor::open(editor, path)?;
+    if std::fs::read(path).ok() != before {
+        ideas::touch(path, history::today())?;
+    }
+    if !status.success() {
+        bail!("the editor exited with {status}");
+    }
+    Ok(())
+}
+
 fn show_config(out: &mut impl Write, location: &Location, create: bool) -> Result<()> {
     let global = settings::get();
     let path = global.path.as_deref();
@@ -789,6 +1001,14 @@ fn show_config(out: &mut impl Write, location: &Location, create: bool) -> Resul
         "author",
         global.author.clone().unwrap_or_else(|| "(none)".into()),
         source(global.author.is_some()),
+    );
+    row(
+        "ideas",
+        global
+            .ideas
+            .as_ref()
+            .map_or("(none)".into(), |p| p.display().to_string()),
+        source(global.ideas.is_some()),
     );
 
     // Inside a project, what it says wins.
@@ -1768,6 +1988,9 @@ fn edit_file(
 ) -> Result<()> {
     let editor = editor::configured()?;
     let path = cwd.join(file);
+    if ideas::contains(&path) {
+        return open_idea(&editor, &path);
+    }
     // A project that can't be loaded must not stop its files being opened and fixed.
     if let Location::Project(root) = location
         && let Ok(project) = Project::load(root)

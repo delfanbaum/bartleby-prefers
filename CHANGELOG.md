@@ -6,7 +6,7 @@ From 0.2.0 on, a change that could break an existing project file, notes file, c
 reading `--json` is listed under **Breaking**, with what to do about it. New keys can appear in
 `--json` output at any time, so ignore the ones you don't know.
 
-## 0.2.2 (2026-12-31)
+## 0.3.0 (unreleased)
 
 **Breaking**
 
@@ -28,6 +28,10 @@ reading `--json` is listed under **Breaking**, with what to do about it. New key
 
 **New**
 
+- **Ideas:** a place for what you aren't ready to work on. Name a folder with `ideas` in your
+  config, then `bart idea "Title"` from anywhere, or `:Bart idea` in Neovim. `bart idea add`,
+  `list`, `edit` and `retire` look after them, and `bart idea start` moves one into a project, as a
+  piece or a sketch.
 - **A [documentation site](https://delfanbaum.github.io/bartleby-prefers/)**, with what used to be in the README.
 
 **Fixed**

@@ -29,6 +29,9 @@ mod sections;
 mod term;
 mod verse;
 
+/// The entry that dates an idea.
+const UPDATED: &str = "updated";
+
 pub struct Markdown;
 
 impl Format for Markdown {
@@ -131,6 +134,39 @@ impl Format for Markdown {
         let header = self.scaffold_metadata("", &MetaKey::ALL);
         // The blank line at the end is ready for the first words.
         format!("{header}# {title}\n\n")
+    }
+
+    fn new_idea(&self, title: &str, updated: &str, text: &str) -> String {
+        let header = format!("---\n{UPDATED}: {updated}\n---\n\n# {title}\n\n");
+        if text.is_empty() {
+            header
+        } else {
+            format!("{header}{text}\n")
+        }
+    }
+
+    fn updated(&self, source: &str) -> Option<String> {
+        split(source).0.and_then(|f| f.get(UPDATED))
+    }
+
+    fn set_updated(&self, source: &str, day: &str) -> Result<String, String> {
+        set_named(source, UPDATED, day, false)
+    }
+
+    fn remove_updated(&self, source: &str) -> String {
+        let (front, body) = split(source);
+        if front.is_none() {
+            return source.to_string();
+        }
+        let dated = |line: &str| {
+            line.strip_prefix(UPDATED)
+                .is_some_and(|rest| rest.trim_start().starts_with([':', '=']))
+        };
+        let top: String = source[..body]
+            .split_inclusive('\n')
+            .filter(|line| !dated(line))
+            .collect();
+        format!("{top}{}", &source[body..])
     }
 
     fn notes(&self, source: &str) -> Vec<String> {
@@ -425,7 +461,7 @@ fn scalar(written: &str) -> (String, &str) {
 }
 
 /// `value` as YAML, quoted if written plain it would mean something else.
-fn yaml(key: MetaKey, value: &str) -> String {
+fn yaml(value: &str, number: bool) -> String {
     let reserved = ["true", "false", "null", "yes", "no", "on", "off"];
     let plain = value == value.trim()
         && value.starts_with(char::is_alphanumeric)
@@ -433,7 +469,7 @@ fn yaml(key: MetaKey, value: &str) -> String {
         && !value.contains(" #")
         && !value.ends_with(':')
         && !reserved.iter().any(|r| value.eq_ignore_ascii_case(r))
-        && (key == MetaKey::Target || value.parse::<f64>().is_err());
+        && (number || value.parse::<f64>().is_err());
     if plain || value.is_empty() {
         value.to_string()
     } else {
@@ -444,7 +480,11 @@ fn yaml(key: MetaKey, value: &str) -> String {
 
 /// `source` with one metadata key set, by changing or adding that line of the front matter.
 fn set(source: &str, key: MetaKey, value: &str) -> Result<String, String> {
-    let name = key.name();
+    set_named(source, key.name(), value, key == MetaKey::Target)
+}
+
+/// `set` for any key. A `number` is written as one where the front matter has them.
+fn set_named(source: &str, name: &str, value: &str, number: bool) -> Result<String, String> {
     if value.contains(['\n', '\r']) {
         return Err(format!("the {name} has to be one line"));
     }
@@ -461,9 +501,9 @@ fn set(source: &str, key: MetaKey, value: &str) -> Result<String, String> {
     };
     let toml = first.trim_end() == "+++";
     let written = match (toml, value.parse::<i64>()) {
-        (true, Ok(number)) if key == MetaKey::Target => number.to_string(),
+        (true, Ok(n)) if number => n.to_string(),
         (true, _) => toml_edit::value(value).to_string().trim().to_string(),
-        (false, _) => yaml(key, value),
+        (false, _) => yaml(value, number),
     };
     let entry = |tail: &str| match (toml, written.is_empty()) {
         (true, _) => format!("{name} = {written}{tail}"),

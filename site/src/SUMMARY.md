@@ -9,6 +9,7 @@
 
 # Writing
 
+- [Ideas](ideas.md)
 - [Writing a piece](writing.md)
 - [Writing sessions](sessions.md)
 - [Notes and to-dos](notes.md)

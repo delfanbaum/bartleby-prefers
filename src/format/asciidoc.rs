@@ -41,6 +41,9 @@ mod references;
 #[cfg(feature = "tui")]
 mod sections;
 
+/// The entry that dates an idea.
+const UPDATED: &str = "updated";
+
 pub struct AsciiDoc;
 
 impl Format for AsciiDoc {
@@ -160,6 +163,40 @@ impl Format for AsciiDoc {
         let header = self.scaffold_metadata(&format!("= {title}\n"), &MetaKey::ALL);
         // A blank line ends the header, ready for the first words.
         format!("{header}\n")
+    }
+
+    fn new_idea(&self, title: &str, updated: &str, text: &str) -> String {
+        let header = format!("= {title}\n:{UPDATED}: {updated}\n\n");
+        if text.is_empty() {
+            header
+        } else {
+            format!("{header}{text}\n")
+        }
+    }
+
+    fn updated(&self, source: &str) -> Option<String> {
+        let header = scan_header(&split_lines(source));
+        let entry = header.entries.iter().rev().find(|e| e.name == UPDATED);
+        entry.map(|e| e.value.clone())
+    }
+
+    fn set_updated(&self, source: &str, day: &str) -> Result<String, String> {
+        Ok(set_attribute(source, UPDATED, day))
+    }
+
+    fn remove_updated(&self, source: &str) -> String {
+        let lines = split_lines(source);
+        let header = scan_header(&lines);
+        let dropped = |i: usize| {
+            let mut dates = header.entries.iter().filter(|e| e.name == UPDATED);
+            dates.any(|e| (e.start..e.end).contains(&i))
+        };
+        lines
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !dropped(*i))
+            .map(|(_, line)| *line)
+            .collect()
     }
 
     fn notes(&self, source: &str) -> Vec<String> {

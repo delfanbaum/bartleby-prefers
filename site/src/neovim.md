@@ -12,6 +12,8 @@ This repository is also a Neovim plugin, which needs Neovim 0.10 or later and `b
   note about it.
 - `:Bart project` shows the project's status, description and notes, and `:Bart project note`,
   `status` and `description` change them. `:Bart projects` picks from every project in a workspace.
+- `:Bart idea <title>` jots down an [idea](ideas.md) without leaving what you're writing. With no
+  title it asks for one, and `:Bart! idea` opens the new idea in a split.
 - `:Bart diff` shows how a piece's word count has changed since the last commit (`:Bart! diff` for every
   piece), and `:Bart check` shows what's wrong as diagnostics.
 

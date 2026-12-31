@@ -13,6 +13,8 @@ bart check           # what is wrong with a project (or every project below)
 bart progress        # words today and this week, and the pace for a deadline (or `bart p`)
 bart diff            # how counts have changed since the last git commit
 
+bart idea <title>    # jot down an idea, from anywhere (see Ideas)
+
 bart edit <piece>    # open it in your editor, then count and note (or `bart e`)
 bart set <piece> --status revision --description "Mara finds the letters." --target 4000
 bart note <piece> "the letters need a date"   # leave off where you can pick up again

@@ -18,6 +18,10 @@
 # How it shows a workspace, the list of your projects: "rows", "cards" or "board".
 # projects_view = "rows"
 
+# The folder your ideas are kept in, one file each, for `bart idea`. Only this file
+# can set it.
+# ideas = "~/writing/ideas"      # e.g.
+
 # The author `bart init` offers for a new project.
 # author = "A. Writer"           # e.g.
 

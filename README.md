@@ -13,7 +13,7 @@ few metadata lines in each piece.
 
 Since the project designer (one cannot say "author" anymore, as one no longer writes the code by hand, preferring instead to offload this work to an LLM such that the project designer can spend more time and mental energy on his (middling) prose) uses Neovim, a [Neovim plugin](https://delfanbaum.github.io/bartleby-prefers/neovim.html) is provided as well. Since the project designer's friend uses Emacs, well, there may someday be a plugin (do they use plugins?) for that as well.
 
-It's still early (0.2.x), and things will, undoubtedly, change. But it feels in a good-enough shape, it's been play-tested about enough, to share out, and so we shall share it out.
+It's still early (0.3.x), and things will, undoubtedly, change. But it feels in a good-enough shape, it's been play-tested about enough, to share out, and so we shall share it out.
 
 **[Read the documentation](https://delfanbaum.github.io/bartleby-prefers/)** for everything else. The docs were written by the LLM.
 

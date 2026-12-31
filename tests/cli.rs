@@ -3473,3 +3473,134 @@ fn conditionals_on_the_backend_follow_the_build_format() {
         assert!(!html.contains("For the manuscript."), "{format}: {html}");
     }
 }
+
+/// A fixture whose config names an ideas folder, which isn't made yet.
+fn with_ideas() -> (Fixture, PathBuf) {
+    let fx = Fixture::new();
+    let folder = fx.state.join("ideas");
+    fs::write(fx.config(), format!("ideas = '{}'\n", folder.display())).unwrap();
+    (fx, folder)
+}
+
+#[test]
+fn an_idea_needs_a_folder_to_go_in() {
+    let fx = Fixture::new();
+    fx.bart(&fx.root)
+        .args(["idea", "Tide tables"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("ideas = \"~/writing/ideas\""));
+}
+
+#[test]
+fn ideas_are_kept_from_anywhere() {
+    let (fx, folder) = with_ideas();
+    // From inside a project and from outside one.
+    fx.bart(&fx.novel())
+        .args(["idea", "Tide tables", "Who printed them?"])
+        .assert()
+        .success();
+    fx.bart(&fx.root)
+        .args(["idea", "--", "list"])
+        .assert()
+        .success();
+    fx.bart(&fx.root)
+        .args(["idea", "tide tables"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("idea add tide-tables"));
+    fx.bart(&fx.root)
+        .args(["idea", "add", "Tide tables", "And who trusted them?"])
+        .assert()
+        .success();
+    let text = fs::read_to_string(folder.join("tide-tables.adoc")).unwrap();
+    assert!(text.starts_with("= Tide tables\n:updated: "), "{text}");
+    assert!(
+        text.ends_with("\n\nWho printed them?\n\nAnd who trusted them?\n"),
+        "{text}"
+    );
+
+    // The most recently updated come first.
+    fs::write(folder.join("old.adoc"), "= Ancient\n:updated: 2001-01-01\n").unwrap();
+    let v = fx.json(&fx.root, &["idea", "list"]);
+    let titles: Vec<&str> = v["ideas"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["title"].as_str().unwrap())
+        .collect();
+    assert_eq!(titles, ["list", "Tide tables", "Ancient"]);
+
+    fx.bart(&fx.root)
+        .args(["idea", "retire", "old"])
+        .assert()
+        .success();
+    assert!(folder.join("dead-letters/old.adoc").is_file());
+    assert_eq!(
+        fx.json(&fx.root, &["idea", "list"])["ideas"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+}
+
+#[test]
+fn an_idea_becomes_a_piece_or_a_sketch() {
+    let (fx, folder) = with_ideas();
+    let novel = fx.novel();
+    for title in ["Tide tables", "The ferryman", "Low water"] {
+        fx.bart(&fx.root).args(["idea", title]).assert().success();
+    }
+
+    fx.bart(&novel)
+        .args(["idea", "start", "tide-tables", "--piece"])
+        .assert()
+        .success();
+    let piece = fs::read_to_string(novel.join("tide-tables.adoc")).unwrap();
+    assert!(!piece.contains(":updated:"), "{piece}");
+    assert!(piece.contains(":status:"), "{piece}");
+    let manifest = fs::read_to_string(novel.join("_book.toml")).unwrap();
+    assert!(manifest.contains("tide-tables.adoc"), "{manifest}");
+    assert!(!folder.join("tide-tables.adoc").exists());
+
+    fx.bart(&fx.root)
+        .args(["idea", "start", "the-ferryman", "--sketch", "--into"])
+        .arg(&novel)
+        .assert()
+        .success();
+    assert!(novel.join("sketches/the-ferryman.adoc").is_file());
+
+    fx.bart(&fx.root)
+        .args([
+            "idea",
+            "start",
+            "low-water",
+            "--new",
+            "low",
+            "--piece",
+            "-y",
+        ])
+        .assert()
+        .success();
+    let manifest = fs::read_to_string(fx.root.join("low/_book.toml")).unwrap();
+    assert!(manifest.contains("title = \"Low water\""), "{manifest}");
+    assert!(manifest.contains("low-water.adoc"), "{manifest}");
+}
+
+#[test]
+fn an_idea_stays_put_if_it_cannot_be_started() {
+    let (fx, folder) = with_ideas();
+    fx.bart(&fx.root).args(["idea", "Tides"]).assert().success();
+    fx.bart(&fx.root)
+        .args(["idea", "start", "tides", "--piece"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("--into"));
+    fx.bart(&fx.novel())
+        .args(["idea", "start", "tides"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("--piece or --sketch"));
+    assert!(folder.join("tides.adoc").is_file());
+}

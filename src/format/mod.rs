@@ -228,6 +228,18 @@ pub trait Format: Send + Sync {
     /// The contents of a new piece: its title and empty metadata entries.
     fn new_piece(&self, title: &str) -> String;
 
+    /// The contents of a new idea: its title, the day it was updated, and any first words.
+    fn new_idea(&self, title: &str, updated: &str, text: &str) -> String;
+
+    /// The day an idea says it was last updated, as written.
+    fn updated(&self, source: &str) -> Option<String>;
+
+    /// Returns `source` with that day set.
+    fn set_updated(&self, source: &str, day: &str) -> Result<String, String>;
+
+    /// Returns `source` without it.
+    fn remove_updated(&self, source: &str) -> String;
+
     /// The "next time" notes written as comments in the piece itself, oldest first. New notes go
     /// in the project notes file, so these are only ever read.
     fn notes(&self, source: &str) -> Vec<String>;
