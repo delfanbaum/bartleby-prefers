@@ -8,7 +8,7 @@
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use unicode_width::UnicodeWidthChar;
 
-use super::{line_of, options, split, verse};
+use super::{html_text, line_of, options, split, verse};
 
 /// The narrowest a page can be; a narrower width is taken as this one.
 const MIN_WIDTH: usize = 20;
@@ -649,26 +649,6 @@ impl Renderer {
             _ => {}
         }
     }
-}
-
-/// `html` without comments and tags; a `<br>` is a line break.
-fn html_text(html: &str) -> String {
-    let mut out = String::new();
-    let mut rest = html;
-    while let Some(open) = rest.find('<') {
-        out.push_str(&rest[..open]);
-        let tag = &rest[open..];
-        let close = if tag.starts_with("<!--") { "-->" } else { ">" };
-        let Some(end) = tag.find(close) else {
-            return out;
-        };
-        if tag.to_ascii_lowercase().starts_with("<br") {
-            out.push('\n');
-        }
-        rest = &tag[end + close.len()..];
-    }
-    out.push_str(rest);
-    out
 }
 
 /// `source` laid out `width` columns wide, as text with color codes.

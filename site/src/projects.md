@@ -85,8 +85,9 @@ afterword, keep it in `pieces`.
 `bart add <files> --front` or `--back` adds to them. To move a piece from one list to another,
 edit the manifest.
 
-In a build, a piece without a title follows straight on from the one before it. In AsciiDoc, put
-`<<<` (a page break) at the top of the piece to start it on a new page.
+In a build, a piece without a title follows straight on from the one before it. To start it on a
+new page, put a page break at the top of the piece: `<<<` in AsciiDoc, or
+[a line of HTML](markdown.md#page-breaks-and-covers) in Markdown.
 
 ## Creating one
 

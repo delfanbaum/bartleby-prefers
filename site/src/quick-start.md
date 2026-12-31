@@ -13,6 +13,8 @@ bart edit 01-arrival.adoc            # opens your editor, then asks how it went
 ```
 
 For Markdown, use `bart new my-book --format markdown`, and the piece is `01-arrival.md`.
+[Using Markdown](markdown.md) says what's supported. Examples elsewhere in these docs mostly use
+`.adoc` names, and work the same with `.md` ones.
 
 To adopt a folder you already have:
 

@@ -15,7 +15,10 @@ Since the project designer (one cannot say "author" anymore, as one no longer wr
 
 It's still early (0.3.x), and things will, undoubtedly, change. But it feels in a good-enough shape, it's been play-tested about enough, to share out, and so we shall share it out.
 
-**[Read the documentation](https://delfanbaum.github.io/bartleby-prefers/)** for everything else. The docs were written by the LLM.
+**[Read the documentation](https://delfanbaum.github.io/bartleby-prefers/)** for everything else.
+
+> **About the docs:** most of them, and much of this README, were drafted by AI. A proper human
+> review and rewrite will come in later versions.
 
 ## Install
 
@@ -52,6 +55,7 @@ bart edit 01-arrival.adoc            # opens your editor, then asks how it went
 ```
 
 For Markdown, use `bart new my-book --format markdown`, and the piece is `01-arrival.md`.
+[Using Markdown](https://delfanbaum.github.io/bartleby-prefers/markdown.html) says what's supported.
 
 To adopt a folder you already have:
 

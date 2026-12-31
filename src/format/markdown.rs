@@ -257,6 +257,8 @@ impl Format for Markdown {
         // An image shows no text; its alt text only stands in for it.
         let mut images = 0;
         let mut poem: Option<String> = None;
+        // A block of HTML comes a line at a time, and a tag or comment may run over several.
+        let mut block: Option<String> = None;
         for event in Parser::new_ext(&source[start..], options()) {
             match event {
                 Event::Start(Tag::CodeBlock(ref kind)) if verse::attribution(kind).is_some() => {
@@ -270,6 +272,13 @@ impl Format for Markdown {
                             text.push_str(&t);
                         }
                     }
+                    text.push(' ');
+                }
+                Event::Start(Tag::HtmlBlock) => block = Some(String::new()),
+                Event::Html(t) if block.is_some() => block.iter_mut().for_each(|b| b.push_str(&t)),
+                Event::End(TagEnd::HtmlBlock) => {
+                    text.push(' ');
+                    text.push_str(&html_text(&block.take().unwrap_or_default()));
                     text.push(' ');
                 }
                 Event::Start(Tag::Image { .. }) => images += 1,
@@ -405,12 +414,7 @@ impl FrontMatter<'_> {
     /// The value of a top-level key, as text.
     fn get(&self, key: &str) -> Option<String> {
         match self {
-            FrontMatter::Yaml(text) => text
-                .lines()
-                .rev()
-                .filter_map(yaml_entry)
-                .find(|(k, _)| *k == key)
-                .map(|(_, v)| scalar(v).0),
+            FrontMatter::Yaml(text) => yaml_value(text, key),
             FrontMatter::Toml(doc) => {
                 let item = doc.get(key)?;
                 match item.as_str() {
@@ -430,6 +434,25 @@ fn yaml_entry(line: &str) -> Option<(&str, &str)> {
             .chars()
             .all(|c| c.is_alphanumeric() || c == '_' || c == '-');
     (named && (value.is_empty() || value.starts_with([' ', '\t']))).then_some((key, value.trim()))
+}
+
+/// The value of the last `key` entry, including what carries on over the indented lines below it,
+/// as one line.
+fn yaml_value(text: &str, key: &str) -> Option<String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let named = |line: &&str| yaml_entry(line).is_some_and(|(k, _)| k == key);
+    let at = lines.iter().rposition(named)?;
+    let value = yaml_entry(lines[at])?.1;
+    // In a `|` or `>` block, a `#` is text rather than a comment.
+    let block = value.starts_with(['|', '>']);
+    let more = lines[at + 1..]
+        .iter()
+        .take_while(|l| l.trim().is_empty() || l.starts_with([' ', '\t']))
+        .map(|l| l.trim())
+        .filter(|l| !l.is_empty() && (block || !l.starts_with('#')));
+    let first = Some(value).filter(|v| !block && !v.is_empty());
+    let whole = first.into_iter().chain(more).collect::<Vec<_>>().join(" ");
+    Some(if block { whole } else { scalar(&whole).0 })
 }
 
 /// A plain or quoted scalar, and what follows it on its line: space and a comment. Anything more
@@ -679,6 +702,68 @@ fn comments(source: &str) -> Vec<(usize, String)> {
     found
 }
 
+/// The text of some HTML: no comments, tags, scripts or styles. A `<br>` breaks the line, and a
+/// tag that starts or ends a block keeps the words on either side apart.
+fn html_text(html: &str) -> String {
+    const BLOCKS: [&str; 22] = [
+        "address",
+        "article",
+        "aside",
+        "blockquote",
+        "dd",
+        "div",
+        "dt",
+        "figcaption",
+        "figure",
+        "footer",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "header",
+        "li",
+        "p",
+        "section",
+        "td",
+        "th",
+    ];
+    // Lowercased byte for byte, so that a position in one is the same in the other.
+    let lower = html.to_ascii_lowercase();
+    let mut out = String::new();
+    let mut done = 0;
+    let mut from = 0;
+    while let Some(open) = lower[from..].find('<').map(|i| from + i) {
+        let tag = &lower[open + 1..];
+        // Any other `<` is text, as in `2 < 3`.
+        if !tag.starts_with(|c: char| c.is_ascii_alphabetic() || matches!(c, '/' | '!' | '?')) {
+            from = open + 1;
+            continue;
+        }
+        out.push_str(&html[done..open]);
+        let close = if tag.starts_with("!--") { "-->" } else { ">" };
+        let Some(mut end) = lower[open..].find(close).map(|i| open + i + close.len()) else {
+            return out;
+        };
+        let name = tag.trim_start_matches('/');
+        let name = name.split(|c: char| !c.is_ascii_alphanumeric()).next();
+        match name.unwrap_or_default() {
+            "br" => out.push('\n'),
+            name @ ("script" | "style") if !tag.starts_with('/') => {
+                let closing = format!("</{name}");
+                end = lower[end..].find(&closing).map_or(lower.len(), |i| end + i);
+            }
+            name if BLOCKS.contains(&name) => out.push(' '),
+            _ => {}
+        }
+        done = end;
+        from = end;
+    }
+    out.push_str(&html[done..]);
+    out
+}
+
 /// The line (from 1) holding byte `at`.
 fn line_of(source: &str, at: usize) -> usize {
     source.as_bytes()[..at.min(source.len())]
@@ -732,6 +817,21 @@ mod tests {
             let analysis = Markdown.analyze(Path::new("p.md"), source, &[]).unwrap();
             assert_eq!(analysis.title.as_deref(), Some("The House"));
             assert_eq!(analysis.words, 4);
+        }
+    }
+
+    #[test]
+    fn a_value_over_several_lines_is_read_as_one() {
+        for written in [
+            ">\n  A folded\n\n  description.",
+            "|-\n  A folded\n  description.",
+            "\n  A folded\n  description.",
+            "A folded\n  description.",
+            "\"A folded\n  description.\"",
+        ] {
+            let source = format!("---\ndescription: {written}\ntags:\n  - a\n---\n");
+            let read = Markdown.read_metadata(&source).description;
+            assert_eq!(read.as_deref(), Some("A folded description."), "{source}");
         }
     }
 
@@ -832,6 +932,25 @@ mod tests {
                       <!-- TODO: not\ncounted -->\n\nwait\u{2014}there[^1] <!-- nor this -->\n\n\
                       - [ ] item\n\n[^1]: foot\n";
         assert_eq!(words(source), 7);
+    }
+
+    #[test]
+    fn text_in_a_block_of_html_is_counted() {
+        for (source, count) in [
+            ("<div>\nraw block words\n</div>\n", 3),
+            ("<ul><li>one</li><li>two</li></ul>\n", 2),
+            ("<p>un<em>believ</em>able<br>2 < 3</p>\n", 4),
+            (
+                "<div\n  class=\"a b\">\nOne <!-- not\nthis --> two\n</div>\n",
+                2,
+            ),
+            (
+                "<style>\np { color: red }\n</style>\n\n<script>let a = 1;</script>\n",
+                0,
+            ),
+        ] {
+            assert_eq!(words(source), count, "{source:?}");
+        }
     }
 
     #[test]

@@ -11,6 +11,7 @@
 
 - [Ideas](ideas.md)
 - [Writing a piece](writing.md)
+- [Using Markdown](markdown.md)
 - [Writing sessions](sessions.md)
 - [Notes and to-dos](notes.md)
 - [Counting and progress](progress.md)

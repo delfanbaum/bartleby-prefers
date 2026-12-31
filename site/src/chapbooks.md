@@ -24,7 +24,8 @@ flip = "long"                      # long or short: the edge your printer flips 
 
 - A cover file is HTML, and holds only what goes on the page: no `<html>` or `<body>`. Style it in
   your CSS as `.front-cover`, `.back-cover` and so on. A cover can also be a block in a piece, such
-  as `[.back-cover]` in AsciiDoc, but not both.
+  as `[.back-cover]` in AsciiDoc or `<section class="back-cover">`
+  [in Markdown](markdown.md#page-breaks-and-covers), but not both.
 - Images are looked for beside the piece (or cover) that names them, then from the project's folder.
   If one is missing, `bart` warns you and makes the PDF without it.
 - In Markdown, an image that is a paragraph of its own is a figure, and its title is the caption:
