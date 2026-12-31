@@ -15,6 +15,7 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
+use asciidocr::backends::Backends;
 use asciidocr::backends::asciidoctor::render_asciidoctor_html;
 use asciidocr::backends::docx::{DocxOptions, render_docx_to_bytes};
 use asciidocr::backends::htmlbook::render_htmlbook;
@@ -196,7 +197,9 @@ impl Format for AsciiDoc {
         attributes: &[(String, String)],
     ) -> Result<Analysis, String> {
         // asciidocr is young; a panic on one piece must not take down the whole view.
-        let parsed = catch_unwind(AssertUnwindSafe(|| parse_piece(path, source, attributes)));
+        let parsed = catch_unwind(AssertUnwindSafe(|| {
+            parse_piece(path, source, attributes, None)
+        }));
         let (graph, unresolved) = match parsed {
             Ok(result) => result?,
             Err(_) => return Err("the AsciiDoc parser crashed on this file".to_string()),
@@ -232,7 +235,7 @@ impl Format for AsciiDoc {
         line_numbers: bool,
     ) -> Result<String, String> {
         let rendered = catch_unwind(AssertUnwindSafe(|| {
-            let (graph, _) = parse_piece(path, source, attributes)?;
+            let (graph, _) = parse_piece(path, source, attributes, Some(Backends::Term))?;
             let mut options = TermOptions::default();
             options.width = width;
             options.line_numbers = line_numbers;
@@ -341,14 +344,19 @@ fn article_attributes(attributes: &[(String, String)]) -> String {
 }
 
 /// Parses a piece on its own under the project's `attributes`, skipping the includes that can't be
-/// found, which are returned too.
+/// found, which are returned too. `backend` is what it's to be rendered as, if it is, for the
+/// conditionals that ask.
 fn parse_piece(
     path: &Path,
     source: &str,
     attributes: &[(String, String)],
+    backend: Option<Backends>,
 ) -> Result<(Asg, Vec<UnresolvedInclude>), String> {
     let mut parser = Parser::new(path.to_path_buf());
     parser.skip_unresolved_includes = true;
+    if let Some(backend) = backend {
+        parser.set_backend(&backend);
+    }
     // Entries, not `Parser::set_attribute`, which would leave a `{name}` in a value as written.
     // They're scanned apart from the piece, so that the piece's line numbers stay its own.
     let above = format!("{}\n", article_attributes(attributes));
@@ -407,6 +415,11 @@ fn render(
     let result = catch_unwind(AssertUnwindSafe(move || {
         let mut parser = Parser::new(origin);
         parser.skip_unresolved_includes = true;
+        parser.set_backend(&match output {
+            OutputFormat::Html => Backends::Asciidoctor,
+            OutputFormat::Htmlbook | OutputFormat::Pdf | OutputFormat::Print => Backends::Htmlbook,
+            OutputFormat::Docx => Backends::Docx,
+        });
         let mut graph = parser
             .parse(Scanner::new(&text))
             .map_err(|e| e.to_string())?;

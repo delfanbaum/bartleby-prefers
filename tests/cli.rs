@@ -1381,7 +1381,8 @@ fn chapbook(fx: &Fixture) -> PathBuf {
         ("_notes.adoc", "= Project notes\n"),
         (
             "poems/rain.adoc",
-            "= Rain\n\nimage::rain.png[]\n\nSee image:rain.png[] here.\n\nimage::gone.png[]\n",
+            "= Rain\n\nimage::rain.png[]\n\nSee image:rain.png[] here.\n\nimage::gone.png[]\n\n\
+             |===\n|image:rain.png[]\na|image::rain.png[]\n|===\n",
         ),
         ("poems/rain.png", ""),
         ("tide.adoc", "= Tide\n\nimage::poems/rain.png[]\n"),
@@ -1424,9 +1425,7 @@ fn build_makes_a_chapbook_to_print() {
         .stderr(predicate::str::contains(
             "poems/rain.adoc: there's no image gone.png",
         ))
-        .stderr(predicate::str::contains(
-            "poems/rain.adoc: the image rain.png is inside a paragraph",
-        ));
+        .stderr(predicate::str::contains("there's no image rain.png").not());
     let built = |name: &str| fs::read_to_string(dir.join("build").join(name)).unwrap();
     assert_eq!(built("small-hours-print.pdf"), "pages\n");
     assert_eq!(built("small-hours-print-cover.pdf"), "cover\n");
@@ -1440,9 +1439,10 @@ fn build_makes_a_chapbook_to_print() {
     let input = fs::read_to_string(fx.state.join("input")).unwrap();
     assert!(input.contains("<section class=\"front-cover\">\n<h1>Mine</h1>"));
     assert!(input.contains("/small-hours/cover/art.png\""), "{input}");
-    // One beside its piece, and one named from the project's folder.
+    // Beside their piece: a block, one in a paragraph and two in a table. One named from the
+    // project's folder, and the cover's.
     let found = input.matches("src=\"file:///").count();
-    assert_eq!(found, 3, "{input}");
+    assert_eq!(found, 6, "{input}");
 
     fx.bart(&dir)
         .args(["build", "--format", "print", "--flip", "long"])
@@ -3444,4 +3444,32 @@ fn windows_line_endings_in_a_manifest_are_kept() {
     let after = read();
     assert!(after.contains("  \"b.adoc\",\r\n"), "{after:?}");
     assert_eq!(after.matches('\n').count(), after.matches("\r\n").count());
+}
+
+#[test]
+fn conditionals_on_the_backend_follow_the_build_format() {
+    let fx = Fixture::new();
+    let dir = fx.root.join("novel");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("_book.toml"),
+        "type = \"book\"\npieces = [\"one.adoc\"]\n",
+    )
+    .unwrap();
+    fs::write(dir.join("_notes.adoc"), "= Project notes\n").unwrap();
+    fs::write(
+        dir.join("one.adoc"),
+        "= One\n\nifdef::backend-html5[For the web.]\n\n\
+         ifdef::backend-docx[For the manuscript.]\n",
+    )
+    .unwrap();
+    for format in ["html", "htmlbook"] {
+        fx.bart(&dir)
+            .args(["build", "--format", format])
+            .assert()
+            .success();
+        let html = fs::read_to_string(dir.join("build/novel.html")).unwrap();
+        assert!(html.contains("For the web."), "{format}: {html}");
+        assert!(!html.contains("For the manuscript."), "{format}: {html}");
+    }
 }

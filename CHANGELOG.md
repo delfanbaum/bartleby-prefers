@@ -6,6 +6,35 @@ From 0.2.0 on, a change that could break an existing project file, notes file, c
 reading `--json` is listed under **Breaking**, with what to do about it. New keys can appear in
 `--json` output at any time, so ignore the ones you don't know.
 
+## 0.2.2 (2026-12-31)
+
+**Breaking**
+
+- **Some AsciiDoc pieces come out differently**, because `bart` now uses `asciidocr` 0.7.1, which
+  follows Asciidoctor more closely. Check your next build, and watch for these:
+  - A paragraph whose first line is indented is now a literal block. To keep it an ordinary
+    paragraph, put `[normal]` above it.
+  - A line with only spaces or tabs now ends a paragraph.
+  - `<1>` outside code and other verbatim blocks is now text, not a callout.
+  - A one-column table with a blank line after its first row now has a header.
+  - `ifeval::` text is kept only if the comparison is true, not always.
+  - Table column widths, spans, alignment and styles, list numbering styles, checklists
+    (`* [x]`) and block styles such as `[sidebar]` on a paragraph now take effect.
+  - Text under `ifdef::backend-html5[]` and the like was always left out. It's now kept in the
+    builds it names, where HTMLBook and PDF builds count as `html5`.
+
+  The [`asciidocr` release notes](https://github.com/delfanbaum/asciidocr/releases/tag/0.7.1) have
+  the rest.
+
+**New**
+
+- **A [documentation site](https://delfanbaum.github.io/bartleby-prefers/)**, with what used to be in the README.
+
+**Fixed**
+
+- **An image inside an AsciiDoc paragraph is found beside its piece** in PDF builds, like any other
+  image. It was only looked for from the project's folder. Images in `a|` table cells are found too.
+
 ## 0.2.1 (2026-12-30)
 
 **Changed**

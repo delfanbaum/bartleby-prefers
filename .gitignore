@@ -30,5 +30,8 @@ test_project/
 # your own instructions for Claude Code
 /CLAUDE.local.md
 
+# the built documentation site
+/site/book
+
 # private notes
 notes/
