@@ -5,6 +5,7 @@ mod cards;
 mod detail;
 mod edit_loop;
 mod field;
+mod ideas_view;
 mod keys;
 mod notes_view;
 mod pieces;
@@ -26,6 +27,7 @@ use ratatui::widgets::TableState;
 
 use self::edit_loop::{Action, Review};
 use self::field::Field;
+use self::ideas_view::{IdeaModal, IdeasView};
 use self::notes_view::NotesView;
 use self::preview::Preview;
 use self::status_picker::StatusPicker;
@@ -107,6 +109,8 @@ pub(crate) enum Modal {
     Redeliver,
     /// Typing a new to-do, or a new note.
     Jot { todo: bool, field: Field },
+    /// A dialog of the ideas list.
+    Idea(IdeaModal),
     /// The list of keys. Any key closes it.
     Help,
 }
@@ -115,6 +119,7 @@ pub(crate) enum Modal {
 pub(crate) enum Screen {
     Preview(Preview),
     Notes(NotesView),
+    Ideas(IdeasView),
 }
 
 pub(crate) struct Message {
@@ -216,6 +221,7 @@ impl App {
             Some(Modal::Add(_)) => return self.handle_add_key(key),
             Some(Modal::Jot { .. }) => return self.handle_jot_key(key),
             Some(Modal::Redeliver) => return self.handle_redeliver_key(key),
+            Some(Modal::Idea(_)) => return self.handle_idea_modal_key(key),
             Some(Modal::Help) => {
                 self.modal = None;
                 return;
@@ -238,6 +244,7 @@ impl App {
         match self.screen {
             Some(Screen::Preview(_)) => self.handle_preview_key(key),
             Some(Screen::Notes(_)) => self.handle_notes_key(key),
+            Some(Screen::Ideas(_)) => self.handle_ideas_key(key),
             None => {}
         }
     }
@@ -268,6 +275,7 @@ impl App {
                 ws.show_dead_letters(!ws.dead_letters);
             }
             KeyCode::Char('?') => self.modal = Some(Modal::Help),
+            KeyCode::Char('I') => self.open_ideas(),
             KeyCode::Char('d') => self.ask_about_project(Asking::ProjectDescription),
             KeyCode::Char('o') => self.ask_about_project(Asking::ProjectNote),
             KeyCode::Char('q') | KeyCode::Esc => self.quit = true,
@@ -366,6 +374,7 @@ impl App {
             }
             KeyCode::Char('E') => self.action = Some(Action::EditNotes),
             KeyCode::Char('n') => self.open_notes(),
+            KeyCode::Char('I') => self.open_ideas(),
             KeyCode::Char('?') => self.modal = Some(Modal::Help),
             KeyCode::Char('a') => self.modal = Some(Modal::Add(Field::default())),
             KeyCode::Char('x') => self.toggle_excluded(),

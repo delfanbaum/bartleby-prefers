@@ -1,17 +1,18 @@
 [package]
 # `bart` was taken on crates.io. The library and the command are still called that.
 name = "bartleby-prefers"
-version = "0.2.1"
+version = "0.3.0"
 edition = "2024"
 # The oldest Rust that builds it. Raise it when something newer is used.
 rust-version = "1.89"
 description = "A terminal project manager for long-form writing kept in plain text"
 license = "MIT"
 repository = "https://github.com/delfanbaum/bartleby-prefers"
+documentation = "https://delfanbaum.github.io/bartleby-prefers/"
 keywords = ["writing", "asciidoc", "markdown", "tui", "word-count"]
 categories = ["command-line-utilities", "text-processing"]
 # The Neovim plugin is installed from the repository, not from the crate.
-exclude = ["/.github", "/.luacheckrc", "/lua", "/plugin", "/doc", "/tests/nvim"]
+exclude = ["/.github", "/.luacheckrc", "/lua", "/plugin", "/doc", "/site", "/tests/nvim"]
 
 [lib]
 name = "bart"
@@ -32,7 +33,7 @@ tui = ["dep:ratatui", "dep:ansi-to-tui", "dep:unicode-width", "asciidocr/term"]
 [dependencies]
 ansi-to-tui = { version = "9.0.0", optional = true }
 anyhow = "1.0.105"
-asciidocr = { version = "0.7.0", default-features = false, features = ["docx"] }
+asciidocr = { version = "0.7.1", default-features = false, features = ["docx"] }
 clap = { version = "4.6.10", features = ["derive"] }
 jiff = "1.1.1"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }

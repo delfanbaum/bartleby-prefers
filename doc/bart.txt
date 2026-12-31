@@ -49,6 +49,13 @@ COMMANDS                                                        *bart-commands*
                 {value} is one of the project's statuses, which <Tab>
                 completes. Only works in a piece, not a file that one includes.
 
+:Bart idea [title]
+                Jot down an idea in the folder named by `ideas` in `bart`'s
+                config, wherever you are. With no [title], asks for one.
+:Bart! idea [title]
+                The same, and opens the new idea in a split. Dates are only
+                updated by `bart`, so saving it later leaves its date alone.
+
 :Bart project   Show the current project in a floating window: its status, word
                 count and description, then its notes with the newest first.
                 <CR> opens the notes file on a note, and the project file

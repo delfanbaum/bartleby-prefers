@@ -8,6 +8,7 @@ use super::board;
 use super::cards;
 use super::edit_loop::Review;
 use super::field::Field;
+use super::ideas_view;
 use super::keys;
 use super::notes_view;
 use super::preview;
@@ -91,6 +92,7 @@ fn draw_modal(frame: &mut Frame, app: &mut App) {
             ];
             frame.render_widget(Paragraph::new(lines), inner);
         }
+        Some(Modal::Idea(modal)) => ideas_view::draw_modal(frame, modal),
         Some(Modal::Help) => keys::draw_help(frame, app),
         None => {}
     }
@@ -108,6 +110,10 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
         (Some(Screen::Notes(view)), Some(pv)) => {
             notes_view::draw(frame, body, pv, view);
             notes_view::keys(&pv.project.manifest.piece_word)
+        }
+        (Some(Screen::Ideas(view)), _) => {
+            ideas_view::draw(frame, body, view);
+            ideas_view::footer()
         }
         _ => return,
     };
@@ -222,7 +228,13 @@ fn typing_room(frame: &Frame) -> u16 {
 }
 
 /// A dialog with one field, at least `rows` high and growing with what is typed.
-fn draw_prompt(frame: &mut Frame, title: &str, field: &mut Field, rows: u16, hint: &str) {
+pub(super) fn draw_prompt(
+    frame: &mut Frame,
+    title: &str,
+    field: &mut Field,
+    rows: u16,
+    hint: &str,
+) {
     let rows = field.height(typing_room(frame)).clamp(rows, 8);
     let inner = dialog(frame, title, TYPING_WIDTH, rows + 2);
     let [typing, _, help] = Layout::vertical([

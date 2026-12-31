@@ -22,6 +22,7 @@ use crate::write::WriteOutcome;
 pub(crate) enum Action {
     EditPiece(usize),
     EditNotes,
+    EditIdea(std::path::PathBuf),
     /// Open the file a to-do is in, at its line.
     OpenItem {
         file: String,
@@ -64,6 +65,7 @@ impl App {
         match action {
             Action::EditPiece(index) => self.edit_piece(index, open),
             Action::EditNotes => self.edit_notes(open),
+            Action::EditIdea(path) => self.edit_idea(&path, open),
             Action::OpenItem { file, .. } => self.open_item(&file, open),
         }
         self.refresh_notes();

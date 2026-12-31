@@ -29,6 +29,9 @@ mod sections;
 mod term;
 mod verse;
 
+/// The entry that dates an idea.
+const UPDATED: &str = "updated";
+
 pub struct Markdown;
 
 impl Format for Markdown {
@@ -133,6 +136,39 @@ impl Format for Markdown {
         format!("{header}# {title}\n\n")
     }
 
+    fn new_idea(&self, title: &str, updated: &str, text: &str) -> String {
+        let header = format!("---\n{UPDATED}: {updated}\n---\n\n# {title}\n\n");
+        if text.is_empty() {
+            header
+        } else {
+            format!("{header}{text}\n")
+        }
+    }
+
+    fn updated(&self, source: &str) -> Option<String> {
+        split(source).0.and_then(|f| f.get(UPDATED))
+    }
+
+    fn set_updated(&self, source: &str, day: &str) -> Result<String, String> {
+        set_named(source, UPDATED, day, false)
+    }
+
+    fn remove_updated(&self, source: &str) -> String {
+        let (front, body) = split(source);
+        if front.is_none() {
+            return source.to_string();
+        }
+        let dated = |line: &str| {
+            line.strip_prefix(UPDATED)
+                .is_some_and(|rest| rest.trim_start().starts_with([':', '=']))
+        };
+        let top: String = source[..body]
+            .split_inclusive('\n')
+            .filter(|line| !dated(line))
+            .collect();
+        format!("{top}{}", &source[body..])
+    }
+
     fn notes(&self, source: &str) -> Vec<String> {
         comments(source)
             .into_iter()
@@ -221,6 +257,8 @@ impl Format for Markdown {
         // An image shows no text; its alt text only stands in for it.
         let mut images = 0;
         let mut poem: Option<String> = None;
+        // A block of HTML comes a line at a time, and a tag or comment may run over several.
+        let mut block: Option<String> = None;
         for event in Parser::new_ext(&source[start..], options()) {
             match event {
                 Event::Start(Tag::CodeBlock(ref kind)) if verse::attribution(kind).is_some() => {
@@ -234,6 +272,13 @@ impl Format for Markdown {
                             text.push_str(&t);
                         }
                     }
+                    text.push(' ');
+                }
+                Event::Start(Tag::HtmlBlock) => block = Some(String::new()),
+                Event::Html(t) if block.is_some() => block.iter_mut().for_each(|b| b.push_str(&t)),
+                Event::End(TagEnd::HtmlBlock) => {
+                    text.push(' ');
+                    text.push_str(&html_text(&block.take().unwrap_or_default()));
                     text.push(' ');
                 }
                 Event::Start(Tag::Image { .. }) => images += 1,
@@ -369,12 +414,7 @@ impl FrontMatter<'_> {
     /// The value of a top-level key, as text.
     fn get(&self, key: &str) -> Option<String> {
         match self {
-            FrontMatter::Yaml(text) => text
-                .lines()
-                .rev()
-                .filter_map(yaml_entry)
-                .find(|(k, _)| *k == key)
-                .map(|(_, v)| scalar(v).0),
+            FrontMatter::Yaml(text) => yaml_value(text, key),
             FrontMatter::Toml(doc) => {
                 let item = doc.get(key)?;
                 match item.as_str() {
@@ -394,6 +434,25 @@ fn yaml_entry(line: &str) -> Option<(&str, &str)> {
             .chars()
             .all(|c| c.is_alphanumeric() || c == '_' || c == '-');
     (named && (value.is_empty() || value.starts_with([' ', '\t']))).then_some((key, value.trim()))
+}
+
+/// The value of the last `key` entry, including what carries on over the indented lines below it,
+/// as one line.
+fn yaml_value(text: &str, key: &str) -> Option<String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let named = |line: &&str| yaml_entry(line).is_some_and(|(k, _)| k == key);
+    let at = lines.iter().rposition(named)?;
+    let value = yaml_entry(lines[at])?.1;
+    // In a `|` or `>` block, a `#` is text rather than a comment.
+    let block = value.starts_with(['|', '>']);
+    let more = lines[at + 1..]
+        .iter()
+        .take_while(|l| l.trim().is_empty() || l.starts_with([' ', '\t']))
+        .map(|l| l.trim())
+        .filter(|l| !l.is_empty() && (block || !l.starts_with('#')));
+    let first = Some(value).filter(|v| !block && !v.is_empty());
+    let whole = first.into_iter().chain(more).collect::<Vec<_>>().join(" ");
+    Some(if block { whole } else { scalar(&whole).0 })
 }
 
 /// A plain or quoted scalar, and what follows it on its line: space and a comment. Anything more
@@ -425,7 +484,7 @@ fn scalar(written: &str) -> (String, &str) {
 }
 
 /// `value` as YAML, quoted if written plain it would mean something else.
-fn yaml(key: MetaKey, value: &str) -> String {
+fn yaml(value: &str, number: bool) -> String {
     let reserved = ["true", "false", "null", "yes", "no", "on", "off"];
     let plain = value == value.trim()
         && value.starts_with(char::is_alphanumeric)
@@ -433,7 +492,7 @@ fn yaml(key: MetaKey, value: &str) -> String {
         && !value.contains(" #")
         && !value.ends_with(':')
         && !reserved.iter().any(|r| value.eq_ignore_ascii_case(r))
-        && (key == MetaKey::Target || value.parse::<f64>().is_err());
+        && (number || value.parse::<f64>().is_err());
     if plain || value.is_empty() {
         value.to_string()
     } else {
@@ -444,7 +503,11 @@ fn yaml(key: MetaKey, value: &str) -> String {
 
 /// `source` with one metadata key set, by changing or adding that line of the front matter.
 fn set(source: &str, key: MetaKey, value: &str) -> Result<String, String> {
-    let name = key.name();
+    set_named(source, key.name(), value, key == MetaKey::Target)
+}
+
+/// `set` for any key. A `number` is written as one where the front matter has them.
+fn set_named(source: &str, name: &str, value: &str, number: bool) -> Result<String, String> {
     if value.contains(['\n', '\r']) {
         return Err(format!("the {name} has to be one line"));
     }
@@ -461,9 +524,9 @@ fn set(source: &str, key: MetaKey, value: &str) -> Result<String, String> {
     };
     let toml = first.trim_end() == "+++";
     let written = match (toml, value.parse::<i64>()) {
-        (true, Ok(number)) if key == MetaKey::Target => number.to_string(),
+        (true, Ok(n)) if number => n.to_string(),
         (true, _) => toml_edit::value(value).to_string().trim().to_string(),
-        (false, _) => yaml(key, value),
+        (false, _) => yaml(value, number),
     };
     let entry = |tail: &str| match (toml, written.is_empty()) {
         (true, _) => format!("{name} = {written}{tail}"),
@@ -639,6 +702,68 @@ fn comments(source: &str) -> Vec<(usize, String)> {
     found
 }
 
+/// The text of some HTML: no comments, tags, scripts or styles. A `<br>` breaks the line, and a
+/// tag that starts or ends a block keeps the words on either side apart.
+fn html_text(html: &str) -> String {
+    const BLOCKS: [&str; 22] = [
+        "address",
+        "article",
+        "aside",
+        "blockquote",
+        "dd",
+        "div",
+        "dt",
+        "figcaption",
+        "figure",
+        "footer",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "header",
+        "li",
+        "p",
+        "section",
+        "td",
+        "th",
+    ];
+    // Lowercased byte for byte, so that a position in one is the same in the other.
+    let lower = html.to_ascii_lowercase();
+    let mut out = String::new();
+    let mut done = 0;
+    let mut from = 0;
+    while let Some(open) = lower[from..].find('<').map(|i| from + i) {
+        let tag = &lower[open + 1..];
+        // Any other `<` is text, as in `2 < 3`.
+        if !tag.starts_with(|c: char| c.is_ascii_alphabetic() || matches!(c, '/' | '!' | '?')) {
+            from = open + 1;
+            continue;
+        }
+        out.push_str(&html[done..open]);
+        let close = if tag.starts_with("!--") { "-->" } else { ">" };
+        let Some(mut end) = lower[open..].find(close).map(|i| open + i + close.len()) else {
+            return out;
+        };
+        let name = tag.trim_start_matches('/');
+        let name = name.split(|c: char| !c.is_ascii_alphanumeric()).next();
+        match name.unwrap_or_default() {
+            "br" => out.push('\n'),
+            name @ ("script" | "style") if !tag.starts_with('/') => {
+                let closing = format!("</{name}");
+                end = lower[end..].find(&closing).map_or(lower.len(), |i| end + i);
+            }
+            name if BLOCKS.contains(&name) => out.push(' '),
+            _ => {}
+        }
+        done = end;
+        from = end;
+    }
+    out.push_str(&html[done..]);
+    out
+}
+
 /// The line (from 1) holding byte `at`.
 fn line_of(source: &str, at: usize) -> usize {
     source.as_bytes()[..at.min(source.len())]
@@ -692,6 +817,21 @@ mod tests {
             let analysis = Markdown.analyze(Path::new("p.md"), source, &[]).unwrap();
             assert_eq!(analysis.title.as_deref(), Some("The House"));
             assert_eq!(analysis.words, 4);
+        }
+    }
+
+    #[test]
+    fn a_value_over_several_lines_is_read_as_one() {
+        for written in [
+            ">\n  A folded\n\n  description.",
+            "|-\n  A folded\n  description.",
+            "\n  A folded\n  description.",
+            "A folded\n  description.",
+            "\"A folded\n  description.\"",
+        ] {
+            let source = format!("---\ndescription: {written}\ntags:\n  - a\n---\n");
+            let read = Markdown.read_metadata(&source).description;
+            assert_eq!(read.as_deref(), Some("A folded description."), "{source}");
         }
     }
 
@@ -792,6 +932,25 @@ mod tests {
                       <!-- TODO: not\ncounted -->\n\nwait\u{2014}there[^1] <!-- nor this -->\n\n\
                       - [ ] item\n\n[^1]: foot\n";
         assert_eq!(words(source), 7);
+    }
+
+    #[test]
+    fn text_in_a_block_of_html_is_counted() {
+        for (source, count) in [
+            ("<div>\nraw block words\n</div>\n", 3),
+            ("<ul><li>one</li><li>two</li></ul>\n", 2),
+            ("<p>un<em>believ</em>able<br>2 < 3</p>\n", 4),
+            (
+                "<div\n  class=\"a b\">\nOne <!-- not\nthis --> two\n</div>\n",
+                2,
+            ),
+            (
+                "<style>\np { color: red }\n</style>\n\n<script>let a = 1;</script>\n",
+                0,
+            ),
+        ] {
+            assert_eq!(words(source), count, "{source:?}");
+        }
     }
 
     #[test]

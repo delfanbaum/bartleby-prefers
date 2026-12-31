@@ -86,6 +86,8 @@ pub struct Settings {
     pub view: Option<View>,
     pub projects_view: Option<ProjectsView>,
     pub author: Option<String>,
+    /// The folder ideas are kept in. Only this file can say.
+    pub ideas: Option<PathBuf>,
     /// What to call pieces, in projects that don't say.
     pub piece_word: Option<Word>,
     /// The format new projects start in, by name.
@@ -233,6 +235,18 @@ pub(crate) fn layout(table: &dyn TableLike) -> Result<Names> {
     Ok(names)
 }
 
+/// A full path, which may start with `~` for the home folder.
+fn ideas_folder(written: String) -> Result<PathBuf> {
+    let home = || std::env::var_os("HOME").filter(|h| !h.is_empty());
+    let path = match written.strip_prefix("~/") {
+        Some(rest) => home().map(|home| Path::new(&home).join(rest)),
+        None => Some(PathBuf::from(&written)),
+    };
+    path.filter(|p| p.is_absolute()).ok_or_else(|| {
+        anyhow!("`ideas` must be a full path, or start with `~/`, like \"~/writing/ideas\"")
+    })
+}
+
 /// Checks the names a project file can have.
 pub fn check_manifests(list: Vec<String>) -> Result<Vec<String>> {
     let bare = |name: &String| {
@@ -262,6 +276,7 @@ pub fn parse(source: &str) -> Result<Settings> {
         author: text(root, "author")?,
         ..Settings::default()
     };
+    settings.ideas = text(root, "ideas")?.map(ideas_folder).transpose()?;
     settings.format = text(root, "format")?
         .map(|name| format::by_name(Some(&name)).map(|f| f.name().to_string()))
         .transpose()
@@ -321,6 +336,7 @@ pub fn parse(source: &str) -> Result<Settings> {
         "view",
         "projects_view",
         "author",
+        "ideas",
         "format",
         "statuses",
         "piece_word",
@@ -402,6 +418,7 @@ mod tests {
             "statuses = []",
             "piece_word = \"files\"",
             "manifests = []",
+            "ideas = \"writing/ideas\"",
             "manifests = [\"a/b.toml\"]",
             "statuses = \"done\"",
             "notes_file = \"notes/all.adoc\"",

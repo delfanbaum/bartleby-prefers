@@ -1381,7 +1381,8 @@ fn chapbook(fx: &Fixture) -> PathBuf {
         ("_notes.adoc", "= Project notes\n"),
         (
             "poems/rain.adoc",
-            "= Rain\n\nimage::rain.png[]\n\nSee image:rain.png[] here.\n\nimage::gone.png[]\n",
+            "= Rain\n\nimage::rain.png[]\n\nSee image:rain.png[] here.\n\nimage::gone.png[]\n\n\
+             |===\n|image:rain.png[]\na|image::rain.png[]\n|===\n",
         ),
         ("poems/rain.png", ""),
         ("tide.adoc", "= Tide\n\nimage::poems/rain.png[]\n"),
@@ -1424,9 +1425,7 @@ fn build_makes_a_chapbook_to_print() {
         .stderr(predicate::str::contains(
             "poems/rain.adoc: there's no image gone.png",
         ))
-        .stderr(predicate::str::contains(
-            "poems/rain.adoc: the image rain.png is inside a paragraph",
-        ));
+        .stderr(predicate::str::contains("there's no image rain.png").not());
     let built = |name: &str| fs::read_to_string(dir.join("build").join(name)).unwrap();
     assert_eq!(built("small-hours-print.pdf"), "pages\n");
     assert_eq!(built("small-hours-print-cover.pdf"), "cover\n");
@@ -1440,9 +1439,10 @@ fn build_makes_a_chapbook_to_print() {
     let input = fs::read_to_string(fx.state.join("input")).unwrap();
     assert!(input.contains("<section class=\"front-cover\">\n<h1>Mine</h1>"));
     assert!(input.contains("/small-hours/cover/art.png\""), "{input}");
-    // One beside its piece, and one named from the project's folder.
+    // Beside their piece: a block, one in a paragraph and two in a table. One named from the
+    // project's folder, and the cover's.
     let found = input.matches("src=\"file:///").count();
-    assert_eq!(found, 3, "{input}");
+    assert_eq!(found, 6, "{input}");
 
     fx.bart(&dir)
         .args(["build", "--format", "print", "--flip", "long"])
@@ -3444,4 +3444,163 @@ fn windows_line_endings_in_a_manifest_are_kept() {
     let after = read();
     assert!(after.contains("  \"b.adoc\",\r\n"), "{after:?}");
     assert_eq!(after.matches('\n').count(), after.matches("\r\n").count());
+}
+
+#[test]
+fn conditionals_on_the_backend_follow_the_build_format() {
+    let fx = Fixture::new();
+    let dir = fx.root.join("novel");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("_book.toml"),
+        "type = \"book\"\npieces = [\"one.adoc\"]\n",
+    )
+    .unwrap();
+    fs::write(dir.join("_notes.adoc"), "= Project notes\n").unwrap();
+    fs::write(
+        dir.join("one.adoc"),
+        "= One\n\nifdef::backend-html5[For the web.]\n\n\
+         ifdef::backend-docx[For the manuscript.]\n",
+    )
+    .unwrap();
+    for format in ["html", "htmlbook"] {
+        fx.bart(&dir)
+            .args(["build", "--format", format])
+            .assert()
+            .success();
+        let html = fs::read_to_string(dir.join("build/novel.html")).unwrap();
+        assert!(html.contains("For the web."), "{format}: {html}");
+        assert!(!html.contains("For the manuscript."), "{format}: {html}");
+    }
+}
+
+/// A fixture whose config names an ideas folder, which isn't made yet.
+fn with_ideas() -> (Fixture, PathBuf) {
+    let fx = Fixture::new();
+    let folder = fx.state.join("ideas");
+    fs::write(fx.config(), format!("ideas = '{}'\n", folder.display())).unwrap();
+    (fx, folder)
+}
+
+#[test]
+fn an_idea_needs_a_folder_to_go_in() {
+    let fx = Fixture::new();
+    fx.bart(&fx.root)
+        .args(["idea", "Tide tables"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("ideas = \"~/writing/ideas\""));
+}
+
+#[test]
+fn ideas_are_kept_from_anywhere() {
+    let (fx, folder) = with_ideas();
+    // From inside a project and from outside one.
+    fx.bart(&fx.novel())
+        .args(["idea", "Tide tables", "Who printed them?"])
+        .assert()
+        .success();
+    fx.bart(&fx.root)
+        .args(["idea", "--", "list"])
+        .assert()
+        .success();
+    fx.bart(&fx.root)
+        .args(["idea", "tide tables"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("idea add tide-tables"));
+    fx.bart(&fx.root)
+        .args(["idea", "add", "Tide tables", "And who trusted them?"])
+        .assert()
+        .success();
+    let text = fs::read_to_string(folder.join("tide-tables.adoc")).unwrap();
+    assert!(text.starts_with("= Tide tables\n:updated: "), "{text}");
+    assert!(
+        text.ends_with("\n\nWho printed them?\n\nAnd who trusted them?\n"),
+        "{text}"
+    );
+
+    // The most recently updated come first.
+    fs::write(folder.join("old.adoc"), "= Ancient\n:updated: 2001-01-01\n").unwrap();
+    let v = fx.json(&fx.root, &["idea", "list"]);
+    let titles: Vec<&str> = v["ideas"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["title"].as_str().unwrap())
+        .collect();
+    assert_eq!(titles, ["list", "Tide tables", "Ancient"]);
+
+    fx.bart(&fx.root)
+        .args(["idea", "retire", "old"])
+        .assert()
+        .success();
+    assert!(folder.join("dead-letters/old.adoc").is_file());
+    assert_eq!(
+        fx.json(&fx.root, &["idea", "list"])["ideas"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+}
+
+#[test]
+fn an_idea_becomes_a_piece_or_a_sketch() {
+    let (fx, folder) = with_ideas();
+    let novel = fx.novel();
+    for title in ["Tide tables", "The ferryman", "Low water"] {
+        fx.bart(&fx.root).args(["idea", title]).assert().success();
+    }
+
+    fx.bart(&novel)
+        .args(["idea", "start", "tide-tables", "--piece"])
+        .assert()
+        .success();
+    let piece = fs::read_to_string(novel.join("tide-tables.adoc")).unwrap();
+    assert!(!piece.contains(":updated:"), "{piece}");
+    assert!(piece.contains(":status:"), "{piece}");
+    let manifest = fs::read_to_string(novel.join("_book.toml")).unwrap();
+    assert!(manifest.contains("tide-tables.adoc"), "{manifest}");
+    assert!(!folder.join("tide-tables.adoc").exists());
+
+    fx.bart(&fx.root)
+        .args(["idea", "start", "the-ferryman", "--sketch", "--into"])
+        .arg(&novel)
+        .assert()
+        .success();
+    assert!(novel.join("sketches/the-ferryman.adoc").is_file());
+
+    fx.bart(&fx.root)
+        .args([
+            "idea",
+            "start",
+            "low-water",
+            "--new",
+            "low",
+            "--piece",
+            "-y",
+        ])
+        .assert()
+        .success();
+    let manifest = fs::read_to_string(fx.root.join("low/_book.toml")).unwrap();
+    assert!(manifest.contains("title = \"Low water\""), "{manifest}");
+    assert!(manifest.contains("low-water.adoc"), "{manifest}");
+}
+
+#[test]
+fn an_idea_stays_put_if_it_cannot_be_started() {
+    let (fx, folder) = with_ideas();
+    fx.bart(&fx.root).args(["idea", "Tides"]).assert().success();
+    fx.bart(&fx.root)
+        .args(["idea", "start", "tides", "--piece"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("--into"));
+    fx.bart(&fx.novel())
+        .args(["idea", "start", "tides"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("--piece or --sketch"));
+    assert!(folder.join("tides.adoc").is_file());
 }

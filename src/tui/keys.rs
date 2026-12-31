@@ -7,8 +7,9 @@ use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
-use super::App;
+use super::ideas_view;
 use super::ui::{dialog, status_style};
+use super::{App, Screen};
 use crate::format::MetaKey;
 use crate::settings::{ProjectsView, View};
 use crate::status::Statuses;
@@ -106,6 +107,7 @@ fn help(app: &App) -> [Vec<(&'static str, String)>; 2] {
                 ("o", "add a dated note".to_string()),
                 ("x", "make a dead letter, or redeliver it".to_string()),
                 ("D", "show or hide the dead letters".to_string()),
+                ("I", "your ideas".to_string()),
                 ("r", "reload".to_string()),
                 ("?", "this list".to_string()),
                 ("q esc", "quit".to_string()),
@@ -141,6 +143,7 @@ fn help(app: &App) -> [Vec<(&'static str, String)>; 2] {
             ("x", "exclude or include".to_string()),
             ("n", "notes and to-dos".to_string()),
             ("E", "edit the notes file".to_string()),
+            ("I", "your ideas".to_string()),
         ],
         after,
     ]
@@ -153,6 +156,16 @@ pub(super) fn draw_help(frame: &mut Frame, app: &App) {
         line.extend(what);
         line
     };
+    // The border and padding take 4.
+    let width = (KEY_WIDTH + WHAT_WIDTH) as u16 + 4;
+    if matches!(app.screen, Some(Screen::Ideas(_))) {
+        let lines: Vec<Line> = ideas_view::HELP
+            .iter()
+            .map(|(k, w)| row(k, Line::from(*w)))
+            .collect();
+        let area = dialog(frame, "keys", width, lines.len() as u16);
+        return frame.render_widget(Paragraph::new(lines), area);
+    }
     let statuses = statuses(app);
     let [before, after] = help(app);
     let mut lines: Vec<Line> = before
@@ -166,8 +179,6 @@ pub(super) fn draw_help(frame: &mut Frame, app: &App) {
     }
     lines.extend(after.iter().map(|(k, w)| row(k, Line::from(w.clone()))));
 
-    // The border and padding take 4.
-    let width = (KEY_WIDTH + WHAT_WIDTH) as u16 + 4;
     let area = dialog(frame, "keys", width, lines.len() as u16);
     frame.render_widget(Paragraph::new(lines), area);
 }
@@ -196,6 +207,7 @@ pub(super) fn footer(app: &App, width: u16) -> String {
             &status,
             "d description",
             "t target",
+            "I ideas",
         ]
     } else {
         vec![
@@ -205,6 +217,7 @@ pub(super) fn footer(app: &App, width: u16) -> String {
             "o note",
             "d description",
             "r reload",
+            "I ideas",
         ]
     };
     if board {

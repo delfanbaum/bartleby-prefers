@@ -12,6 +12,7 @@ pub mod edit;
 pub mod editor;
 pub mod format;
 pub mod history;
+pub mod ideas;
 pub mod init;
 pub mod manifest;
 pub mod notes;

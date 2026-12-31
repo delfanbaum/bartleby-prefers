@@ -6,6 +6,46 @@ From 0.2.0 on, a change that could break an existing project file, notes file, c
 reading `--json` is listed under **Breaking**, with what to do about it. New keys can appear in
 `--json` output at any time, so ignore the ones you don't know.
 
+## 0.3.0 (2026-12-31)
+
+**Breaking**
+
+- **Some AsciiDoc pieces come out differently**, because `bart` now uses `asciidocr` 0.7.1, which
+  follows Asciidoctor more closely. Check your next build, and watch for these:
+  - A paragraph whose first line is indented is now a literal block. To keep it an ordinary
+    paragraph, put `[normal]` above it.
+  - A line with only spaces or tabs now ends a paragraph.
+  - `<1>` outside code and other verbatim blocks is now text, not a callout.
+  - A one-column table with a blank line after its first row now has a header.
+  - `ifeval::` text is kept only if the comparison is true, not always.
+  - Table column widths, spans, alignment and styles, list numbering styles, checklists
+    (`* [x]`) and block styles such as `[sidebar]` on a paragraph now take effect.
+  - Text under `ifdef::backend-html5[]` and the like was always left out. It's now kept in the
+    builds it names, where HTMLBook and PDF builds count as `html5`.
+
+  The [`asciidocr` release notes](https://github.com/delfanbaum/asciidocr/releases/tag/0.7.1) have
+  the rest.
+
+**New**
+
+- **Ideas:** a place for what you aren't ready to work on. Name a folder with `ideas` in your
+  config, then `bart idea "Title"` from anywhere, or `:Bart idea` in Neovim. `bart idea add`,
+  `list`, `edit` and `retire` look after them, and `bart idea start` moves one into a project, as a
+  piece or a sketch. In the TUI, `I` lists them.
+- **A [documentation site](https://delfanbaum.github.io/bartleby-prefers/)**, with what used to be in the
+  README. It has a page on
+  [using Markdown](https://delfanbaum.github.io/bartleby-prefers/markdown.html). It was mostly
+  drafted by AI, and a proper human rewrite is still to come.
+
+**Fixed**
+
+- **A Markdown `title` or `description` written over several lines** in YAML front matter is read
+  as a whole. It showed as `>`, or was cut short or left blank.
+- **Words inside a block of raw HTML in a Markdown piece are counted.** Text between tags with no
+  blank line around it was built and previewed, but left out of the count, so some counts will go up.
+- **An image inside an AsciiDoc paragraph is found beside its piece** in PDF builds, like any other
+  image. It was only looked for from the project's folder. Images in `a|` table cells are found too.
+
 ## 0.2.1 (2026-12-30)
 
 **Changed**

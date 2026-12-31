@@ -24,6 +24,9 @@ local subcommands = {
   pieces = function()
     require("bart.pieces").show()
   end,
+  idea = function(opts, text)
+    require("bart.idea").add(text, opts.bang)
+  end,
   note = function(_, text)
     require("bart.note").add(text)
   end,
@@ -40,7 +43,8 @@ local takes_text = { note = true, status = true }
 
 local function usage()
   vim.notify(
-    "bart: usage: :Bart[!] diff, :Bart check|pieces|projects|todo, :Bart note <text>, "
+    "bart: usage: :Bart[!] diff, :Bart[!] idea [title], :Bart check|pieces|projects|todo, "
+      .. ":Bart note <text>, "
       .. ":Bart status <value>, or :Bart project [note <text>|status <value>|description [text]]",
     vim.log.levels.ERROR
   )
@@ -50,9 +54,9 @@ vim.api.nvim_create_user_command("Bart", function(opts)
   local name = opts.fargs[1]
   local text = opts.args:match("^%s*%S+%s+(.-)%s*$") or ""
   local run = subcommands[name]
-  -- Only `diff` has a `!`.
-  local fits = name == "project" or (text ~= "") == (takes_text[name] or false)
-  if not run or (opts.bang and name ~= "diff") or not fits or run(opts, text) == false then
+  local fits = name == "project" or name == "idea" or (text ~= "") == (takes_text[name] or false)
+  -- Only `diff` and `idea` have a `!`.
+  if not run or (opts.bang and name ~= "diff" and name ~= "idea") or not fits or run(opts, text) == false then
     usage()
   end
 end, {

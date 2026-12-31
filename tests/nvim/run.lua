@@ -511,9 +511,29 @@ local tests = {
     has(message("Bart todo now"), "usage")
   end },
 
+  { "jots down an idea", function()
+    local ideas = tmp .. "/ideas" .. count
+    vim.fn.writefile({ ("ideas = '%s'"):format(ideas) }, vim.env.BART_CONFIG)
+    edit("a.adoc")
+    has(message("Bart idea Tide tables"), "tide-tables.adoc")
+    eq(vim.fn.readfile(ideas .. "/tide-tables.adoc")[1], "= Tide tables")
+    has(message("Bart idea Tide tables"), "already an idea")
+    vim.cmd("Bart! idea list")
+    wait("the new idea", function()
+      return vim.api.nvim_buf_get_name(0):match("list%.adoc$") ~= nil
+    end)
+    vim.fn.delete(vim.env.BART_CONFIG)
+  end },
+
+  { "says when there's no ideas folder", function()
+    local text, level = message("Bart idea Low water")
+    has(text, "no ideas folder")
+    eq(level, vim.log.levels.ERROR)
+  end },
+
   { "completes subcommands", function()
     eq(vim.fn.getcompletion("Bart ", "cmdline"), {
-      "check", "diff", "note", "pieces", "project", "projects", "status", "todo",
+      "check", "diff", "idea", "note", "pieces", "project", "projects", "status", "todo",
     })
     eq(vim.fn.getcompletion("Bart diff ", "cmdline"), {})
   end },
