@@ -31,7 +31,7 @@ reading `--json` is listed under **Breaking**, with what to do about it. New key
 - **Ideas:** a place for what you aren't ready to work on. Name a folder with `ideas` in your
   config, then `bart idea "Title"` from anywhere, or `:Bart idea` in Neovim. `bart idea add`,
   `list`, `edit` and `retire` look after them, and `bart idea start` moves one into a project, as a
-  piece or a sketch.
+  piece or a sketch. In the TUI, `I` lists them.
 - **A [documentation site](https://delfanbaum.github.io/bartleby-prefers/)**, with what used to be in the README.
 
 **Fixed**

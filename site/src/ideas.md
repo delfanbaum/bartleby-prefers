@@ -35,7 +35,20 @@ Who printed them?
 statuses.
 
 Retired ideas move to `dead-letters/` inside the folder. `bart idea list --with-dead-letters`
-shows them; to bring one back, move the file.
+shows them. To bring one back, press `x` on it in the TUI, or move the file.
+
+## In the TUI
+
+Press `I`, from the workspace or a project. The ideas are listed with the one you're on laid out
+beside it (on a narrow terminal, only the list shows).
+
+- `j`/`k` move, and `e` or `enter` opens the idea in your editor.
+- `a` jots down a new one and `o` adds a paragraph.
+- `s` starts it: choose the open project (or, from the workspace, any of them) or a new one, then
+  `p` for a piece or `s` for the sketches. A new project takes the idea's title, in a folder you
+  name, without the other questions `bart new` asks.
+- `x` retires it or brings it back, and `D` shows or hides the retired ones.
+- `space` and `ctrl-f`/`ctrl-b`/`ctrl-d`/`ctrl-u` scroll the text, and `esc` goes back.
 
 ## Starting one
 

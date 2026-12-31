@@ -288,6 +288,20 @@ pub fn retire(idea: &Idea) -> Result<PathBuf> {
     Ok(to)
 }
 
+/// Brings a retired idea back among the rest.
+pub fn revive(idea: &Idea) -> Result<PathBuf> {
+    check_closed(idea)?;
+    let folder = folder()?;
+    let _lock = ProjectLock::acquire(&folder)?;
+    let name = idea.path.file_name().context("there is no file name")?;
+    let to = folder.join(name);
+    if to.symlink_metadata().is_ok() {
+        bail!("there's already a {}", to.display());
+    }
+    fs::rename(&idea.path, &to).with_context(|| format!("cannot move {}", idea.file))?;
+    Ok(to)
+}
+
 /// Moves an idea into `project`. Its date stays behind.
 pub fn start(project: &mut Project, idea: &Idea, becomes: Becomes) -> Result<Started> {
     check_closed(idea)?;

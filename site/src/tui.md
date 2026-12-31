@@ -1,6 +1,7 @@
 # The TUI
 
-In the TUI, `j`/`k` move, `enter` opens a project and `esc` goes back.
+In the TUI, `j`/`k` move, `enter` opens a project and `esc` goes back. `I` opens your
+[ideas](ideas.md#in-the-tui).
 
 The workspace view shows each project's [status, description and newest note](statuses.md#what-a-projects-up-to),
 with its counts, and the words you've written today and this week across all of them (not a lifetime

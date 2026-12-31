@@ -1185,3 +1185,64 @@ fn the_details_fill_in_attributes_in_headings() {
         assert!(shown.contains(part), "{part}: {shown}");
     }
 }
+
+/// Points the ideas folder at one inside the fixture. The setting is installed once for the whole
+/// test run, so every test that reads ideas is in this one.
+#[test]
+fn ideas_are_listed_jotted_started_and_retired() {
+    let f = Fixture::new();
+    let folder = f.tmp.path().join("ideas");
+    crate::settings::install(crate::settings::Settings {
+        ideas: Some(folder.clone()),
+        ..Default::default()
+    });
+    let mut app = f.project();
+    keys(&mut app, "I");
+    assert!(screen(&mut app, 100, 24).contains("No ideas yet"));
+
+    keys(&mut app, "aTide tables");
+    press(&mut app, KeyCode::Enter);
+    keys(&mut app, "oWho printed them?");
+    press(&mut app, KeyCode::Enter);
+    let shown = screen(&mut app, 100, 24);
+    assert!(shown.contains("▌ "), "{shown}");
+    assert!(shown.contains("Who printed them?"), "{shown}");
+
+    // Retired, shown again, and brought back.
+    keys(&mut app, "x");
+    assert!(folder.join("dead-letters/tide-tables.adoc").is_file());
+    keys(&mut app, "Dx");
+    assert!(folder.join("tide-tables.adoc").is_file());
+
+    // Into the open project, as a sketch.
+    keys(&mut app, "s");
+    assert!(screen(&mut app, 100, 24).contains("Start it where?"));
+    press(&mut app, KeyCode::Enter);
+    keys(&mut app, "s");
+    assert!(f.novel().join("sketches/tide-tables.adoc").is_file());
+    assert!(!folder.join("tide-tables.adoc").exists());
+
+    // Into a new project beside it, as a piece.
+    keys(&mut app, "aLow water");
+    press(&mut app, KeyCode::Enter);
+    keys(&mut app, "sk");
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Enter);
+    // Nothing is made until it's known what the idea becomes.
+    let made = f.tmp.path().join("prose/low-water");
+    assert!(!made.exists());
+    keys(&mut app, "p");
+    let manifest = fs::read_to_string(made.join("_book.toml")).unwrap();
+    assert!(manifest.contains("low-water.adoc"), "{manifest}");
+
+    // An edit dates it.
+    keys(&mut app, "aOld one");
+    press(&mut app, KeyCode::Enter);
+    let path = folder.join("old-one.adoc");
+    fs::write(&path, "= Old one\n:updated: 2001-01-01\n").unwrap();
+    app.edit_idea(&path, write_more);
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(!text.contains("2001-01-01"), "{text}");
+    press(&mut app, KeyCode::Esc);
+    assert!(app.screen.is_none());
+}
