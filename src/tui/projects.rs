@@ -16,7 +16,7 @@ use super::keys;
 use super::notes_view::wrap;
 use super::ui::{status_style, tally_spans};
 use super::{App, Asking, Input, Modal, WorkspaceView};
-use crate::edit;
+use crate::edit::{self, Cleared};
 use crate::format::MetaKey;
 use crate::history;
 use crate::manifest::manifest_names;
@@ -67,6 +67,34 @@ impl App {
     pub(super) fn add_project_note(&mut self, text: &str) {
         if !text.trim().is_empty() {
             self.change_project("note", "note added", |p| edit::add_project_note(p, text));
+        }
+    }
+
+    /// Clears the current note about the selected project. The earlier ones are kept.
+    pub(super) fn clear_project_note(&mut self) {
+        let Some(shown) = self.workspace.as_mut().and_then(|ws| ws.selected_mut()) else {
+            return;
+        };
+        if let Some(e) = shown.error.clone() {
+            return self.warn(e);
+        }
+        let cleared = Project::load(&shown.root)
+            .map_err(anyhow::Error::from)
+            .and_then(|mut project| {
+                let cleared = edit::clear_project_note(&mut project, shown.note.as_ref())?;
+                *shown = ProjectSummary::of(&project, shown.path.clone());
+                Ok((cleared, project.title))
+            });
+        match cleared {
+            Ok((Cleared::Written(outcome @ WriteOutcome::SideFile { .. }), _)) => {
+                self.warn(edit::describe_short(&outcome, "note"))
+            }
+            Ok((Cleared::Written(_), title)) => self.info(format!("{title}: note cleared.")),
+            Ok((Cleared::Nothing, title)) => self.info(format!("{title} has no current note.")),
+            Ok((Cleared::Changed, title)) => {
+                self.warn(format!("{title}: the note had changed. Kept it."))
+            }
+            Err(e) => self.warn(format!("{e:#}")),
         }
     }
 

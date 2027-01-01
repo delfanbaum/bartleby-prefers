@@ -105,6 +105,7 @@ fn help(app: &App) -> [Vec<(&'static str, String)>; 2] {
             vec![
                 ("d", "description".to_string()),
                 ("o", "add a dated note".to_string()),
+                ("c", "clear the note".to_string()),
                 ("x", "make a dead letter, or redeliver it".to_string()),
                 ("D", "show or hide the dead letters".to_string()),
                 ("I", "your ideas".to_string()),
@@ -141,6 +142,7 @@ fn help(app: &App) -> [Vec<(&'static str, String)>; 2] {
             ("enter", format!("{one} details")),
             ("a", format!("add {}", word.a())),
             ("x", "exclude or include".to_string()),
+            ("c", "clear the next time note".to_string()),
             ("n", "notes and to-dos".to_string()),
             ("E", "edit the notes file".to_string()),
             ("I", "your ideas".to_string()),

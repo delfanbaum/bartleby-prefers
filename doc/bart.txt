@@ -43,6 +43,10 @@ COMMANDS                                                        *bart-commands*
                 If the notes file is open with unsaved changes, `bart` puts
                 the note in a copy beside it and says where.
 
+:Bart note --done
+                Clear the current note about the piece. This adds a `(done)`
+                entry to the notes file, and the earlier notes are kept.
+
 :Bart status {value}
                 Set the current piece's status, in the buffer. It's one change
                 that |u| undoes, and isn't saved until you save the file.
@@ -63,6 +67,9 @@ COMMANDS                                                        *bart-commands*
 
 :Bart project note {text}
                 Add a dated note about the project as a whole.
+
+:Bart project note --done
+                Clear the project's current note, keeping the earlier ones.
 
 :Bart project status {value}
                 Set the project's own status: active, hold, review or done,

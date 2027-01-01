@@ -32,7 +32,7 @@ use self::notes_view::NotesView;
 use self::preview::Preview;
 use self::status_picker::StatusPicker;
 
-use crate::edit;
+use crate::edit::{self, Cleared};
 use crate::format::MetaKey;
 use crate::manifest::{Part, Place};
 use crate::project::Project;
@@ -278,6 +278,7 @@ impl App {
             KeyCode::Char('I') => self.open_ideas(),
             KeyCode::Char('d') => self.ask_about_project(Asking::ProjectDescription),
             KeyCode::Char('o') => self.ask_about_project(Asking::ProjectNote),
+            KeyCode::Char('c') => self.clear_project_note(),
             KeyCode::Char('q') | KeyCode::Esc => self.quit = true,
             KeyCode::Down | KeyCode::Char('j') => ws.step(1),
             KeyCode::Up | KeyCode::Char('k') => ws.step(-1),
@@ -378,6 +379,11 @@ impl App {
             KeyCode::Char('?') => self.modal = Some(Modal::Help),
             KeyCode::Char('a') => self.modal = Some(Modal::Add(Field::default())),
             KeyCode::Char('x') => self.toggle_excluded(),
+            KeyCode::Char('c') => {
+                if let Some(i) = pv.state.selected() {
+                    self.clear_note(i);
+                }
+            }
             KeyCode::Char('J') => self.shift(1),
             KeyCode::Char('K') => self.shift(-1),
             KeyCode::Char('d') => self.start_input(MetaKey::Description),
@@ -442,6 +448,27 @@ impl App {
             }
             _ => input.field.handle_key(key),
         }
+    }
+
+    /// Clears the current note about a piece. The earlier ones are kept. Says whether it did.
+    fn clear_note(&mut self, index: usize) -> bool {
+        let Some(pv) = self.project.as_mut() else {
+            return false;
+        };
+        let title = pv.project.pieces[index].title.clone();
+        match edit::clear_note(&mut pv.project, index) {
+            Ok(Cleared::Written(outcome @ crate::write::WriteOutcome::SideFile { .. })) => {
+                self.warn(edit::describe_short(&outcome, "note"))
+            }
+            Ok(Cleared::Written(_)) => {
+                self.info(format!("{title}: note cleared."));
+                return true;
+            }
+            Ok(Cleared::Nothing) => self.info(format!("{title} has no current note.")),
+            Ok(Cleared::Changed) => self.warn(format!("{title}: the note had changed. Kept it.")),
+            Err(e) => self.warn(format!("{e:#}")),
+        }
+        false
     }
 
     fn set(&mut self, index: usize, key: MetaKey, value: &str) {

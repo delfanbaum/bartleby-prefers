@@ -8,7 +8,8 @@ with its counts, and the words you've written today and this week across all of 
 total: if you'd like one, [open an issue](https://github.com/delfanbaum/bartleby-prefers/issues/new)).
 It comes as rows, as cards or on a [board](#the-board). `v` switches between them, and
 `projects_view = "cards"` (or `"board"`) in your config starts there. For the selected project, `s` opens a list of statuses (number
-keys set one directly), `d` edits the description and `o` adds a dated note. `x` makes it a
+keys set one directly), `d` edits the description, `o` adds a dated note and `c`
+clears it. `x` makes it a
 [dead letter](statuses.md#dead-letters), and `D` shows or hides those. `?` lists the keys, and the
 statuses by number.
 
@@ -33,6 +34,8 @@ your config starts there. In cards,
 - `n` shows the notes and each piece's newest "next time" note beside the to-dos, including
   `TODO:` comments. `tab` switches sides, `space` ticks a to-do, `a` adds one, `o` adds a note,
   `enter` opens your editor at the item, `f` narrows to the selected piece and `d` shows done ones.
+- `c` [clears the piece's "next time" note](notes.md#next-time-notes), in the grid or its preview.
+  The earlier notes are kept.
 - `a` adds a piece after the selected one, and `x` excludes it or includes it again.
 - `m` shows or hides the front and back matter.
 - `J`/`K` reorder, `s` opens a list of statuses (number keys set one directly), `d` edits the description,

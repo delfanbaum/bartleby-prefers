@@ -9,7 +9,7 @@ This repository is also a Neovim plugin, which needs Neovim 0.10 or later and `b
 
 - `:Bart pieces` picks a piece to open, and `:Bart todo` lists the open to-dos.
 - `:Bart status <value>` sets the current piece's status, and `:Bart note <text>` adds a "next time"
-  note about it.
+  note about it. `:Bart note --done` [clears it](notes.md#next-time-notes).
 - `:Bart project` shows the project's status, description and notes, and `:Bart project note`,
   `status` and `description` change them. `:Bart projects` picks from every project in a workspace.
 - `:Bart idea <title>` jots down an [idea](ideas.md) without leaving what you're writing. With no

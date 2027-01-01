@@ -90,7 +90,7 @@ pub struct Piece {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unknown_status: Option<String>,
     pub target: Option<u64>,
-    /// The newest "next time" note.
+    /// The current "next time" note: the newest, unless it has been cleared.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_note: Option<String>,
     /// Every "next time" note, oldest first.
@@ -479,7 +479,7 @@ fn read_piece(
     };
 
     piece.notes = fmt.notes(&source).into_iter().map(Note::undated).collect();
-    piece.next_note = piece.notes.last().map(|n| n.text.clone());
+    piece.next_note = Note::current(&piece.notes).map(|n| n.text.clone());
 
     let meta = fmt.read_metadata(&source);
     piece.description = meta.description.filter(|d| !d.is_empty());

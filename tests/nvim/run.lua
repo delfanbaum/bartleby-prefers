@@ -267,6 +267,24 @@ local tests = {
     has(message("Bart note from here"), "Added a note about b.adoc")
   end },
 
+  { "clears the current note, about a piece or the project", function()
+    write("_notes.adoc", "== Next time\n\n* a.adoc: the quay\n* with Sam\n")
+    local function notes()
+      return table.concat(vim.fn.readfile(book .. "/_notes.adoc"), "\n")
+    end
+    edit("a.adoc")
+    has(message("Bart note --done"), "Cleared the note about a.adoc")
+    has(notes(), "* a.adoc: the quay")
+    has(notes(), "* a.adoc: [")
+    has(message("Bart note --done"), "a.adoc has no current note")
+    has(message("Bart project note --done"), "Cleared the note about the project")
+    has(message("Bart project note --done"), "The project has no current note")
+    local before = notes()
+    has(message("Bart note --done now"), "usage")
+    has(message("Bart project note --done now"), "usage")
+    eq(notes(), before)
+  end },
+
   { "passes on bart's error for a note about something else", function()
     edit("stray.adoc")
     local text, level = message("Bart note hello")
@@ -497,7 +515,8 @@ local tests = {
     eq(vim.fn.getcompletion("Bart project ", "cmdline"), { "description", "note", "status" })
     eq(vim.fn.getcompletion("Bart project status ", "cmdline"), { "active", "hold", "review", "done" })
     eq(vim.fn.getcompletion("Bart project status h", "cmdline"), { "hold" })
-    eq(vim.fn.getcompletion("Bart project note ", "cmdline"), {})
+    eq(vim.fn.getcompletion("Bart project note ", "cmdline"), { "--done" })
+    eq(vim.fn.getcompletion("Bart note ", "cmdline"), { "--done" })
     for _, bad in ipairs({ "project nope", "project note", "project status", "projects x" }) do
       has(message("Bart " .. bad), "usage")
     end

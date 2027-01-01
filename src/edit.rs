@@ -4,7 +4,7 @@ use anyhow::Result as AnyResult;
 
 use crate::format::MetaKey;
 use crate::manifest::{Place, manifest_path, reordered, with_excluded, with_value, without_piece};
-use crate::notes;
+use crate::notes::{self, Note};
 use crate::project::Project;
 use crate::status::Statuses;
 use crate::workspace;
@@ -83,6 +83,46 @@ pub fn add_note(project: &mut Project, index: usize, note: &str) -> AnyResult<Wr
     let outcome = notes::add_next_note(project, Some(&file), note)?;
     project.reload_piece(index);
     Ok(outcome)
+}
+
+/// What came of clearing a note.
+#[derive(Debug)]
+pub enum Cleared {
+    Written(WriteOutcome),
+    /// There was no current note.
+    Nothing,
+    /// The note on disk isn't the one the writer was shown, so it was left as it is.
+    Changed,
+}
+
+/// Clears the current note about piece `index`, keeping the earlier ones. The piece is read
+/// again first, so that a note added elsewhere isn't cleared unseen.
+pub fn clear_note(project: &mut Project, index: usize) -> AnyResult<Cleared> {
+    notes::check_readable(project)?;
+    let seen = Note::current(&project.pieces[index].notes).cloned();
+    project.reload_piece(index);
+    let now = Note::current(&project.pieces[index].notes);
+    if now.is_none() {
+        return Ok(Cleared::Nothing);
+    }
+    if now != seen.as_ref() {
+        return Ok(Cleared::Changed);
+    }
+    add_note(project, index, Note::DONE).map(Cleared::Written)
+}
+
+/// Clears the project's current note. `project` is freshly loaded, and `seen` is the note the
+/// writer was shown.
+pub fn clear_project_note(project: &mut Project, seen: Option<&Note>) -> AnyResult<Cleared> {
+    notes::check_readable(project)?;
+    let now = Note::current(&project.notes);
+    if now.is_none() {
+        return Ok(Cleared::Nothing);
+    }
+    if now != seen {
+        return Ok(Cleared::Changed);
+    }
+    add_project_note(project, Note::DONE).map(Cleared::Written)
 }
 
 /// Adds a dated note about the project as a whole to its notes file, then reloads the project.

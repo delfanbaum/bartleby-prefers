@@ -13,7 +13,7 @@ use crate::build;
 use crate::check::{self, ProjectCheck, Severity};
 use crate::config::{self, BuildConfig, OutputFormat, ResolvedBuild};
 use crate::diff::{self, State};
-use crate::edit;
+use crate::edit::{self, Cleared};
 use crate::editor;
 use crate::format::MetaKey;
 use crate::history::{self, History};
@@ -231,7 +231,7 @@ pub enum Command {
     /// Leave yourself a note on where to pick a piece up, or read the notes it has
     ///
     /// With --project, the note is about the project as a whole, and the newest shows in the
-    /// workspace overview.
+    /// workspace overview. --done clears the current note and keeps the earlier ones.
     Note {
         /// The piece: its manifest entry, a path to it, or its file name
         #[arg(required_unless_present = "project")]
@@ -244,6 +244,9 @@ pub enum Command {
         /// Print the notes as machine-readable JSON
         #[arg(long, conflicts_with = "text")]
         json: bool,
+        /// Clear the current note, without removing it from the history
+        #[arg(long, conflicts_with_all = ["text", "json"])]
+        done: bool,
     },
     /// Add pieces: create them, or list files that are already there
     #[command(group(clap::ArgGroup::new("at").args(["to", "before", "after"])))]
@@ -621,12 +624,19 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
             text,
             project: whole,
             json,
+            done,
         } => {
             let mut project = load(&project_root(&location)?)?;
             match piece {
+                Some(piece) if !whole && *done => clear_note(&mut out, &mut project, &start, piece),
                 Some(piece) if !whole => note(&mut out, &mut project, &start, piece, text, *json),
+                None if *done => clear_project_note(&mut out, &mut project),
                 // With no piece to name, the first word is part of the note.
                 _ => {
+                    // clap only sees the words after the first as the note.
+                    if *done {
+                        bail!("--done clears the current note, so it takes no text");
+                    }
                     let words: Vec<&str> = piece.iter().chain(text).map(String::as_str).collect();
                     project_note(&mut out, &mut project, &words.join(" "), *json)
                 }
@@ -2329,6 +2339,29 @@ fn note(
         );
     }
     print_notes(out, &piece.file, &piece.notes)
+}
+
+fn clear_note(out: &mut impl Write, project: &mut Project, cwd: &Path, piece: &str) -> Result<()> {
+    let index = project.find_piece(piece, cwd).map_err(anyhow::Error::msg)?;
+    let file = project.pieces[index].file.clone();
+    match edit::clear_note(project, index)? {
+        Cleared::Written(outcome) => {
+            report_notes_write(out, &outcome, &format!("Cleared the note about {file} in"))
+        }
+        Cleared::Nothing => Ok(writeln!(out, "{file} has no current note.")?),
+        Cleared::Changed => bail!("the note about {file} has just changed, so it was kept"),
+    }
+}
+
+fn clear_project_note(out: &mut impl Write, project: &mut Project) -> Result<()> {
+    let seen = Note::current(&project.notes).cloned();
+    match edit::clear_project_note(project, seen.as_ref())? {
+        Cleared::Written(outcome) => {
+            report_notes_write(out, &outcome, "Cleared the note about the project in")
+        }
+        Cleared::Nothing => Ok(writeln!(out, "The project has no current note.")?),
+        Cleared::Changed => bail!("the project's note has just changed, so it was kept"),
+    }
 }
 
 fn print_notes(out: &mut impl Write, file: &str, notes: &[Note]) -> Result<()> {

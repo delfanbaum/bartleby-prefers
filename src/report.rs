@@ -84,7 +84,7 @@ impl ProjectSummary {
             status: Some(project.status.clone()),
             unknown_status: project.unknown_status.clone(),
             description: project.description.clone(),
-            note: project.notes.last().cloned(),
+            note: Note::current(&project.notes).cloned(),
             target: project.target,
             statuses: project.manifest.statuses.iter().map(String::from).collect(),
             piece_word: project.manifest.piece_word.clone(),

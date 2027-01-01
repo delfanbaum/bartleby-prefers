@@ -1,7 +1,7 @@
 [package]
 # `bart` was taken on crates.io. The library and the command are still called that.
 name = "bartleby-prefers"
-version = "0.3.0"
+version = "0.3.1"
 edition = "2024"
 # The oldest Rust that builds it. Raise it when something newer is used.
 rust-version = "1.89"
@@ -24,10 +24,10 @@ path = "src/main.rs"
 
 [features]
 default = ["tui"]
-# The interactive terminal UI. Turn it off to build for targets without one, such as WASI.
 # Shell completions. Off unless asked for, as it relies on `clap_complete`'s dynamic engine,
 # which is still marked unstable there.
 completions = ["dep:clap_complete"]
+# The interactive terminal UI. Turn it off to build for targets without one, such as WASI.
 tui = ["dep:ratatui", "dep:ansi-to-tui", "dep:unicode-width", "asciidocr/term"]
 
 [dependencies]

@@ -28,7 +28,13 @@ local subcommands = {
     require("bart.idea").add(text, opts.bang)
   end,
   note = function(_, text)
-    require("bart.note").add(text)
+    if text == "--done" then
+      require("bart.note").done()
+    elseif text:match("^%-%-done%s") then
+      return false
+    else
+      require("bart.note").add(text)
+    end
   end,
   check = function()
     require("bart.check").show()
@@ -44,8 +50,8 @@ local takes_text = { note = true, status = true }
 local function usage()
   vim.notify(
     "bart: usage: :Bart[!] diff, :Bart[!] idea [title], :Bart check|pieces|projects|todo, "
-      .. ":Bart note <text>, "
-      .. ":Bart status <value>, or :Bart project [note <text>|status <value>|description [text]]",
+      .. ":Bart note <text>|--done, "
+      .. ":Bart status <value>, or :Bart project [note <text>|--done|status <value>|description [text]]",
     vim.log.levels.ERROR
   )
 end
@@ -65,7 +71,7 @@ end, {
   desc = "Show what bart knows about this writing project",
   complete = function(lead, line, pos)
     line = line:sub(1, pos)
-    for _, name in ipairs({ "status", "project" }) do
+    for _, name in ipairs({ "note", "status", "project" }) do
       local typed = line:match("Bart%s+" .. name .. "%s+(.*)$")
       if typed then
         -- Only the last word is replaced, and a status can have several.

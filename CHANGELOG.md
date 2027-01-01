@@ -6,6 +6,19 @@ From 0.2.0 on, a change that could break an existing project file, notes file, c
 reading `--json` is listed under **Breaking**, with what to do about it. New keys can appear in
 `--json` output at any time, so ignore the ones you don't know.
 
+## 0.3.1 (2027-01-01)
+
+**New**
+
+- **Clear a "next time" note** with `bart note <piece> --done`, or `bart note --project --done`,
+  `c` in the TUI, or `:Bart note --done` and `:Bart project note --done` in Neovim.
+  The earlier notes are kept. Older versions of `bart` show the `(done)` entry as the note itself.
+
+**Fixed**
+
+- A "next time" note about a removed piece with a space in its name is no longer shown as the
+  project's note.
+
 ## 0.3.0 (2026-12-31)
 
 **Breaking**

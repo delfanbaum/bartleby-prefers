@@ -124,6 +124,16 @@ impl App {
                 view.rewind();
                 pv.step(-1);
             }
+            KeyCode::Char('c') => {
+                if let Some(i) = pv.state.selected() {
+                    // The note's line goes, so what's picked may not be there any more.
+                    if self.clear_note(i)
+                        && let Some(Screen::Preview(view)) = &mut self.screen
+                    {
+                        view.selected = 0;
+                    }
+                }
+            }
             KeyCode::Char('e') => {
                 if let Some(i) = pv.state.selected() {
                     self.action = Some(Action::EditPiece(i));
@@ -295,7 +305,9 @@ fn draw_status(frame: &mut Frame, area: Rect, file: &str, place: &str) {
 pub(super) fn keys(view: &Preview, word: &Word) -> String {
     let word = &word.one;
     if view.focus_panel {
-        format!("j/k pick · enter go · space tick · tab text · i hide · ←/→ {word} · esc back")
+        format!(
+            "j/k pick · enter go · c clear note · space tick · tab text · i hide · ←/→ {word} · esc back"
+        )
     } else {
         format!("ctrl-f/b page · i details · # numbers · ←/→ {word} · e edit · esc back")
     }
