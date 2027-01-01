@@ -479,7 +479,7 @@ fn read_piece(
     };
 
     piece.notes = fmt.notes(&source).into_iter().map(Note::undated).collect();
-    piece.next_note = piece.notes.last().map(|n| n.text.clone());
+    piece.next_note = Note::current(&piece.notes).map(|n| n.text.clone());
 
     let meta = fmt.read_metadata(&source);
     piece.description = meta.description.filter(|d| !d.is_empty());

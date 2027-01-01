@@ -132,9 +132,14 @@ fn build(pv: &ProjectView, index: usize, view: &Preview, width: usize) -> Panel 
         panel.item(Target::Include(file.clone()), lines, Vec::new());
     }
 
-    if let Some((newest, older)) = piece.notes.split_last() {
+    if !piece.notes.is_empty() {
         panel.heading("Next time".to_string());
-        panel.note(newest);
+        // Once cleared, every note is an older one.
+        let current = Note::current(&piece.notes);
+        let older = &piece.notes[..piece.notes.len() - usize::from(current.is_some())];
+        if let Some(note) = current {
+            panel.note(note);
+        }
         if !older.is_empty() {
             let arrow = if view.older_notes { "▾" } else { "▸" };
             let line = format!("{arrow} {} older", older.len());

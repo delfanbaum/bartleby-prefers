@@ -1927,6 +1927,66 @@ fn notes_for_next_time_go_in_the_notes_file_and_leave_the_piece_alone() {
 }
 
 #[test]
+fn a_note_can_be_cleared_and_stays_in_the_history() {
+    let f = Fixture::new();
+    let dir = f.novel();
+    let today = bart::history::today().to_string();
+    // A comment from before notes moved to the notes file is cleared too.
+    let piece = dir.join("01-arrival.adoc");
+    let before = fs::read_to_string(&piece).unwrap() + "\n// bart-next: an old one\n";
+    fs::write(&piece, &before).unwrap();
+
+    f.bart(&dir)
+        .args(["note", "01-arrival.adoc", "--done"])
+        .assert()
+        .success();
+    assert_eq!(fs::read_to_string(&piece).unwrap(), before);
+    let list = f.json(&dir, &["list"]);
+    assert!(list["pieces"][0].get("next_note").is_none(), "{list}");
+    f.bart(&dir)
+        .args(["note", "01-arrival.adoc"])
+        .assert()
+        .success()
+        .stdout(format!("- an old one\n- [{today}] (done)\n"));
+
+    // Nothing left to clear, so nothing is written.
+    let notes = fs::read_to_string(dir.join("_notes.adoc")).unwrap();
+    f.bart(&dir)
+        .args(["note", "01-arrival.adoc", "--done"])
+        .assert()
+        .success()
+        .stdout("01-arrival.adoc has no current note.\n");
+    assert_eq!(fs::read_to_string(dir.join("_notes.adoc")).unwrap(), notes);
+
+    f.bart(&dir)
+        .args(["note", "01-arrival.adoc", "the boat"])
+        .assert()
+        .success();
+    let list = f.json(&dir, &["list"]);
+    assert_eq!(list["pieces"][0]["next_note"], "the boat");
+
+    f.bart(&dir)
+        .args(["note", "--project", "send it"])
+        .assert()
+        .success();
+    for args in [
+        &["note", "--project", "--done", "words"][..],
+        &["note", "--project", "words", "--done"],
+        &["note", "01-arrival.adoc", "words", "--done"],
+    ] {
+        f.bart(&dir).args(args).assert().failure();
+    }
+    f.bart(&dir)
+        .args(["note", "--project", "--done"])
+        .assert()
+        .success();
+    let status = f.json(&f.root, &["status"]);
+    assert!(status["projects"][2].get("note").is_none(), "{status}");
+    let history = f.json(&dir, &["note", "--project"]);
+    assert_eq!(history["notes"].as_array().unwrap().len(), 2);
+}
+
+#[test]
 fn note_writes_a_side_file_when_the_notes_file_is_open() {
     let f = Fixture::new();
     let notes = f.novel().join("_notes.adoc");

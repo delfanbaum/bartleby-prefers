@@ -35,6 +35,7 @@ use self::status_picker::StatusPicker;
 use crate::edit;
 use crate::format::MetaKey;
 use crate::manifest::{Part, Place};
+use crate::notes::Note;
 use crate::project::Project;
 use crate::report::{self, ProjectSummary, TreeRow, WorkspaceReport};
 use crate::settings::{self, ProjectsView, View};
@@ -278,6 +279,7 @@ impl App {
             KeyCode::Char('I') => self.open_ideas(),
             KeyCode::Char('d') => self.ask_about_project(Asking::ProjectDescription),
             KeyCode::Char('o') => self.ask_about_project(Asking::ProjectNote),
+            KeyCode::Char('c') => self.clear_project_note(),
             KeyCode::Char('q') | KeyCode::Esc => self.quit = true,
             KeyCode::Down | KeyCode::Char('j') => ws.step(1),
             KeyCode::Up | KeyCode::Char('k') => ws.step(-1),
@@ -378,6 +380,11 @@ impl App {
             KeyCode::Char('?') => self.modal = Some(Modal::Help),
             KeyCode::Char('a') => self.modal = Some(Modal::Add(Field::default())),
             KeyCode::Char('x') => self.toggle_excluded(),
+            KeyCode::Char('c') => {
+                if let Some(i) = pv.state.selected() {
+                    self.clear_note(i);
+                }
+            }
             KeyCode::Char('J') => self.shift(1),
             KeyCode::Char('K') => self.shift(-1),
             KeyCode::Char('d') => self.start_input(MetaKey::Description),
@@ -441,6 +448,25 @@ impl App {
                 }
             }
             _ => input.field.handle_key(key),
+        }
+    }
+
+    /// Clears the current note about a piece. The earlier ones are kept.
+    fn clear_note(&mut self, index: usize) {
+        let Some(pv) = self.project.as_mut() else {
+            return;
+        };
+        let piece = &pv.project.pieces[index];
+        let title = piece.title.clone();
+        if piece.next_note.is_none() {
+            return self.info(format!("{title} has no current note."));
+        }
+        match edit::add_note(&mut pv.project, index, Note::DONE) {
+            Ok(outcome @ crate::write::WriteOutcome::SideFile { .. }) => {
+                self.warn(edit::describe_short(&outcome, "note"))
+            }
+            Ok(_) => self.info(format!("{title}: note cleared.")),
+            Err(e) => self.warn(e.to_string()),
         }
     }
 

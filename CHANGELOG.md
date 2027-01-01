@@ -8,7 +8,11 @@ reading `--json` is listed under **Breaking**, with what to do about it. New key
 
 ## 0.3.1 (unreleased)
 
-Nothing that changes how `bart` works yet.
+**New**
+
+- **Clear a "next time" note** with `bart note <piece> --done`, or `bart note --project --done`,
+  `c` in the TUI, or `:Bart note --done` and `:Bart project note --done` in Neovim.
+  The earlier notes are kept. Older versions of `bart` show the `(done)` entry as the note itself.
 
 ## 0.3.0 (2026-12-31)
 

@@ -124,6 +124,13 @@ impl App {
                 view.rewind();
                 pv.step(-1);
             }
+            KeyCode::Char('c') => {
+                if let Some(i) = pv.state.selected() {
+                    // The note's line goes, so what's picked may not be there any more.
+                    view.selected = 0;
+                    self.clear_note(i);
+                }
+            }
             KeyCode::Char('e') => {
                 if let Some(i) = pv.state.selected() {
                     self.action = Some(Action::EditPiece(i));

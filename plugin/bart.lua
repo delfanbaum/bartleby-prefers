@@ -28,7 +28,11 @@ local subcommands = {
     require("bart.idea").add(text, opts.bang)
   end,
   note = function(_, text)
-    require("bart.note").add(text)
+    if text == "--done" then
+      require("bart.note").done()
+    else
+      require("bart.note").add(text)
+    end
   end,
   check = function()
     require("bart.check").show()

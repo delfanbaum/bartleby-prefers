@@ -14,7 +14,7 @@ use super::edit_loop::Action;
 use super::field::Field;
 use super::{App, Modal, ProjectView, Screen};
 use crate::edit;
-use crate::notes::{self, Item, Report};
+use crate::notes::{self, Item, Note, Report};
 use crate::word::Word;
 use crate::write::WriteOutcome;
 
@@ -347,7 +347,7 @@ fn notes_lines(pv: &ProjectView, view: &NotesView, width: u16) -> Vec<Line<'stat
         .filter(|p| view.only().is_none_or(|file| p.file == file))
         .filter_map(|p| Some((&p.title, p.next_note.as_ref()?)));
     // The project's own comes first.
-    let whole = pv.project.notes.last().filter(|_| view.only().is_none());
+    let whole = Note::current(&pv.project.notes).filter(|_| view.only().is_none());
     let whole = whole.map(|note| (&pv.project.title, &note.text));
     let next: Vec<_> = whole.into_iter().chain(pieces).collect();
     if !next.is_empty() {

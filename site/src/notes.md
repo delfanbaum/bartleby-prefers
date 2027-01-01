@@ -63,6 +63,15 @@ does the TUI. `bart note <piece>` prints them all, oldest first. `bart` never re
 prune them by hand when you like, or write your own, with or without a date. The piece itself is
 never changed. To mark an exact spot in a piece, write a `TODO:` comment there.
 
+When you've dealt with a note, `bart note <piece> --done` clears it. This adds a `(done)` entry, so
+the piece has no current note until you write another, and the earlier ones stay where they are.
+Delete that line to bring the note back. `bart note --project --done` does the same for the project.
+
+```asciidoc
+* 02-the-house.adoc: [2026-12-27] the letters need a date
+* 02-the-house.adoc: [2027-01-01] (done)
+```
+
 An entry that names no piece is about the project as a whole. `bart note --project "..."` adds one,
 as does `o` in the TUI's workspace view, and `bart note --project` prints them:
 

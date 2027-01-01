@@ -87,7 +87,9 @@ local actions = {
     if text == "" then
       return false
     end
-    cli.change(cli.current_dir(), { "note", "--project", "--", text }, fail)
+    -- `--done` clears the current note.
+    local rest = text == "--done" and { text } or { "--", text }
+    cli.change(cli.current_dir(), vim.list_extend({ "note", "--project" }, rest), fail)
   end,
   status = function(text)
     if text == "" then

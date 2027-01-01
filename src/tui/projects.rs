@@ -70,6 +70,22 @@ impl App {
         }
     }
 
+    /// Clears the current note about the selected project. The earlier ones are kept.
+    pub(super) fn clear_project_note(&mut self) {
+        let Some(p) = self.selected_project() else {
+            return;
+        };
+        if let Some(e) = p.error.clone() {
+            return self.warn(e);
+        }
+        if p.note.is_none() {
+            return self.info(format!("{} has no current note.", p.title));
+        }
+        self.change_project("note", "note cleared", |p| {
+            edit::add_project_note(p, Note::DONE)
+        });
+    }
+
     /// Makes the selected project a dead letter, or redelivers it.
     pub(super) fn toggle_dead_letter(&mut self) {
         let Some(p) = self.selected_project() else {

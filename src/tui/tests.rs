@@ -656,6 +656,55 @@ fn the_panel_shows_the_newest_note_and_the_older_ones_when_asked() {
     assert!(!screen(&mut app, 100, 30).contains("the quay"));
 }
 
+#[test]
+fn c_clears_a_pieces_note_and_keeps_it_among_the_older_ones() {
+    let f = Fixture::new();
+    fs::write(f.novel().join("01-arrival.adoc"), "= Arrival\n").unwrap();
+    let notes = f.read("_notes.adoc") + "\n== Next time\n\n* 01-arrival.adoc: the quay\n";
+    fs::write(f.novel().join("_notes.adoc"), notes).unwrap();
+
+    // From the list of pieces, and from the panel.
+    for enter in [false, true] {
+        let mut app = f.project();
+        if enter {
+            keys(&mut app, "c");
+            let cleared = f.read("_notes.adoc") + "* 01-arrival.adoc: the tide\n";
+            fs::write(f.novel().join("_notes.adoc"), cleared).unwrap();
+            app = f.project();
+            press(&mut app, KeyCode::Enter);
+            assert!(screen(&mut app, 100, 30).contains("- the tide"));
+        }
+        keys(&mut app, "c");
+        let pv = app.project.as_ref().unwrap();
+        assert_eq!(pv.project.pieces[0].next_note, None);
+        let written = f.read("_notes.adoc");
+        assert!(written.ends_with("] (done)\n"), "{written}");
+        // Again writes nothing.
+        keys(&mut app, "c");
+        assert_eq!(f.read("_notes.adoc"), written);
+    }
+
+    let mut app = f.project();
+    press(&mut app, KeyCode::Enter);
+    let shown = screen(&mut app, 100, 30);
+    assert!(shown.contains("▸ 4 older"), "{shown}");
+    assert!(!shown.contains("the tide"), "{shown}");
+}
+
+#[test]
+fn c_clears_a_projects_note_in_the_workspace() {
+    let f = Fixture::new();
+    describe_novel(&f);
+    let mut app = f.workspace();
+    press(&mut app, KeyCode::End);
+    keys(&mut app, "c");
+    let shown = screen(&mut app, 92, 40);
+    assert!(!shown.contains("Part two is drafted"), "{shown}");
+    let written = f.read("_notes.adoc");
+    assert!(written.contains("Part two is drafted"), "{written}");
+    assert!(written.ends_with("] (done)\n"), "{written}");
+}
+
 /// Gives the novel a status, a description and dated notes, one of them about a piece.
 fn describe_novel(f: &Fixture) {
     let manifest = f.read("_book.toml").replace(

@@ -31,6 +31,14 @@ pub struct Note {
 }
 
 impl Note {
+    /// The text of an entry that clears the notes before it, as `bart note --done` writes it.
+    pub const DONE: &str = "(done)";
+
+    /// The note to act on, of `notes` oldest first: the newest, unless that cleared them.
+    pub fn current(notes: &[Note]) -> Option<&Note> {
+        notes.last().filter(|n| n.text != Note::DONE)
+    }
+
     /// Reads `[2026-12-27] text`. Brackets holding anything but a date are part of the text.
     fn parse(entry: &str) -> Note {
         let dated = entry
@@ -163,8 +171,8 @@ pub(crate) fn attach_next_notes(project: &Project, pieces: &mut [Piece]) -> Vec<
         };
         let note = Note::parse(&note);
         if let Some(piece) = pieces.iter_mut().find(|p| p.file == file) {
-            piece.next_note = Some(note.text.clone());
             piece.notes.push(note);
+            piece.next_note = Note::current(&piece.notes).map(|n| n.text.clone());
         }
     }
     whole

@@ -267,6 +267,20 @@ local tests = {
     has(message("Bart note from here"), "Added a note about b.adoc")
   end },
 
+  { "clears the current note, about a piece or the project", function()
+    write("_notes.adoc", "== Next time\n\n* a.adoc: the quay\n* with Sam\n")
+    local function notes()
+      return table.concat(vim.fn.readfile(book .. "/_notes.adoc"), "\n")
+    end
+    edit("a.adoc")
+    has(message("Bart note --done"), "Cleared the note about a.adoc")
+    has(notes(), "* a.adoc: the quay")
+    has(notes(), "* a.adoc: [")
+    has(message("Bart note --done"), "a.adoc has no current note")
+    has(message("Bart project note --done"), "Cleared the note about the project")
+    has(message("Bart project note --done"), "The project has no current note")
+  end },
+
   { "passes on bart's error for a note about something else", function()
     edit("stray.adoc")
     local text, level = message("Bart note hello")
