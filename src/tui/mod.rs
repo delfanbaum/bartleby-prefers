@@ -32,10 +32,9 @@ use self::notes_view::NotesView;
 use self::preview::Preview;
 use self::status_picker::StatusPicker;
 
-use crate::edit;
+use crate::edit::{self, Cleared};
 use crate::format::MetaKey;
 use crate::manifest::{Part, Place};
-use crate::notes::Note;
 use crate::project::Project;
 use crate::report::{self, ProjectSummary, TreeRow, WorkspaceReport};
 use crate::settings::{self, ProjectsView, View};
@@ -451,23 +450,25 @@ impl App {
         }
     }
 
-    /// Clears the current note about a piece. The earlier ones are kept.
-    fn clear_note(&mut self, index: usize) {
+    /// Clears the current note about a piece. The earlier ones are kept. Says whether it did.
+    fn clear_note(&mut self, index: usize) -> bool {
         let Some(pv) = self.project.as_mut() else {
-            return;
+            return false;
         };
-        let piece = &pv.project.pieces[index];
-        let title = piece.title.clone();
-        if piece.next_note.is_none() {
-            return self.info(format!("{title} has no current note."));
-        }
-        match edit::add_note(&mut pv.project, index, Note::DONE) {
-            Ok(outcome @ crate::write::WriteOutcome::SideFile { .. }) => {
+        let title = pv.project.pieces[index].title.clone();
+        match edit::clear_note(&mut pv.project, index) {
+            Ok(Cleared::Written(outcome @ crate::write::WriteOutcome::SideFile { .. })) => {
                 self.warn(edit::describe_short(&outcome, "note"))
             }
-            Ok(_) => self.info(format!("{title}: note cleared.")),
-            Err(e) => self.warn(e.to_string()),
+            Ok(Cleared::Written(_)) => {
+                self.info(format!("{title}: note cleared."));
+                return true;
+            }
+            Ok(Cleared::Nothing) => self.info(format!("{title} has no current note.")),
+            Ok(Cleared::Changed) => self.warn(format!("{title}: the note had changed. Kept it.")),
+            Err(e) => self.warn(format!("{e:#}")),
         }
+        false
     }
 
     fn set(&mut self, index: usize, key: MetaKey, value: &str) {

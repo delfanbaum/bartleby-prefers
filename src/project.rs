@@ -90,7 +90,7 @@ pub struct Piece {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unknown_status: Option<String>,
     pub target: Option<u64>,
-    /// The newest "next time" note.
+    /// The current "next time" note: the newest, unless it has been cleared.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_note: Option<String>,
     /// Every "next time" note, oldest first.

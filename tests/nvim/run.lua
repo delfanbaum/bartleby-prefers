@@ -279,6 +279,10 @@ local tests = {
     has(message("Bart note --done"), "a.adoc has no current note")
     has(message("Bart project note --done"), "Cleared the note about the project")
     has(message("Bart project note --done"), "The project has no current note")
+    local before = notes()
+    has(message("Bart note --done now"), "usage")
+    has(message("Bart project note --done now"), "usage")
+    eq(notes(), before)
   end },
 
   { "passes on bart's error for a note about something else", function()
@@ -511,7 +515,8 @@ local tests = {
     eq(vim.fn.getcompletion("Bart project ", "cmdline"), { "description", "note", "status" })
     eq(vim.fn.getcompletion("Bart project status ", "cmdline"), { "active", "hold", "review", "done" })
     eq(vim.fn.getcompletion("Bart project status h", "cmdline"), { "hold" })
-    eq(vim.fn.getcompletion("Bart project note ", "cmdline"), {})
+    eq(vim.fn.getcompletion("Bart project note ", "cmdline"), { "--done" })
+    eq(vim.fn.getcompletion("Bart note ", "cmdline"), { "--done" })
     for _, bad in ipairs({ "project nope", "project note", "project status", "projects x" }) do
       has(message("Bart " .. bad), "usage")
     end

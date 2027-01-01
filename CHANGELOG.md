@@ -14,6 +14,11 @@ reading `--json` is listed under **Breaking**, with what to do about it. New key
   `c` in the TUI, or `:Bart note --done` and `:Bart project note --done` in Neovim.
   The earlier notes are kept. Older versions of `bart` show the `(done)` entry as the note itself.
 
+**Fixed**
+
+- A "next time" note about a removed piece with a space in its name is no longer shown as the
+  project's note.
+
 ## 0.3.0 (2026-12-31)
 
 **Breaking**

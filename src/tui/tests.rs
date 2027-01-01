@@ -687,7 +687,7 @@ fn c_clears_a_pieces_note_and_keeps_it_among_the_older_ones() {
     let mut app = f.project();
     press(&mut app, KeyCode::Enter);
     let shown = screen(&mut app, 100, 30);
-    assert!(shown.contains("▸ 4 older"), "{shown}");
+    assert!(shown.contains("▸ 2 older"), "{shown}");
     assert!(!shown.contains("the tide"), "{shown}");
 }
 
@@ -703,6 +703,41 @@ fn c_clears_a_projects_note_in_the_workspace() {
     let written = f.read("_notes.adoc");
     assert!(written.contains("Part two is drafted"), "{written}");
     assert!(written.ends_with("] (done)\n"), "{written}");
+}
+
+#[test]
+fn c_keeps_a_note_that_was_added_since_it_was_shown() {
+    let f = Fixture::new();
+    fs::write(f.novel().join("01-arrival.adoc"), "= Arrival\n").unwrap();
+    let path = f.novel().join("_notes.adoc");
+    let first = f.read("_notes.adoc") + "\n== Next time\n\n* 01-arrival.adoc: the quay\n";
+    // Added to one that was shown, and to a piece that showed none.
+    for before in [first.clone(), f.read("_notes.adoc")] {
+        fs::write(&path, &before).unwrap();
+        let mut app = f.project();
+        let unseen = format!("{first}* 01-arrival.adoc: unseen\n");
+        fs::write(&path, &unseen).unwrap();
+        keys(&mut app, "c");
+        assert_eq!(f.read("_notes.adoc"), unseen);
+        assert!(app.message.as_ref().is_some_and(|m| m.warn));
+        assert!(screen(&mut app, 110, 24).contains("next: unseen"));
+        // Now that it has been seen.
+        keys(&mut app, "c");
+        assert!(f.read("_notes.adoc").ends_with("] (done)\n"));
+    }
+}
+
+#[test]
+fn c_keeps_a_project_note_that_was_added_since_it_was_shown() {
+    let f = Fixture::new();
+    describe_novel(&f);
+    let mut app = f.workspace();
+    press(&mut app, KeyCode::End);
+    let unseen = f.read("_notes.adoc") + "* [2019-12-30] unseen\n";
+    fs::write(f.novel().join("_notes.adoc"), &unseen).unwrap();
+    keys(&mut app, "c");
+    assert_eq!(f.read("_notes.adoc"), unseen);
+    assert!(screen(&mut app, 92, 40).contains("unseen"));
 }
 
 /// Gives the novel a status, a description and dated notes, one of them about a piece.

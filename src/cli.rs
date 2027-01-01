@@ -13,7 +13,7 @@ use crate::build;
 use crate::check::{self, ProjectCheck, Severity};
 use crate::config::{self, BuildConfig, OutputFormat, ResolvedBuild};
 use crate::diff::{self, State};
-use crate::edit;
+use crate::edit::{self, Cleared};
 use crate::editor;
 use crate::format::MetaKey;
 use crate::history::{self, History};
@@ -2344,21 +2344,24 @@ fn note(
 fn clear_note(out: &mut impl Write, project: &mut Project, cwd: &Path, piece: &str) -> Result<()> {
     let index = project.find_piece(piece, cwd).map_err(anyhow::Error::msg)?;
     let file = project.pieces[index].file.clone();
-    if project.pieces[index].next_note.is_none() {
-        writeln!(out, "{file} has no current note.")?;
-        return Ok(());
+    match edit::clear_note(project, index)? {
+        Cleared::Written(outcome) => {
+            report_notes_write(out, &outcome, &format!("Cleared the note about {file} in"))
+        }
+        Cleared::Nothing => Ok(writeln!(out, "{file} has no current note.")?),
+        Cleared::Changed => bail!("the note about {file} has just changed, so it was kept"),
     }
-    let outcome = edit::add_note(project, index, Note::DONE)?;
-    report_notes_write(out, &outcome, &format!("Cleared the note about {file} in"))
 }
 
 fn clear_project_note(out: &mut impl Write, project: &mut Project) -> Result<()> {
-    if Note::current(&project.notes).is_none() {
-        writeln!(out, "The project has no current note.")?;
-        return Ok(());
+    let seen = Note::current(&project.notes).cloned();
+    match edit::clear_project_note(project, seen.as_ref())? {
+        Cleared::Written(outcome) => {
+            report_notes_write(out, &outcome, "Cleared the note about the project in")
+        }
+        Cleared::Nothing => Ok(writeln!(out, "The project has no current note.")?),
+        Cleared::Changed => bail!("the project's note has just changed, so it was kept"),
     }
-    let outcome = edit::add_project_note(project, Note::DONE)?;
-    report_notes_write(out, &outcome, "Cleared the note about the project in")
 }
 
 fn print_notes(out: &mut impl Write, file: &str, notes: &[Note]) -> Result<()> {

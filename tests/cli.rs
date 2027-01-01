@@ -1987,6 +1987,40 @@ fn a_note_can_be_cleared_and_stays_in_the_history() {
 }
 
 #[test]
+fn done_fails_when_the_notes_file_cannot_be_read() {
+    let f = Fixture::new();
+    let dir = f.novel();
+    fs::write(dir.join("_notes.adoc"), [0xff, b'\n']).unwrap();
+    for args in [
+        &["note", "01-arrival.adoc", "--done"][..],
+        &["note", "--project", "--done"],
+    ] {
+        f.bart(&dir)
+            .args(args)
+            .assert()
+            .failure()
+            .stderr(predicate::str::contains("cannot read _notes.adoc"));
+    }
+}
+
+#[test]
+fn a_removed_pieces_notes_do_not_become_the_projects() {
+    let f = Fixture::new();
+    let dir = f.novel();
+    fs::write(
+        dir.join("_notes.adoc"),
+        "== Next time\n\n* [2026-12-01] see notes.adoc: the map\n\
+         * my b.adoc: [2026-12-02] gone\n* my b.adoc: [2026-12-03] (done)\n",
+    )
+    .unwrap();
+    let history = f.json(&dir, &["note", "--project"]);
+    assert_eq!(
+        history["notes"],
+        serde_json::json!([{ "date": "2026-12-01", "text": "see notes.adoc: the map" }])
+    );
+}
+
+#[test]
 fn note_writes_a_side_file_when_the_notes_file_is_open() {
     let f = Fixture::new();
     let notes = f.novel().join("_notes.adoc");

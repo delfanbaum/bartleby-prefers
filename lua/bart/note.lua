@@ -42,4 +42,11 @@ function M.done()
   about_current({ "--done" })
 end
 
+--- What can follow `note ` when `typed` has been typed of it.
+---@param typed string
+---@return string[]
+function M.complete(typed)
+  return vim.startswith("--done", typed) and { "--done" } or {}
+end
+
 return M

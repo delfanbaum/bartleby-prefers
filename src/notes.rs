@@ -103,7 +103,10 @@ fn split_piece(project: &Project, text: &str) -> (Option<String>, String) {
         let is_source = Path::new(name)
             .extension()
             .is_some_and(|e| project.format().extensions().iter().any(|k| e == *k));
-        if is_source && !name.contains(char::is_whitespace) {
+        // A name with spaces looks like prose, unless a date follows it as in a "next time"
+        // entry. One about the whole project starts with its date.
+        let entry = !name.starts_with('[') && Note::parse(rest).date.is_some();
+        if is_source && (entry || !name.contains(char::is_whitespace)) {
             return (Some(name.to_string()), rest.trim().to_string());
         }
     }
@@ -176,6 +179,11 @@ pub(crate) fn attach_next_notes(project: &Project, pieces: &mut [Piece]) -> Vec<
         }
     }
     whole
+}
+
+/// Fails if there is a notes file that can't be read, whose notes would seem not to be there.
+pub(crate) fn check_readable(project: &Project) -> Result<()> {
+    read_notes_file(project).map(drop)
 }
 
 fn read_notes_file(project: &Project) -> Result<String> {

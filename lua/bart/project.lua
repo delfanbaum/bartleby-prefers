@@ -84,7 +84,7 @@ end
 
 local actions = {
   note = function(text)
-    if text == "" then
+    if text == "" or text:match("^%-%-done%s") then
       return false
     end
     -- `--done` clears the current note.
@@ -141,6 +141,12 @@ end
 function M.complete(typed)
   local value = typed:match("^status%s+(.*)$")
   local choices, prefix = vim.tbl_keys(actions), ""
+  local note = typed:match("^note%s+(.*)$")
+  if note then
+    return vim.tbl_map(function(choice)
+      return "note " .. choice
+    end, require("bart.note").complete(note))
+  end
   if value then
     local report = cli.json_now(cli.current_dir(), { "status" })
     choices, prefix = report and report.project_statuses or {}, typed:sub(1, #typed - #value)

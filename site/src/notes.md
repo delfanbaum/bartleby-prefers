@@ -66,6 +66,8 @@ never changed. To mark an exact spot in a piece, write a `TODO:` comment there.
 When you've dealt with a note, `bart note <piece> --done` clears it. This adds a `(done)` entry, so
 the piece has no current note until you write another, and the earlier ones stay where they are.
 Delete that line to bring the note back. `bart note --project --done` does the same for the project.
+With `--json`, `(done)` entries are listed among the notes, so the last one isn't current if its
+text is `(done)`.
 
 ```asciidoc
 * 02-the-house.adoc: [2026-12-27] the letters need a date
