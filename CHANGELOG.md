@@ -6,7 +6,7 @@ From 0.2.0 on, a change that could break an existing project file, notes file, c
 reading `--json` is listed under **Breaking**, with what to do about it. New keys can appear in
 `--json` output at any time, so ignore the ones you don't know.
 
-## 0.3.1 (unreleased)
+## 0.3.1 (2027-01-01)
 
 **New**
 
