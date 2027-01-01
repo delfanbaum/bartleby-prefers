@@ -47,7 +47,7 @@ It won't change a value written over several lines, so edit that one by hand.
 - task lists (`- [ ]`)
 - [poems](writing.md), in a code block marked `verse`
 - curly quotes, dashes and ellipses in builds
-- raw HTML, which goes into builds as written
+- raw HTML, which goes into builds as written, except DOCX, which leaves it out
 
 Comments (`<!-- -->`) are never built or counted, and those starting `TODO:` show up with your
 [to-dos](notes.md).
@@ -61,9 +61,19 @@ These are **not** supported, and come out more or less as you typed them:
 - `[[wiki links]]`
 - a bare web address as a link (write `<https://example.com>`)
 
-There are also no includes, document attributes or DOCX output. For DOCX, build HTML and convert it
-with `pandoc`. In the manifest's `[front.attributes]`, only `lang`, `toc`, `toc-title` and `doctype`
-do anything.
+There are also no includes or document attributes in the text. In the manifest's
+`[front.attributes]`, only `lang`, `toc`, `toc-title` and `doctype` do anything in HTML and PDF
+builds; DOCX takes the others that `asciidocr` knows.
+
+## DOCX
+
+`bart build --format docx` makes the same manuscript from Markdown as from AsciiDoc, with these
+differences:
+
+- raw HTML is left out, with a warning, so the page breaks below don't work
+- a missing image, or one on the web, is left as its alt text, with a warning
+- a footnote mark in a poem stays as you typed it
+- a poem's attribution is plain text, and what follows its first comma is the work it's from
 
 Markdown inside a raw HTML block is only applied if you leave a blank line after the opening tag and
 before the closing one.

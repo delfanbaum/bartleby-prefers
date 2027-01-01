@@ -6,6 +6,25 @@ From 0.2.0 on, a change that could break an existing project file, notes file, c
 reading `--json` is listed under **Breaking**, with what to do about it. New keys can appear in
 `--json` output at any time, so ignore the ones you don't know.
 
+## 0.4.0 (unreleased)
+
+**Breaking**
+
+- **A global `format = "docx"` now applies to Markdown projects**, which built HTML before. To
+  keep HTML, set `format = "html"` under `[build]` in the project's `_book.toml`.
+
+**New**
+
+- **DOCX for Markdown projects**, made as it is for AsciiDoc. A missing image is left as its alt
+  text, with a warning. Footnotes in a poem aren't made, and HTML is left out.
+
+**Fixed**
+
+- AsciiDoc DOCX builds find images beside their piece or in the project folder. One that is
+  missing is left out, with a warning; before, the build failed.
+- AsciiDoc builds now show what `asciidocr` warns about, such as a reference it can't find.
+- In AsciiDoc, a paragraph under a `//` comment no longer starts with a stray line break or space.
+
 ## 0.3.1 (2027-01-01)
 
 **New**

@@ -31,7 +31,7 @@ styling of its own.
 | Source | Builds to |
 | --- | --- |
 | AsciiDoc | `html`, `htmlbook`, `docx`, and `pdf` or `print` (see [Chapbooks](chapbooks.md)) |
-| Markdown | `html`, `htmlbook`, `pdf` and `print`, with curly quotes and dashes filled in. For DOCX, convert it with `pandoc`. |
+| Markdown | `html`, `htmlbook`, `docx`, `pdf` and `print`, with curly quotes and dashes filled in |
 
 `htmlbook` is [HTMLBook](https://oreillymedia.github.io/HTMLBook/): HTML that marks the title page,
 chapters, poems and footnotes for tools that lay out pages. It's written to

@@ -439,12 +439,16 @@ pub fn find_image(target: &str, folder: &Path, root: &Path) -> Image {
     if target.contains("://") || target.starts_with("data:") || target.starts_with("file:") {
         return Image::Elsewhere;
     }
+    find_file(target, folder, root).map_or(Image::Missing, |path| Image::Found(file_url(&path)))
+}
+
+/// The file that `target` names: beside the file that names it, or from the project's folder.
+pub(crate) fn find_file(target: &str, folder: &Path, root: &Path) -> Option<PathBuf> {
     // An absolute path replaces the folder it's joined to.
     [folder, root]
         .into_iter()
         .map(|dir| dir.join(target))
         .find(|path| path.is_file())
-        .map_or(Image::Missing, |path| Image::Found(file_url(&path)))
 }
 
 /// Returns `html` with the full path of each image in it. One that can't be found is left as it

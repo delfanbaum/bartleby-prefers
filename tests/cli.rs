@@ -2836,7 +2836,7 @@ fn a_markdown_folder_can_be_adopted_and_worked_in() {
 }
 
 #[test]
-fn a_markdown_project_builds_to_html_but_not_docx() {
+fn a_markdown_project_builds_to_html_and_docx() {
     let f = Fixture::new();
     let dir = f.root.join("md");
     fs::create_dir(&dir).unwrap();
@@ -2851,10 +2851,24 @@ fn a_markdown_project_builds_to_html_but_not_docx() {
     )
     .unwrap();
     f.bart(&dir).arg("init").assert().success();
-    // A global choice of DOCX is for the projects that can be built that way.
+    // A global choice of format applies to Markdown as to AsciiDoc.
     fs::write(f.config(), "[build]\nformat = \"docx\"\n").unwrap();
     f.bart(&dir)
         .arg("build")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("build/md.docx (2 pieces)"));
+    let xml = read_zip_text(&dir.join("build/md.docx"));
+    assert!(xml.find("Rain").unwrap() < xml.find("Tide").unwrap());
+    assert!(xml.contains("\u{201c}rained\u{201d}"), "{xml}");
+    assert!(!xml.contains("TODO") && !xml.contains("status"), "{xml}");
+    f.bart(&dir)
+        .args(["outline", "-f", "docx"])
+        .assert()
+        .success();
+    assert!(read_zip_text(&dir.join("build/md-outline.docx")).contains("Rain"));
+    f.bart(&dir)
+        .args(["build", "-f", "html"])
         .assert()
         .success()
         .stdout(predicate::str::contains("build/md.html (2 pieces)"))
@@ -2863,14 +2877,12 @@ fn a_markdown_project_builds_to_html_but_not_docx() {
     assert!(html.find("<h2>Rain</h2>").unwrap() < html.find("Tide").unwrap());
     assert!(html.contains("\u{201c}rained\u{201d}"), "{html}");
     assert!(!html.contains("TODO") && !html.contains("status"), "{html}");
-    f.bart(&dir).arg("outline").assert().success();
+    f.bart(&dir)
+        .args(["outline", "-f", "html"])
+        .assert()
+        .success();
     let outline = fs::read_to_string(dir.join("build/md-outline.html")).unwrap();
     assert!(outline.contains("<td>Rain</td>") && outline.contains("<td>done</td>"));
-    f.bart(&dir)
-        .args(["build", "--format", "docx"])
-        .assert()
-        .failure()
-        .stderr(predicate::str::contains("pandoc"));
     f.bart(&dir)
         .args(["build", "--format", "htmlbook"])
         .assert()
@@ -2878,6 +2890,99 @@ fn a_markdown_project_builds_to_html_but_not_docx() {
     let book = fs::read_to_string(dir.join("build/md.htmlbook.html")).unwrap();
     assert!(book.contains("<section data-type=\"sect1\">\n<h1>Rain</h1>"));
     assert!(!book.contains("TODO") && !book.contains("status"), "{book}");
+}
+
+#[test]
+fn markdown_docx_has_poems_and_images_and_survives_what_is_missing() {
+    let f = Fixture::new();
+    let dir = f.root.join("md");
+    fs::create_dir_all(dir.join("parts")).unwrap();
+    // A 1x1 PNG.
+    let png: &[u8] =
+        b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0\x1f\x15\xc4\x89\
+        \0\0\0\rIDATx\xdacd\xf8\xcfP\x0f\0\x03\x86\x01\x80Z4}k\0\0\0\0IEND\xaeB`\x82";
+    fs::write(dir.join("parts/beside it.png"), png).unwrap();
+    fs::write(dir.join("shared.png"), png).unwrap();
+    fs::write(
+        dir.join("parts/01.md"),
+        "---\ntitle: Ebb\n---\n\n![a](<beside it.png>)\n\n![b](shared.png)\n\n\
+         ![Lost chart](gone.png)\n\n```verse A. Poet, Some Book\nOne *line*,\n    indented\n```\n\
+         \n<div>raw</div>\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("_book.toml"),
+        "format = \"markdown\"\npieces = [\"parts/01.md\"]\n[front]\ntitle = \"Tides\"\n\
+         author = \"A. Poet <a@example.com>\"\n",
+    )
+    .unwrap();
+    for (args, built) in [
+        (&["build", "-f", "docx"][..], "build/tides.docx"),
+        (
+            &["build", "parts/01.md", "-f", "docx"],
+            "build/parts-01.docx",
+        ),
+    ] {
+        f.bart(&dir)
+            .args(args)
+            .assert()
+            .success()
+            .stderr(predicate::str::contains(
+                "parts/01.md: there's no image gone.png",
+            ))
+            .stderr(predicate::str::contains("parts/01.md: Line 16: HTML"));
+        let xml = read_zip_text(&dir.join(built));
+        assert_eq!(xml.matches("<w:drawing").count(), 2, "{xml}");
+        for part in [
+            "Ebb",
+            "Lost chart",
+            "    indented",
+            "Some Book",
+            "(A. Poet)",
+        ] {
+            assert!(xml.contains(part), "no {part} in {xml}");
+        }
+    }
+}
+
+#[test]
+fn asciidoc_docx_finds_images_and_says_which_are_missing() {
+    let f = Fixture::new();
+    let dir = f.root.join("pictures");
+    fs::create_dir_all(dir.join("parts")).unwrap();
+    // A 1x1 PNG.
+    let png: &[u8] =
+        b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0\x1f\x15\xc4\x89\
+        \0\0\0\rIDATx\xdacd\xf8\xcfP\x0f\0\x03\x86\x01\x80Z4}k\0\0\0\0IEND\xaeB`\x82";
+    fs::write(dir.join("parts/beside.png"), png).unwrap();
+    fs::write(dir.join("shared.png"), png).unwrap();
+    fs::write(
+        dir.join("parts/01.adoc"),
+        "= Ebb\n\nimage::beside.png[]\n\nimage::shared.png[]\n\nimage::gone.png[]\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("_book.toml"),
+        "pieces = [\"parts/01.adoc\"]\n[front]\ntitle = \"Tides\"\n",
+    )
+    .unwrap();
+    for (args, built) in [
+        (&["build", "-f", "docx"][..], "build/tides.docx"),
+        (
+            &["build", "parts/01.adoc", "-f", "docx"],
+            "build/parts-01.docx",
+        ),
+    ] {
+        let run = f.bart(&dir).args(args).assert().success();
+        let said = String::from_utf8_lossy(&run.get_output().stderr).into_owned();
+        assert_eq!(said.matches("gone.png").count(), 1, "{said}");
+        assert!(
+            said.contains("parts/01.adoc: there's no image gone.png"),
+            "{said}"
+        );
+        let xml = read_zip_text(&dir.join(built));
+        assert_eq!(xml.matches("<w:drawing").count(), 2, "{said}");
+    }
 }
 
 #[test]

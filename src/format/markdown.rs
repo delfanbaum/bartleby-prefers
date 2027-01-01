@@ -1,6 +1,6 @@
 //! Markdown: front matter, then a CommonMark body.
 //!
-//! Builds are HTML only.
+//! Builds are HTML, or DOCX by way of `asciidocr`.
 //!
 //! The front matter is split off here and never given to the parser. `pulldown-cmark`'s own
 //! option for it can take the text between two `---` scene breaks for metadata and drop it.
@@ -20,6 +20,7 @@ use super::{
 use crate::config::OutputFormat;
 
 mod contents;
+mod docx;
 mod html;
 mod htmlbook;
 mod project_notes;
@@ -47,6 +48,7 @@ impl Format for Markdown {
         &[
             OutputFormat::Html,
             OutputFormat::Htmlbook,
+            OutputFormat::Docx,
             OutputFormat::Pdf,
             OutputFormat::Print,
         ]
@@ -330,8 +332,8 @@ impl Format for Markdown {
         pieces: &[&Path],
         output: OutputFormat,
     ) -> Result<Rendered, String> {
-        no_docx(output)?;
         match output {
+            OutputFormat::Docx => docx::book(front, pieces),
             OutputFormat::Html => html::book(front, pieces),
             _ => htmlbook::book(front, pieces, output.is_pdf()),
         }
@@ -344,8 +346,8 @@ impl Format for Markdown {
         piece: &Path,
         output: OutputFormat,
     ) -> Result<Rendered, String> {
-        no_docx(output)?;
         match output {
+            OutputFormat::Docx => docx::article(front, piece),
             OutputFormat::Html => html::article(front, piece),
             _ => htmlbook::article(front, piece, output.is_pdf()),
         }
@@ -358,8 +360,10 @@ impl Format for Markdown {
         rows: &[OutlineRow],
         output: OutputFormat,
     ) -> Result<Rendered, String> {
-        no_docx(output)?;
-        Ok(html::outline(title, rows))
+        match output {
+            OutputFormat::Docx => docx::outline(title, rows),
+            _ => Ok(html::outline(title, rows)),
+        }
     }
 
     #[cfg(feature = "tui")]
@@ -387,14 +391,6 @@ impl Format for Markdown {
     fn quick_title(&self, source: &str) -> Option<String> {
         self.analyze(Path::new(""), source, &[]).ok()?.title
     }
-}
-
-fn no_docx(output: OutputFormat) -> Result<(), String> {
-    if output == OutputFormat::Docx {
-        let instead = "bart doesn't build Markdown to DOCX; build HTML and convert it with pandoc";
-        return Err(instead.to_string());
-    }
-    Ok(())
 }
 
 fn options() -> Options {

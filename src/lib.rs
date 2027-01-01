@@ -14,6 +14,7 @@ pub mod format;
 pub mod history;
 pub mod ideas;
 pub mod init;
+mod logged;
 pub mod manifest;
 pub mod notes;
 pub mod preview;
