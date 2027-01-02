@@ -37,7 +37,8 @@ pub(super) fn events(block: &str, options: Options) -> Vec<Event<'static>> {
     let mut events = Vec::new();
     let mut guard = true;
     let mut comment = false;
-    for event in Parser::new_ext(&guarded.join("\n"), options) {
+    let guarded = guarded.join("\n");
+    for (event, range) in Parser::new_ext(&guarded, options).into_offset_iter() {
         match event {
             Event::Start(Tag::Paragraph) | Event::End(TagEnd::Paragraph) => {}
             Event::SoftBreak | Event::HardBreak => {
@@ -56,11 +57,39 @@ pub(super) fn events(block: &str, options: Options) -> Vec<Event<'static>> {
                     events.push(Event::Text(text.into()));
                 }
             }
+            Event::Code(_) if guarded[range.clone()].contains('\n') => {
+                events.extend(code_lines(&guarded[range]));
+            }
             other => events.push(other.into_static()),
         }
     }
     if comment {
         trim_lines(&mut events);
+    }
+    events
+}
+
+/// Code that goes over several lines, given as it is in the guarded source. Markdown would make one
+/// line of it, with the guards inside.
+fn code_lines(source: &str) -> Vec<Event<'static>> {
+    let ticks = source.len() - source.trim_start_matches('`').len();
+    let code = &source[ticks..source.len() - ticks];
+    // As in any code, a space inside each end is only there to keep backticks apart.
+    let code = code
+        .strip_prefix(' ')
+        .and_then(|c| c.strip_suffix(' '))
+        .unwrap_or(code);
+    let mut events = Vec::new();
+    for (number, line) in code.split('\n').enumerate() {
+        let line = if number > 0 {
+            events.push(Event::Text("\n".into()));
+            line.strip_prefix(GUARD).unwrap_or(line)
+        } else {
+            line
+        };
+        if !line.is_empty() {
+            events.push(Event::Code(line.to_string().into()));
+        }
     }
     events
 }
@@ -99,6 +128,15 @@ mod tests {
         let poem = "\n# not a heading\n- not a list\n\n    indented   wide\n---\n1. one\n";
         // Dashes are set as they are anywhere else.
         assert_eq!(marked_up(poem), poem.trim().replace("---", "\u{2014}"));
+    }
+
+    #[test]
+    fn code_over_several_lines_keeps_them() {
+        assert_eq!(
+            marked_up("a `b ;c\n  d\n\n;e` f\n`` `g`\nh ``\n`i ;j`"),
+            "a <code>b ;c</code>\n<code>  d</code>\n\n<code>;e</code> f\n\
+             <code>`g`</code>\n<code>h</code>\n<code>i ;j</code>"
+        );
     }
 
     #[test]

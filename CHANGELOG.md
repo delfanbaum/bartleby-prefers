@@ -16,7 +16,8 @@ reading `--json` is listed under **Breaking**, with what to do about it. New key
 **New**
 
 - **DOCX for Markdown projects**, made as it is for AsciiDoc. A missing image is left as its alt
-  text, with a warning. Footnotes in a poem aren't made, and HTML is left out.
+  text, with a warning. Footnotes in a poem aren't made, and HTML is left out, except for `<br>`,
+  which is a line break.
 
 **Fixed**
 
@@ -24,6 +25,8 @@ reading `--json` is listed under **Breaking**, with what to do about it. New key
   missing is left out, with a warning; before, the build failed.
 - AsciiDoc builds now show what `asciidocr` warns about, such as a reference it can't find.
 - In AsciiDoc, a paragraph under a `//` comment no longer starts with a stray line break or space.
+- In a Markdown poem, inline code that goes over several lines keeps its line breaks, and no longer
+  gains a `;`.
 
 ## 0.3.1 (2027-01-01)
 

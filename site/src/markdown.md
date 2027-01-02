@@ -47,7 +47,8 @@ It won't change a value written over several lines, so edit that one by hand.
 - task lists (`- [ ]`)
 - [poems](writing.md), in a code block marked `verse`
 - curly quotes, dashes and ellipses in builds
-- raw HTML, which goes into builds as written, except DOCX, which leaves it out
+- raw HTML, which goes into builds as written, except DOCX, which leaves out all
+  but `<br>`
 
 Comments (`<!-- -->`) are never built or counted, and those starting `TODO:` show up with your
 [to-dos](notes.md).
@@ -70,7 +71,8 @@ builds; DOCX takes the others that `asciidocr` knows.
 `bart build --format docx` makes the same manuscript from Markdown as from AsciiDoc, with these
 differences:
 
-- raw HTML is left out, with a warning, so the page breaks below don't work
+- raw HTML is left out, with a warning, so the page breaks below don't work; `<br>` is kept, as a
+  line break
 - a missing image, or one on the web, is left as its alt text, with a warning
 - a footnote mark in a poem stays as you typed it
 - a poem's attribution is plain text, and what follows its first comma is the work it's from
