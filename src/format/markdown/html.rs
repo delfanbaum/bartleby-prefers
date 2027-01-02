@@ -291,7 +291,7 @@ fn lower(level: HeadingLevel) -> HeadingLevel {
 }
 
 /// `html` without its comments, and whether one was left open.
-fn strip_comments(html: &str) -> (String, bool) {
+pub(super) fn strip_comments(html: &str) -> (String, bool) {
     let mut kept = String::new();
     let mut rest = html;
     while let Some(open) = rest.find("<!--") {

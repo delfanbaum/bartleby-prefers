@@ -34,6 +34,7 @@ use super::{
     TodoMarker, is_source,
 };
 use crate::config::OutputFormat;
+use crate::logged;
 
 mod images;
 mod project_notes;
@@ -449,45 +450,76 @@ fn render(
     let origin = PathBuf::from(origin);
     let text = text.to_string();
     let root = root.to_path_buf();
-    let result = catch_unwind(AssertUnwindSafe(move || {
-        let mut parser = Parser::new(origin);
-        parser.skip_unresolved_includes = true;
-        parser.set_backend(&match output {
-            OutputFormat::Html => Backends::Asciidoctor,
-            OutputFormat::Htmlbook | OutputFormat::Pdf | OutputFormat::Print => Backends::Htmlbook,
-            OutputFormat::Docx => Backends::Docx,
-        });
-        let mut graph = parser
-            .parse(Scanner::new(&text))
-            .map_err(|e| e.to_string())?;
-        let mut warnings: Vec<String> = parser
-            .unresolved_includes()
-            .iter()
-            .map(describe_unresolved)
-            .collect();
-        if output.is_pdf() {
-            images::locate(&mut graph.blocks, &root, &mut warnings);
-        }
-        let bytes = match output {
-            OutputFormat::Html => render_asciidoctor_html(&graph)
-                .map_err(|e| e.to_string())?
-                .into_bytes(),
-            OutputFormat::Htmlbook | OutputFormat::Pdf | OutputFormat::Print => {
-                render_htmlbook(&graph)
+    // `asciidocr` logs what it had to leave out.
+    let (result, logged) = logged::warnings(|| {
+        catch_unwind(AssertUnwindSafe(move || {
+            let mut parser = Parser::new(origin);
+            parser.skip_unresolved_includes = true;
+            // It would look for images from the scratch folder. They're looked for below.
+            parser.resolve_targets = false;
+            parser.set_backend(&match output {
+                OutputFormat::Html => Backends::Asciidoctor,
+                OutputFormat::Htmlbook | OutputFormat::Pdf | OutputFormat::Print => {
+                    Backends::Htmlbook
+                }
+                OutputFormat::Docx => Backends::Docx,
+            });
+            let mut graph = parser
+                .parse(Scanner::new(&text))
+                .map_err(|e| e.to_string())?;
+            let mut warnings: Vec<String> = parser
+                .unresolved_includes()
+                .iter()
+                .map(describe_unresolved)
+                .collect();
+            // HTML is left to find its images from wherever it ends up.
+            let form = match output {
+                OutputFormat::Docx => Some(images::As::Path),
+                _ if output.is_pdf() => Some(images::As::Url),
+                _ => None,
+            };
+            if let Some(form) = form {
+                images::locate(&mut graph.blocks, &root, form, &mut warnings);
+            }
+            let bytes = match output {
+                OutputFormat::Html => render_asciidoctor_html(&graph)
                     .map_err(|e| e.to_string())?
-                    .into_bytes()
-            }
-            OutputFormat::Docx => {
-                let mut options = DocxOptions::default();
-                options.title_page = title_page && graph.header.is_some();
-                render_docx_to_bytes(&graph, &options).map_err(|e| e.to_string())?
-            }
-        };
-        Ok::<_, String>(Rendered { bytes, warnings })
-    }));
+                    .into_bytes(),
+                OutputFormat::Htmlbook | OutputFormat::Pdf | OutputFormat::Print => {
+                    render_htmlbook(&graph)
+                        .map_err(|e| e.to_string())?
+                        .into_bytes()
+                }
+                OutputFormat::Docx => {
+                    let mut options = DocxOptions::default();
+                    options.title_page = title_page && graph.header.is_some();
+                    render_docx_to_bytes(&graph, &options).map_err(|e| e.to_string())?
+                }
+            };
+            Ok::<_, String>(Rendered { bytes, warnings })
+        }))
+    });
     match result {
-        Ok(r) => r,
+        Ok(r) => r.map(|mut rendered| {
+            add_logged(&mut rendered.warnings, logged);
+            rendered
+        }),
         Err(_) => Err("the AsciiDoc renderer crashed on this document".to_string()),
+    }
+}
+
+/// Adds what was logged to `warnings`, leaving out what they say already.
+fn add_logged(warnings: &mut Vec<String>, logged: Vec<String>) {
+    // A missing image has been reported with the name of its piece.
+    let told: Vec<String> = warnings
+        .iter()
+        .filter_map(|w| w.split_once("there's no image "))
+        .map(|(_, target)| format!("Unable to read image {target:?}"))
+        .collect();
+    for warning in logged {
+        if !told.iter().any(|t| warning.contains(t)) && !warnings.contains(&warning) {
+            warnings.push(warning);
+        }
     }
 }
 
